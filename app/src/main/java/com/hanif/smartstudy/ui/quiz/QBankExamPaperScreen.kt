@@ -129,6 +129,16 @@ private fun buildFillBlankText(question: String, answer: String): AnnotatedStrin
     }
 }
 
+// শুধু-প্রশ্ন মোডে fill-in-the-blanks: মার্ক করা উত্তর-শব্দটা দেখানো যাবে না —
+// মূল প্রশ্নপত্রের মতো শুধু ফাঁকা দাগ থাকবে (__word__ বা _word_ → ____)
+private val SINGLE_UNDERSCORE_MARK_REGEX = Regex("_(.+?)_")
+private fun paperQuestionOnlyText(q: QuestionItem, layoutKind: String? = null): String {
+    if (q.formatStyle != "fillblank" && layoutKind != "fill") return q.question
+    return q.question
+        .replace(HIGHLIGHT_REGEX, "____")
+        .replace(SINGLE_UNDERSCORE_MARK_REGEX, "____")
+}
+
 private val ExplainPanel = Color(0xFFF1F5F9)
 /** লিখিত মডেল টেস্টে উত্তর/ব্যাখ্যা প্রথমে লুকানো থাকে (QBankExamPaperScreen-এর hideAnswers) */
 private val LocalPaperHideAnswers = androidx.compose.runtime.compositionLocalOf { false }
@@ -648,7 +658,7 @@ private fun ExamSerialCard(
                                     )
                                 } else {
                                     com.hanif.smartstudy.ui.shared.MathText(
-                                        text = sub.question,
+                                        text = if (qOnly) paperQuestionOnlyText(sub, layout.kind) else sub.question,
                                         fontSize = 13.8.sp, lineHeight = 20.sp, color = TextMain,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -808,10 +818,11 @@ private fun ExamQAItem(
         val inlineFillBlank = if (!hide && q.formatStyle == "fillblank" && q.answer.isNotBlank())
             buildFillBlankText(q.question, q.answer) else null
 
+        val displayQuestion = if (LocalPaperQuestionsOnly.current) paperQuestionOnlyText(q) else q.question
         when {
             inlineFillBlank != null -> Text(text = inlineFillBlank, fontSize = questionFontSize, lineHeight = questionLineHeight, color = TextMain)
-            q.formatStyle == "highlight" -> Text(text = buildHighlightedText(q.question), fontSize = questionFontSize, lineHeight = questionLineHeight, color = TextMain)
-            else -> com.hanif.smartstudy.ui.shared.MathText(text = q.question, fontSize = questionFontSize, lineHeight = questionLineHeight, color = TextMain)
+            q.formatStyle == "highlight" -> Text(text = buildHighlightedText(displayQuestion), fontSize = questionFontSize, lineHeight = questionLineHeight, color = TextMain)
+            else -> com.hanif.smartstudy.ui.shared.MathText(text = displayQuestion, fontSize = questionFontSize, lineHeight = questionLineHeight, color = TextMain)
         }
         if (optionsLine != null) {
             Spacer(Modifier.height(3.dp))
@@ -1224,7 +1235,8 @@ private fun PaperSheetView(
     var titleH by remember { mutableStateOf(0) }
 
     BoxWithConstraints(modifier.fillMaxWidth().background(PaperBg)) {
-        val cols = if (zoom > 1.25f || maxWidth < 340.dp) 1 else 2
+        // শুধু-প্রশ্ন মোড: মূল প্রশ্নপত্রের মতো সহজ এক কলাম (দুই কলাম নয়)
+        val cols = if (LocalPaperQuestionsOnly.current || zoom > 1.25f || maxWidth < 340.dp) 1 else 2
         val pageH = if (cols == 1) 100000.dp else (maxHeight - 52.dp).coerceAtLeast(260.dp)
         Column(Modifier.fillMaxSize()) {
             // সাবজেক্ট-চিপ + জুম
@@ -1474,6 +1486,7 @@ private fun SheetSub(
     val inlineThird = layout.thirdPre == "("                       // সমাস: "প্রশ্ন = উত্তর (ব্যাখ্যা)"
     val oneLine = layout.kind == "pair" && (!layout.highlight || inlineThird)
     val qOnly = LocalPaperQuestionsOnly.current
+    val questionText = if (qOnly) paperQuestionOnlyText(q, layout.kind) else q.question
     val ans = if (hide) "＿＿＿" else q.answer
     SheetLongPressMenu(q, hide, onBookmark, onSpeak, onReportTap) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
@@ -1488,7 +1501,7 @@ private fun SheetSub(
                             fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk
                         )
                     } else {
-                        SheetText(text = if (qOnly) q.question else "${q.question}  $sep  $ans", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk)
+                        SheetText(text = if (qOnly) questionText else "${q.question}  $sep  $ans", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk)
                     }
                     if (!inlineThird && layout.thirdPre != null && !hide && q.explanation.isNotBlank()) {
                         SheetText(text = "${layout.thirdPre} ${q.explanation}${layout.thirdSuf}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
@@ -1497,7 +1510,7 @@ private fun SheetSub(
                     if (layout.highlight) {
                         Text(buildHighlightedText(q.question), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, color = SheetInk)
                     } else {
-                        SheetText(text = q.question, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, color = SheetInk)
+                        SheetText(text = questionText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, color = SheetInk)
                     }
                     if (layout.kind == "mcq") {
                         paperOptionsLine(q)?.let { SheetText(text = "অপশন: $it", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft) }
