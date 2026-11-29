@@ -75,20 +75,33 @@ private val AnswerText   = Color(0xFF2C4728)
 private val DashedLine   = Color(0xFFE2E8F0)
 
 // ── PAPER COMPOSER রেন্ডারিং হেল্পার ──
-// "highlight" ফরম্যাটে Admin App-এ টেক্সট সিলেক্ট করে "🖍 হাইলাইট করো" চাপলে question-এ
-// __word__ মার্কআপ বসে (দেখো QuizModels.kt-এর formatStyle কমেন্ট) — এখানে সেটা পার্স
-// করে বোল্ড+আন্ডারলাইন+রঙিন করে দেখানো হয় (যেমন কারক নির্ণয়ে নির্দিষ্ট শব্দ চিহ্নিত করা)।
+// এডমিন এন্ট্রির সময়ই ঠিক করে কোন অংশ বোল্ড/আন্ডারলাইন/ইটালিক হবে — মার্কআপ:
+//   **শব্দ** → বোল্ড · __শব্দ__ → বোল্ড+আন্ডারলাইন (এডমিনের জোর-চিহ্ন, যেমন কারক
+//   নির্ণয়ে নির্দিষ্ট শব্দ) · *শব্দ* → ইটালিক
+// কোনো রঙিন/হলুদ হাইলাইট নয় — ছাপা কাগজের মতো কালো কালিতেই জোর দেখানো হয়।
 private val HIGHLIGHT_REGEX = Regex("__(.+?)__")
+private val ADMIN_BOLD_REGEX = Regex("\\*\\*(.+?)\\*\\*")
+private val ADMIN_ITALIC_REGEX = Regex("\\*(.+?)\\*")
 private fun buildHighlightedText(raw: String): AnnotatedString = buildAnnotatedString {
-    var lastEnd = 0
-    for (m in HIGHLIGHT_REGEX.findAll(raw)) {
-        append(raw.substring(lastEnd, m.range.first))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = HeaderTop, textDecoration = TextDecoration.Underline)) {
-            append(m.groupValues[1])
+    var i = 0
+    while (i < raw.length) {
+        val bold = ADMIN_BOLD_REGEX.find(raw, i)
+        val under = HIGHLIGHT_REGEX.find(raw, i)
+        val italic = ADMIN_ITALIC_REGEX.find(raw, i)
+        val next = listOfNotNull(
+            bold?.let { it to SpanStyle(fontWeight = FontWeight.Bold) },
+            under?.let { it to SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline) },
+            italic?.let { it to SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+        ).minByOrNull { it.first.range.first }
+        if (next == null) {
+            append(raw.substring(i))
+            break
         }
-        lastEnd = m.range.last + 1
+        val (m, style) = next
+        append(raw.substring(i, m.range.first))
+        withStyle(style) { append(m.groupValues[1]) }
+        i = m.range.last + 1
     }
-    append(raw.substring(lastEnd))
 }
 
 // "fillblank" ফরম্যাটে (ইংরেজি) — Admin App-এর PaperComposer-এ 🖍 "Blank মার্ক করো" বাটনে
@@ -527,6 +540,7 @@ private fun ExamSerialCard(
     onReportTap : (QuestionItem) -> Unit
 ) {
     val hide = LocalPaperHideAnswers.current
+    val qOnly = LocalPaperQuestionsOnly.current
     val labels = listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ")
     val first = serial.first()
     val heading = first.groupHeading
@@ -595,12 +609,7 @@ private fun ExamSerialCard(
                     }
                     Spacer(Modifier.height(8.dp))
                     val answerLine = "Answer: " + serial.joinToString("   ") { "${it.question.trim()} ${it.answer.trim()}" }
-                    if (!hide) Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(AnswerBg)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        com.hanif.smartstudy.ui.shared.MathText(text = answerLine, fontSize = 13.sp, color = AnswerText, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-                    }
+                    if (!hide) com.hanif.smartstudy.ui.shared.MathText(text = answerLine, fontSize = 13.sp, color = TextMain, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
                 }
 
                 // ── দুই কলামের টেবিল (অশুদ্ধ | শুদ্ধ ইত্যাদি)
@@ -615,7 +624,7 @@ private fun ExamSerialCard(
                         serial.forEach { sub ->
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                                 PaperCell(sub.question, modifier = Modifier.weight(1f).fillMaxHeight())
-                                PaperCell(if (hide) "—" else sub.answer, color = AnswerText, modifier = Modifier.weight(1f).fillMaxHeight())
+                                PaperCell(if (hide) (if (qOnly) "" else "—") else sub.answer, color = AnswerText, modifier = Modifier.weight(1f).fillMaxHeight())
                             }
                         }
                     }
@@ -644,14 +653,16 @@ private fun ExamSerialCard(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                Text(
-                                    text = "  ${layout.sep}  ", fontSize = 13.8.sp, fontWeight = FontWeight.Bold, color = TextMain
-                                )
-                                com.hanif.smartstudy.ui.shared.MathText(
-                                    text = if (hide) "＿＿＿" else sub.answer, fontSize = 13.5.sp, lineHeight = 20.sp,
-                                    color = AnswerText, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                if (!qOnly) {
+                                    Text(
+                                        text = "  ${layout.sep}  ", fontSize = 13.8.sp, fontWeight = FontWeight.Bold, color = TextMain
+                                    )
+                                    com.hanif.smartstudy.ui.shared.MathText(
+                                        text = if (hide) "＿＿＿" else sub.answer, fontSize = 13.5.sp, lineHeight = 20.sp,
+                                        color = AnswerText, fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                             val third = layout.thirdPre
                             if (third != null && sub.explanation.isNotBlank() && !hide) {
@@ -733,29 +744,40 @@ private fun PaperWordBox(words: List<String>) {
     }
 }
 
-/** ছাপা পেপারের শীর্ষ ব্যানার: হলুদ (প্রতিষ্ঠান) / কমলা (পদ) / নেভি (প্রশ্নসংখ্যা · সাল) */
+/** ছাপা পেপারের শীর্ষ — শুধু প্রশ্নে প্রশ্নপত্রের মতো সাদামাটা, উত্তরসহে সল্যুশন-বইয়ের কালো ব্যান্ড */
 @Composable
 private fun PaperBanner(top: String, mid: String, count: Int, year: String) {
+    val solutionStyle = !LocalPaperHideAnswers.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (top.isNotBlank()) {
-            Box(Modifier.fillMaxWidth().background(Color(0xFFFFEB00)).padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
-                Text(text = top, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color.Black)
+            if (solutionStyle) {
+                Box(Modifier.fillMaxWidth().background(Color.Black).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(text = top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                }
+            } else {
+                Text(text = top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextMain,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
         if (mid.isNotBlank()) {
-            Box(Modifier.fillMaxWidth().background(Color(0xFFE8710A)).padding(vertical = 3.dp), contentAlignment = Alignment.Center) {
-                Text(text = mid, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.Black)
-            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (solutionStyle) "পদের নাম: $mid" else mid,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextMain,
+                textAlign = TextAlign.Center,
+                textDecoration = if (solutionStyle) TextDecoration.Underline else null,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xFF1F2A6B)).padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = "প্রশ্ন: ${paperBn(count, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(text = "প্রশ্ন: ${paperBn(count, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
             if (year.isNotBlank()) {
-                Text(text = "সাল: $year", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(text = "সাল: $year", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Divider(color = TextMain, thickness = 1.2.dp)
     }
 }
 
@@ -821,17 +843,13 @@ private fun ExamQAItem(
         // ── inlineFillBlank != null হলে উত্তর ইতিমধ্যে বাক্যের ভিতরেই দেখানো হয়ে গেছে,
         // তাই নিচে আবার আলাদা বক্সে দেখানো হয় না (ডুপ্লিকেট এড়াতে)। ──
         if (q.answer.isNotBlank() && inlineFillBlank == null && !hide) {
-            val labelPrefix = answerLabel ?: (if (subjectLabelOf(q) == "ইংরেজি") "" else "উত্তর: ")
-            Box(
-                Modifier.clip(RoundedCornerShape(3.dp)).background(AnswerBg).padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                com.hanif.smartstudy.ui.shared.MathText(
-                    text = "$labelPrefix${q.answer}",
-                    fontSize = if (compact) 13.sp else 13.5.sp,
-                    color = AnswerText,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            val labelPrefix = answerLabel ?: (if (subjectLabelOf(q) == "ইংরেজি") "" else "উ. ")
+            com.hanif.smartstudy.ui.shared.MathText(
+                text = "$labelPrefix${q.answer}",
+                fontSize = if (compact) 13.sp else 13.5.sp,
+                color = TextMain,
+                fontWeight = FontWeight.Medium
+            )
         }
 
         Spacer(Modifier.height(6.dp))
@@ -948,11 +966,11 @@ private fun BorderStroke2(width: androidx.compose.ui.unit.Dp, color: Color) =
    • কার্ড-ভিউর সব লেআউট-সিস্টেম আছে: tbl (টেবিল), pair, cloze, stack/mcq/fill/plain; গণিতে "সমাধান:"
    • প্রতিষ্ঠান/পদ/সংখ্যা উপরের অ্যাপ-হেডারে একবারই; উত্তর-লুকানো মোডে (মডেল টেস্ট) উত্তর দেখায় না
    ══════════════════════════════════════════════════════════════════════════ */
-// হালকা রঙ-সেট
-private val SheetInk     = Color(0xFF475467)
-private val SheetInkSoft = Color(0xFF7B8794)
-private val SheetTblLine = Color(0xFFD5DCE6)
-private val SheetTblHead = Color(0xFFF3F6FA)
+// ছাপা কাগজের কালি-সেট — প্রশ্নপত্র ও সল্যুশন-বই দুটোতেই কালো ছাপার মতো
+private val SheetInk     = Color(0xFF1B1B1B)
+private val SheetInkSoft = Color(0xFF4D4D4D)
+private val SheetTblLine = Color(0xFF8F979E)
+private val SheetTblHead = Color.White
 
 private val SheetLetters = listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ", "ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন")
 private fun sheetLabel(i: Int): String = SheetLetters.getOrNull(i) ?: paperBn(i + 1, 1)
@@ -997,9 +1015,15 @@ private fun SheetText(
     text = text, modifier = modifier, fontSize = fontSize, fontWeight = fontWeight, color = color, lineHeight = lineHeight
 )
 
-/** সাদা পাতার উপরে একবারই: প্রতিষ্ঠান (বা শিরোনাম) + পদবী + প্রশ্ন-সংখ্যা — আলাদা কোনো কালো/নীল ব্লক নয় */
+/**
+ * সাদা পাতার শীর্ষ — দুই ডকুমেন্টে দুই রকম:
+ *  • শুধু প্রশ্ন (solutionStyle = false): ছাপা প্রশ্নপত্র — মাঝখানে প্রতিষ্ঠান, নিচে পদ,
+ *    বামে "লিখিত পরীক্ষা" ডানে প্রশ্ন-সংখ্যা, তারপর মোটা রেখা।
+ *  • উত্তরসহ (solutionStyle = true): জব-সল্যুশন বইয়ের পৃষ্ঠা — কালো ব্যান্ডে প্রতিষ্ঠানের
+ *    নাম (সাদা লেখা), নিচে আন্ডারলাইনে পদের নাম।
+ */
 @Composable
-private fun SheetTitleBlock(institutionName: String, postName: String, showInstitution: Boolean, total: Int, modifier: Modifier = Modifier) {
+private fun SheetTitleBlock(institutionName: String, postName: String, showInstitution: Boolean, total: Int, solutionStyle: Boolean, modifier: Modifier = Modifier) {
     val both = showInstitution && institutionName.isNotBlank() && postName.isNotBlank()
     val top = if (both) institutionName else postName.ifBlank { institutionName }
     val mid = if (both) postName else ""
@@ -1007,16 +1031,34 @@ private fun SheetTitleBlock(institutionName: String, postName: String, showInsti
         modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(top, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = SheetInk, textAlign = TextAlign.Center)
-        if (mid.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text("পদের নাম: $mid", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = SheetInk,
-                textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline)
+        if (solutionStyle) {
+            Box(
+                Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 8.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+            }
+            if (mid.isNotBlank()) {
+                Spacer(Modifier.height(7.dp))
+                Text("পদের নাম: $mid", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
+                    textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline)
+            }
+            Spacer(Modifier.height(5.dp))
+            Text("প্রশ্নব্যাংক · ${paperBn(total, 1)}টি প্রশ্ন", fontSize = 11.5.sp, color = SheetInkSoft)
+        } else {
+            Text(top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SheetInk, textAlign = TextAlign.Center)
+            if (mid.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(mid, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SheetInk, textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(7.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("লিখিত পরীক্ষা", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
+                Text("প্রশ্ন: ${paperBn(total, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
+            }
         }
-        Spacer(Modifier.height(4.dp))
-        Text("প্রশ্নব্যাংক · ${paperBn(total, 1)}টি প্রশ্ন", fontSize = 11.5.sp, color = SheetInkSoft)
         Spacer(Modifier.height(8.dp))
-        Divider(color = SheetTblLine, thickness = 1.dp)
+        Divider(color = SheetInk, thickness = 1.2.dp)
     }
 }
 
@@ -1247,6 +1289,7 @@ private fun PaperSheetView(
                 ) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         SheetTitleBlock(institutionName, postName, showInstitution, questions.size,
+                            solutionStyle = !hide,
                             modifier = Modifier.onSizeChanged { titleH = it.height })
                         PaperColumnsFlow(
                             columns = cols, pageHeight = pageH, gap = 14.dp, rowMajor = rowOrder, fullWidth = fullWidth, pageTops = pageTops,
@@ -1281,11 +1324,19 @@ private fun SheetEntryView(
     onBookmark: (String) -> Unit, onSpeak: (String, String) -> Unit, onReportTap: (QuestionItem) -> Unit
 ) {
     if (e.headLabel != null) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).height(1.dp).background(HeaderBg.copy(alpha = 0.35f)))
-            Text("${e.headLabel} (${paperBn(e.headCount, 1)})", fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
-                color = HeaderBg, modifier = Modifier.padding(horizontal = 10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(HeaderBg.copy(alpha = 0.35f)))
+        if (hide) {
+            // ছাপা প্রশ্নপত্র: মাঝখানে বোল্ড আন্ডারলাইন বিষয়ের নাম
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp), contentAlignment = Alignment.Center) {
+                Text(e.headLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
+                    textDecoration = TextDecoration.Underline)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).height(1.dp).background(SheetTblLine))
+                Text("${e.headLabel} (${paperBn(e.headCount, 1)})", fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+                    color = SheetInk, modifier = Modifier.padding(horizontal = 10.dp))
+                Box(Modifier.weight(1f).height(1.dp).background(SheetTblLine))
+            }
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -1326,10 +1377,8 @@ private fun SheetEntryBody(
                 }
                 if (!hide) {
                     val answerLine = "উ. " + items.joinToString("   ") { "${it.question.trim()} ${it.answer.trim()}" }
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(4.dp))
-                            .background(AnswerBg).padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) { SheetText(text = answerLine, fontSize = 12.sp, lineHeight = 17.sp, color = AnswerText) }
+                    SheetText(text = answerLine, fontSize = 12.sp, lineHeight = 17.sp, color = SheetInk,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             }
             // ── দুই কলামের টেবিল (প্রদত্ত শব্দ | সন্ধি বিচ্ছেদ ইত্যাদি) ──
@@ -1454,14 +1503,14 @@ private fun SheetSub(
                         paperOptionsLine(q)?.let { SheetText(text = "অপশন: $it", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft) }
                     }
                     if (!hide && q.answer.isNotBlank()) {
-                        SheetText(text = "উ. ${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = AnswerText.copy(alpha = 0.9f))
+                        SheetText(text = "উ. ${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk)
                     }
                     if (!hide && q.explanation.isNotBlank()) {
                         if (math) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "সমাধান:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = HeaderBg,
-                                modifier = Modifier.border(1.dp, HeaderBg.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+                                "সমাধান:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SheetInk,
+                                modifier = Modifier.border(1.dp, SheetInk, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                             SheetText(text = q.explanation, fontSize = 12.sp, lineHeight = 18.sp, color = SheetInk, modifier = Modifier.padding(top = 3.dp))
                         } else {
