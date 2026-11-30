@@ -124,6 +124,17 @@ data class HomeOverview(
     val modelTestTarget   : Int = 1
 )
 
+// ── Home-এর বিষয়ভিত্তিক অগ্রগতি গ্রাফ — Room question_progress থেকে আসল গণনা ──
+data class HomeSubjectProgress(
+    val name      : String,
+    val attempted : Int = 0,
+    val correct   : Int = 0,
+    val total     : Int = 0
+) {
+    val accuracyPct: Int get() = if (attempted > 0) (correct * 100) / attempted else 0
+    val progressPct: Int get() = if (total > 0) ((attempted * 100) / total).coerceIn(0, 100) else 0
+}
+
 // ── "সাম্প্রতিক কার্যক্রম" — TestHistory থেকে ──
 data class RecentActivityItem(
     val mode      : String,       // QUIZ | QBANK | STUDY | VIVA

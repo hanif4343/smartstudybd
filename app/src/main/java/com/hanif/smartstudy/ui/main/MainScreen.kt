@@ -2,7 +2,11 @@ package com.hanif.smartstudy.ui.main
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.ui.platform.LocalContext
 import com.hanif.smartstudy.ui.shared.OfflineBanner
 import com.hanif.smartstudy.util.ConnectivityObserver
@@ -427,12 +431,9 @@ fun MainScreen(
     Scaffold(
         bottomBar = {
             NavigationBar {
-                // Speed Plan Task 4: হোল্ড করা থাকলে (ডিফল্ট) "চ্যালেঞ্জ" ট্যাবই
-                // bottom nav-এ দেখানো হয় না — ChallengeZone/ChallengeViewModel/
-                // WeekendBattleViewModel কখনো তৈরিই হবে না
-                val visibleTabs = BottomTab.entries.filter {
-                    it != BottomTab.CHALLENGE || menuState.challengesEnabled
-                }
+                // ব্যবহারকারীর নির্দেশ অনুযায়ী bottom nav-এ শুধু Home / Quiz / QBank / History।
+                // Study ও Menu ট্যাব enum-এ রয়ে গেছে — Home-এর মেনু/কার্ড থেকে সেখানে যাওয়া যায়।
+                val visibleTabs = listOf(BottomTab.HOME, BottomTab.QUIZ, BottomTab.QBANK, BottomTab.HISTORY)
                 visibleTabs.forEach { tab ->
                     NavigationBarItem(
                         selected = currentTab == tab,
@@ -444,11 +445,16 @@ fun MainScreen(
                             }
                         },
                         icon     = {
-                            BadgedBox(badge = {
-                                if (tab == BottomTab.CHALLENGE && pendingInvites > 0) {
-                                    Badge { Text(pendingInvites.toString()) }
-                                }
-                            }) { Text(tab.icon, fontSize = 22.sp) }
+                            Icon(
+                                imageVector = when (tab) {
+                                    BottomTab.HOME    -> Icons.Default.Home
+                                    BottomTab.QUIZ    -> Icons.Default.Quiz
+                                    BottomTab.QBANK   -> Icons.AutoMirrored.Filled.MenuBook
+                                    BottomTab.HISTORY -> Icons.Default.History
+                                    else              -> Icons.Default.Home
+                                },
+                                contentDescription = tab.label
+                            )
                         },
                         label    = {
                             Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.Bold,

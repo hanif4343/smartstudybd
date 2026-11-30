@@ -19,6 +19,7 @@ import com.hanif.smartstudy.data.model.AppContent
 import com.hanif.smartstudy.data.model.ExamCountdown
 import com.hanif.smartstudy.data.model.GoalProgress
 import com.hanif.smartstudy.data.model.HomeOverview
+import com.hanif.smartstudy.data.model.HomeSubjectProgress
 import com.hanif.smartstudy.data.model.StreakDay
 import com.hanif.smartstudy.data.model.StreakInfo
 import com.hanif.smartstudy.data.model.StudyStats
@@ -1482,6 +1483,47 @@ class ContentRepository(private val context: Context) {
             )
         } catch (e: Exception) { HomeOverview(todayModelTests = modelTestsToday, weekModelTests = modelTestsWeek) }
     }
+
+    // ── Home গ্রাফ: Quiz+QBank মিলিয়ে বিষয়ভিত্তিক আসল অগ্রগতি ──
+    suspend fun getHomeSubjectProgress(limit: Int = 5): List<HomeSubjectProgress> {
+        val user = session.getCurrentUser()
+        val userId = user?.phone ?: return emptyList()
+        return try {
+            val tagsById = refDao.getAllTags().associateBy({ it.tagId }, { it.name })
+            val adminTag = if (user.isAdmin()) session.getAdminAudienceTag() else ""
+            data class Acc(var attempted: Int = 0, var correct: Int = 0, var total: Int = 0)
+            val acc = linkedMapOf<String, Acc>()
+            for ((sheet, mode) in listOf("Quiz" to "QUIZ", "QBank" to "QBANK")) {
+                val subjects = refDao.getSubjectsBySheet(sheet)
+                    .filter { com.hanif.smartstudy.util.AudienceFilter.subjectVisibleForUser(it.tagId, tagsById, user, adminTag) }
+                if (subjects.isEmpty()) continue
+                val counts = getRoomSubjectQuestionCounts(sheet)
+                val stats = progressDao.statsForSubjects(userId, mode, subjects.map { it.subjectId })
+                    .associateBy { it.subjectId }
+                for (s in subjects) {
+                    val a = acc.getOrPut(s.name) { Acc() }
+                    val st = stats[s.subjectId]
+                    a.attempted += st?.attempted ?: 0
+                    a.correct += st?.correct ?: 0
+                    a.total += counts[s.subjectId] ?: 0
+                }
+            }
+            acc.map { (name, a) -> HomeSubjectProgress(name, a.attempted, a.correct, a.total) }
+                .sortedWith(compareByDescending<HomeSubjectProgress> { it.attempted }.thenByDescending { it.total })
+                .take(limit)
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** Home কার্ডের ব্যাজ — bookmark করা প্রশ্নের আসল সংখ্যা */
+    fun getSavedQuestionCount(): Int = try {
+        context.getSharedPreferences("quiz_prefs", Context.MODE_PRIVATE)
+            .getStringSet("bookmarks", emptySet())?.size ?: 0
+    } catch (e: Exception) { 0 }
+
+    /** Home কার্ডের ব্যাজ — Quiz+QBank-এ বর্তমানে ভুল থাকা প্রশ্নের আসল সংখ্যা */
+    suspend fun getWrongQuestionCount(): Int = try {
+        getWrongQuestionIds("QUIZ").size + getWrongQuestionIds("QBANK").size
+    } catch (e: Exception) { 0 }
 
     /** একটা sheet-এ (Quiz/QBank) ইউজারের audience-এ দেখার যোগ্য সব বিষয়ের মোট প্রশ্ন */
     private suspend fun visibleQuestionTotal(sheet: String, user: com.hanif.smartstudy.data.model.User?): Int {

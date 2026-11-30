@@ -26,6 +26,10 @@ data class HomeUiState(
     val studyStats      : StudyStats         = StudyStats(),
     val examCountdown   : ExamCountdown      = ExamCountdown(),
     val overview        : HomeOverview       = HomeOverview(),
+    val subjectProgress : List<HomeSubjectProgress> = emptyList(),
+    val savedCount      : Int                = 0,
+    val wrongCount      : Int                = 0,
+    val leaderboard     : List<com.hanif.smartstudy.data.remote.LeaderboardEntry> = emptyList(),
     val recentActivity  : List<RecentActivityItem> = emptyList(),
     val dailyQuote      : MotivationalQuote  = MotivationalQuote.ofDay(),
     val content         : AppContent         = AppContent(),
@@ -105,6 +109,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val weekStart  = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
             val modelWeek  = history.count { it.isModelTest && it.timestamp >= weekStart }
             val overview   = repo.getHomeOverview(modelToday, modelWeek)
+            val subjectProgress = repo.getHomeSubjectProgress()
+            val savedCount = repo.getSavedQuestionCount()
+            val wrongCount = repo.getWrongQuestionCount()
+            val leaderboard = try {
+                com.hanif.smartstudy.data.remote.UserSyncService.fetchLeaderboard()
+            } catch (e: Exception) { emptyList() }
             val recent     = history.take(3).map { h ->
                 val first = h.topics.firstOrNull().orEmpty()
                 val parts = first.split(" - ", limit = 2)
@@ -136,6 +146,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 studyStats    = studyStats,
                 examCountdown = examCd,
                 overview      = overview,
+                subjectProgress = subjectProgress,
+                savedCount    = savedCount,
+                wrongCount    = wrongCount,
+                leaderboard   = leaderboard,
                 recentActivity = recent,
                 dailyQuote    = quote,
                 isOffline     = isOffline,
