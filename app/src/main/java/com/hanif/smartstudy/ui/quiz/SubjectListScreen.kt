@@ -459,28 +459,32 @@ private fun QBankLayoutToggle(category: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** উপরের "MCQ | লিখিত" ট্যাব (প্রশ্নপত্রের তালিকা)। selected: 0 = MCQ, 1 = লিখিত */
+/** উপরের "MCQ | লিখিত" ট্যাব (প্রশ্নপত্রের তালিকা) — একটাই গোল পিলের ভেতরে দুই ভাগ
+ *  (ডেমো আইডিয়া ১)। selected: 0 = MCQ, 1 = লিখিত */
 @Composable
 private fun QBankTypeTabs(selected: Int, mcqPapers: Int, writtenPapers: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(99.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         listOf(
-            Triple(0, "🔘 MCQ · ${bnDigits(mcqPapers)}টি", QBankMcqColor),
-            Triple(1, "✍️ লিখিত · ${bnDigits(writtenPapers)}টি", QBankWrittenColor)
+            Triple(0, "📝 MCQ — ${bnDigits(mcqPapers)}টি", QBankMcqColor),
+            Triple(1, "✍️ লিখিত — ${bnDigits(writtenPapers)}টি", QBankWrittenColor)
         ).forEach { (part, label, accent) ->
             val on = selected == part
             Box(
-                Modifier.weight(1f).heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                Modifier.weight(1f).heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(99.dp))
                     .background(if (on) accent else Color.Transparent)
-                    .border(1.5.dp, if (on) accent else accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     .clickable { onSelect(part) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
-                    color = if (on) Color.White else accent)
+                    color = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -499,19 +503,38 @@ private fun QBankPaperCard(st: SubTopicEntry, compact: Boolean, onClick: () -> U
         border    = BorderStroke(1.dp, accent.copy(alpha = 0.16f))
     ) {
         Column(Modifier.padding(if (compact) 12.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                st.name, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3,
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // বামে প্রতিষ্ঠানের প্রথম অক্ষরের আইকন-বাক্স (ডেমো আইডিয়া ১)
+                Box(
+                    Modifier.size(if (compact) 40.dp else 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        st.paperInst.ifBlank { st.name }.trim().take(1),
+                        fontSize = if (compact) 16.sp else 19.sp, fontWeight = FontWeight.ExtraBold,
+                        color = accent, fontFamily = NotoSansBengali
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // প্রশ্নপত্রের নামেই সাল থাকে ("প্রতিষ্ঠান - সাল") — আলাদা সাল-শিরোনাম নয়
+                    Text(
+                        st.name, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3,
+                        color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali
+                    )
+                    Text(
+                        "${bnDigits(st.totalQ)}টি প্রশ্ন" + if (st.doneQ > 0) " • ${st.progressPct}% সম্পন্ন" else "",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali
+                    )
+                }
                 Text(
-                    "${bnDigits(st.totalQ)}টি প্রশ্ন", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    color = accent, fontFamily = NotoSansBengali,
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(accent.copy(alpha = 0.14f))
+                    if (st.paperType == 1) "লিখিত" else "MCQ",
+                    fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                    color = Color.White,
+                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(accent)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
-                if (st.doneQ > 0) Text("${st.progressPct}% সম্পন্ন", fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
             }
             LinearProgressIndicator(
                 progress = { frac },
