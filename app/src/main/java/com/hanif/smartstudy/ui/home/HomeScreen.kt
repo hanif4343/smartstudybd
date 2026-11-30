@@ -187,6 +187,13 @@ fun HomeScreen(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // ব্যবহারকারীর নির্দেশে Home-এর কার্ডসহ সবকিছু ১৫% ছোট
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+            density = androidx.compose.ui.platform.LocalDensity.current.density * 0.85f,
+            fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        )
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -278,6 +285,7 @@ fun HomeScreen(
 
             Spacer(Modifier.height(4.dp))
         }
+    }
     }
 
     if (showTools) {

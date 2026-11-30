@@ -453,11 +453,12 @@ fun MainScreen(
                                     BottomTab.HISTORY -> Icons.Default.History
                                     else              -> Icons.Default.Home
                                 },
-                                contentDescription = tab.label
+                                contentDescription = tab.label,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         label    = {
-                            Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            Text(tab.label, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                                 fontFamily = NotoSansBengali)
                         }
                     )
