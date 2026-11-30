@@ -191,7 +191,7 @@ fun HomeScreen(
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
             density = androidx.compose.ui.platform.LocalDensity.current.density * 0.85f,
-            fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale * 1.25f
         )
     ) {
     Column(
@@ -549,7 +549,7 @@ private fun ScreenshotDailyGoal(state: HomeUiState, onStart: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
             .background(Brush.horizontalGradient(listOf(Color(0xFF4338CA), Color(0xFF7C3AED))))
-            .padding(18.dp)
+            .padding(13.dp)
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -572,14 +572,14 @@ private fun ScreenshotDailyGoal(state: HomeUiState, onStart: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
                 fontFamily = NotoSansBengali, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 if (remaining > 0) "লক্ষ্য পূরণে আর মাত্র ${bnNum(remaining)}টি প্রশ্ন বাকি!" else "আজকের লক্ষ্য পূরণ হয়েছে!",
                 fontSize = 13.sp, color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(9.dp))
             Row {
                 Text("সম্পন্ন: ${bnNum(done)} / ${bnNum(target)} প্রশ্ন", fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali)
@@ -593,9 +593,9 @@ private fun ScreenshotDailyGoal(state: HomeUiState, onStart: () -> Unit) {
                         .background(Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFF34D399))))
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(9.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (last != null) "শেষ পঠিত: ${last.title}" else "শেষ পঠিত: এখনো শুরু হয়নি",
@@ -662,7 +662,7 @@ private fun ScreenshotQuickTools(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(1.dp)
                     ) {
-                        Column(Modifier.padding(14.dp)) {
+                        Column(Modifier.padding(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(f.bg), contentAlignment = Alignment.Center) {
                                     Icon(f.icon, contentDescription = null, tint = f.color, modifier = Modifier.size(24.dp))
@@ -673,7 +673,7 @@ private fun ScreenshotQuickTools(
                                         fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                 }
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(6.dp))
                             Text(f.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
                             Text(f.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -698,7 +698,7 @@ private fun ScreenshotProgressGraph(state: HomeUiState, onOpenStats: () -> Unit)
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("প্রস্তুতির অগ্রগতি গ্রাফ", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
@@ -716,7 +716,7 @@ private fun ScreenshotProgressGraph(state: HomeUiState, onOpenStats: () -> Unit)
             }
             Text("বিষয়ভিত্তিক (Subject-wise) ফলাফল দেখতে ক্লিক করুন", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(9.dp))
             if (subjects.isEmpty()) {
                 Text("এখনো বিষয়ভিত্তিক অগ্রগতির তথ্য নেই। কুইজ শুরু করলে এখানে গ্রাফ দেখাবে।",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
@@ -745,10 +745,10 @@ private fun ScreenshotProgressGraph(state: HomeUiState, onOpenStats: () -> Unit)
                 }
             }
             if (expanded && subjects.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 subjects.forEachIndexed { i, s ->
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
@@ -762,7 +762,7 @@ private fun ScreenshotProgressGraph(state: HomeUiState, onOpenStats: () -> Unit)
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("মোট সমাধান: ${bnNum(state.overview.quizAttempted)}টি MCQ", fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali, modifier = Modifier.weight(1f))
@@ -786,7 +786,7 @@ private fun ScreenshotLeaderboard(state: HomeUiState, onOpenAll: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(8.dp))
@@ -800,7 +800,7 @@ private fun ScreenshotLeaderboard(state: HomeUiState, onOpenAll: () -> Unit) {
                     Text("সব দেখুন", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = PrimaryIndigo, fontFamily = NotoSansBengali)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             if (entries.isEmpty()) {
                 Text("লিডারবোর্ডের তথ্য এখনো পাওয়া যায়নি। ইন্টারনেট থাকলে আবার চেষ্টা করুন।",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
@@ -897,7 +897,7 @@ private fun HomeHeaderBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onOpenMenu, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+            Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(6.dp))
         Box(Modifier.size(42.dp).clip(CircleShape).background(PrimaryIndigo.copy(0.12f)), contentAlignment = Alignment.Center) {
@@ -974,7 +974,7 @@ private fun HomeStatusRow(streak: StreakInfo, stats: StudyStats, goal: GoalProgr
         colors   = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             StatusPill("🔥", "${streak.streakDays}", "Day Streak", Color(0xFFF59E0B))
             StatusDivider()
             StatusPill("📊", "${stats.accuracyPct}%", "Today's Progress", Color(0xFF2563EB))
@@ -1269,7 +1269,7 @@ fun DailyRoutineCard(
     }
 
     Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(MaterialTheme.colorScheme.surface), CardDefaults.cardElevation(2.dp)) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(10.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column {
                     Text("✅ আজকের রুটিন", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
@@ -1289,7 +1289,7 @@ fun DailyRoutineCard(
             }
 
             // ── ✨ স্মার্ট প্ল্যান: এক চাপে আজকের তালিকা (দুর্বল + নতুন টপিক) ──
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             Button(
                 onClick  = { vm.generateSmartPlan() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -1604,7 +1604,7 @@ private fun MinuteChip(label: String, selected: Boolean, onClick: () -> Unit, mo
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
             ) { onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = fg, fontFamily = NotoSansBengali)
@@ -1666,7 +1666,7 @@ private fun ReminderToggleSection(
 
             AnimatedVisibility(visible = reminderOn) {
                 Column {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -2023,7 +2023,7 @@ private fun RoutineReminderDialog(
 fun DailyGoalCard(goal: GoalProgress, onSetGoal: (Int) -> Unit) {
     var showGoalDialog by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(MaterialTheme.colorScheme.surface), CardDefaults.cardElevation(2.dp)) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(progress = { goal.progressPct / 100f }, modifier = Modifier.size(60.dp),
                     color = PrimaryIndigo, strokeWidth = 6.dp, trackColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -2080,7 +2080,7 @@ fun WeeklyStreakCard(streak: StreakInfo) {
                 ) {
                     Text("🔥 ${streak.streakDays} দিন", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 streak.weekDays.forEach { day -> StreakDot(day, Modifier.weight(1f)) }
             }
@@ -2113,7 +2113,7 @@ private fun StreakDot(day: StreakDay, modifier: Modifier = Modifier) {
 @Composable
 fun ExamCountdownCard(countdown: ExamCountdown, onClear: () -> Unit = {}) {
     Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(DeepIndigo)) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(10.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column {
                     Text("পরীক্ষার কাউন্টডাউন ⏳", fontSize = 10.sp, color = Color.White.copy(0.55f), fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
@@ -2132,7 +2132,7 @@ fun ExamCountdownCard(countdown: ExamCountdown, onClear: () -> Unit = {}) {
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CountdownBox(countdown.days.toString(), "দিন", Modifier.weight(1f))
                 CountdownBox(countdown.hours.toString().padStart(2,'0'), "ঘণ্টা", Modifier.weight(1f))
@@ -2156,7 +2156,7 @@ fun SetExamCard(onSet: (String, String) -> Unit) {
     var showDialog by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().clickable { showDialog = true }, RoundedCornerShape(14.dp),
         CardDefaults.cardColors(Color(0xFFF0F4FF)), border = BorderStroke(1.dp, Color(0xFFBFDBFE))) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("📅", fontSize = 28.sp); Spacer(Modifier.width(10.dp))
             Column {
                 Text("পরীক্ষার তারিখ সেট করুন", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = PrimaryIndigo, fontFamily = NotoSansBengali)
