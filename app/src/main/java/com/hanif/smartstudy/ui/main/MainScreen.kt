@@ -444,21 +444,9 @@ fun MainScreen(
                                 currentTab = tab
                             }
                         },
-                        icon     = {
-                            Icon(
-                                imageVector = when (tab) {
-                                    BottomTab.HOME    -> Icons.Default.Home
-                                    BottomTab.QUIZ    -> Icons.Default.Quiz
-                                    BottomTab.QBANK   -> Icons.AutoMirrored.Filled.MenuBook
-                                    BottomTab.HISTORY -> Icons.Default.History
-                                    else              -> Icons.Default.Home
-                                },
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
+                        icon     = { Text(tab.icon, fontSize = 22.sp) },
                         label    = {
-                            Text(tab.label, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                 fontFamily = NotoSansBengali)
                         }
                     )
