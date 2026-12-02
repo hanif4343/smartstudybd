@@ -867,7 +867,7 @@ fun QuestionListScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         Text(
-                            "▦ সব নম্বর · ${readingIdx + 1}/$effectiveTotal",
+                            "▦ সব নম্বর",
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -2467,8 +2467,7 @@ private fun QuestionTopBar(
                             color = Color(0xFF0891B2), fontFamily = NotoSansBengali,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    Text("${answered}/${total} উত্তর", fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
+                    // উত্তর-সংখ্যা শুধু নিচের টাইমার-বারে একবারই দেখানো হয়
                 }
             } else
             Column {
@@ -2476,7 +2475,7 @@ private fun QuestionTopBar(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali, maxLines = 1)
                 if (mode != StudyMode.STUDY) {
-                    Text("$subject  ·  ${answered}/${total} উত্তর", fontSize = 10.sp,
+                    Text(subject, fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
                 } else {
                     Text(subject, fontSize = 10.sp,

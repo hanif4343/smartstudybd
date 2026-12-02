@@ -940,7 +940,7 @@ fun SubjectListScreen(
                                 fontFamily = NotoSansBengali)
                         }
                     }
-                    val showSortInHeader = showQBankFilterBar && !(isAdmin && isReorderMode)
+                    val showSortInHeader = isAdmin && showQBankFilterBar && !isReorderMode
                     if (isAdmin || showSortInHeader) {
                         // ── Admin বাটন (থাকলে) + তার ঠিক নিচে ↕ সাজান আইকন ──
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1100,7 +1100,7 @@ fun SubjectListScreen(
             if (qbankFilterMode != QBankFilterMode.YEAR) {
                 // ── প্রশ্নপত্র-ভিত্তিক তালিকা: কার্ডে ট্যাপ → প্রশ্নপত্রের তালিকা (উপরে MCQ | লিখিত ট্যাব);
                 // মাত্র ১টা প্রশ্নপত্র থাকলে সরাসরি সেটা খোলে। লিস্ট/গ্রিড পছন্দ স্থায়ী। ──
-                item {
+                if (isAdmin) item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
                         QBankLayoutToggle(category = selectedExamCategory)
                     }
@@ -2732,7 +2732,7 @@ fun SubTopicListScreen(
                 ) {
                     Text("${bnDigits(visibleSubTopics.size)}টি প্রশ্নপত্র", fontSize = 12.sp, fontFamily = NotoSansBengali,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    QBankLayoutToggle(category = com.hanif.smartstudy.util.QBankCategory.selected)
+                    if (isAdmin) QBankLayoutToggle(category = com.hanif.smartstudy.util.QBankCategory.selected)
                 }
             }
             if (visibleSubTopics.isEmpty()) {

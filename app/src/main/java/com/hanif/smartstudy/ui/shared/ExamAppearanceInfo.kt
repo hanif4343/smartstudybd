@@ -109,7 +109,7 @@ fun ExamAppearanceInfo(questionId: String, modifier: Modifier = Modifier) {
         // ── আগের আচরণ (বিসিএস/নিবন্ধন/ব্যাংক/১৬-২০ গ্রেড): ২+ হলে ট্যাপ করে খোলা তালিকা ──
         Column(modifier.fillMaxWidth().padding(top = 6.dp)) {
             Text(
-                text = (if (expanded) "▾ " else "▸ ") + "\uD83D\uDCC5 এই প্রশ্ন পরীক্ষায় এসেছে (${shown.size})",
+                text = (if (expanded) "▾ " else "▸ ") + "Previous-${shown.size}",
                 fontFamily = NotoSansBengali, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
@@ -138,7 +138,7 @@ fun ExamAppearanceInfo(questionId: String, modifier: Modifier = Modifier) {
             .padding(top = 8.dp)
     ) {
         Text(
-            text = if (hasCtx) "\uD83D\uDCC5 এই প্রশ্ন আরও এসেছে" else "\uD83D\uDCC5 এই প্রশ্ন পরীক্ষায় এসেছে (${shown.size})",
+            text = "Previous-${shown.size}",
             fontFamily = NotoSansBengali, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
             modifier = Modifier.padding(bottom = 4.dp)

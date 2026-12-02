@@ -1165,11 +1165,10 @@ fun QuestionCard(
                     }
                     aiExplanationFailed -> {
                         // ── ব্যর্থ হলে ছোট নোট + আবার চেষ্টার বাটন ──
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column {
                             Text("AI ব্যাখ্যা এই মুহূর্তে আনা যায়নি",
                                 fontSize = 11.sp, fontFamily = NotoSansBengali,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                modifier = Modifier.weight(1f))
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
                             TextButton(onClick = { aiExplanationFailed = false; aiAttempt += 1 }) {
                                 Text("আবার চেষ্টা", fontFamily = NotoSansBengali, fontSize = 12.sp, color = Indigo600)
                             }
