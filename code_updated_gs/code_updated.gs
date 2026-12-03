@@ -2455,6 +2455,68 @@ function listImports_(ss) {
   }
   return { result: "success", imports: out };
 }
+
+function importResolveSubjectTopic_(ss, subjectName, topicName) {
+  subjectName = (subjectName || "").toString().trim();
+  topicName = (topicName || "").toString().trim();
+  if (!subjectName) return { subjectId: "", topicId: "" };
+  var subjSh = ss.getSheetByName("Subjects"), topicSh = ss.getSheetByName("Topics");
+  if (!subjSh || !topicSh) return { subjectId: "", topicId: "" };
+  var sData = subjSh.getDataRange().getValues(), sHdr = sData[0];
+  var sIdCol = sHdr.indexOf("subject_id"), sNameCol = sHdr.indexOf("subject_name"), sSheetCol = sHdr.indexOf("sheet");
+  var subjectId = "";
+  for (var i = 1; i < sData.length; i++) {
+    if (normName_(sData[i][sNameCol]) === normName_(subjectName)) { subjectId = (sData[i][sIdCol] || "").toString(); break; }
+  }
+  if (!subjectId) {
+    subjectId = nextSubjectId_(sData, sIdCol);
+    var newS = new Array(sHdr.length).fill("");
+    newS[sIdCol] = subjectId; newS[sNameCol] = subjectName;
+    if (sSheetCol >= 0) newS[sSheetCol] = "QBank";
+    subjSh.appendRow(newS);
+  }
+  if (!topicName) return { subjectId: subjectId, topicId: "" };
+  var tData = topicSh.getDataRange().getValues(), tHdr = tData[0];
+  var tIdCol = tHdr.indexOf("topic_id"), tNameCol = tHdr.indexOf("topic_name"), tSubCol = tHdr.indexOf("subject_id");
+  var topicId = "";
+  for (var j = 1; j < tData.length; j++) {
+    if ((tData[j][tSubCol] || "").toString() === subjectId && normName_(tData[j][tNameCol]) === normName_(topicName)) {
+      topicId = (tData[j][tIdCol] || "").toString(); break;
+    }
+  }
+  if (!topicId) {
+    var prefix = subjectId + "_T", max = 0;
+    for (var k = 1; k < tData.length; k++) {
+      var tid = (tData[k][tIdCol] || "").toString();
+      if (tid.indexOf(prefix) === 0) { var n = parseInt(tid.substring(prefix.length), 10); if (!isNaN(n) && n > max) max = n; }
+    }
+    topicId = prefix + (max + 1 < 10 ? "0" + (max + 1) : (max + 1));
+    var newT = new Array(tHdr.length).fill("");
+    newT[tIdCol] = topicId; newT[tNameCol] = topicName; newT[tSubCol] = subjectId;
+    topicSh.appendRow(newT);
+  }
+  return { subjectId: subjectId, topicId: topicId };
+}
+function importResolveFlatRef_(ss, sheetName, idColName, nameColName, prefix, name) {
+  name = (name || "").toString().trim();
+  if (!name) return "";
+  var sh = ss.getSheetByName(sheetName);
+  if (!sh) return "";
+  var data = sh.getDataRange().getValues(), hdr = data[0];
+  var idCol = hdr.indexOf(idColName), nameCol = hdr.indexOf(nameColName);
+  if (idCol < 0 || nameCol < 0) return "";
+  var max = 0;
+  for (var i = 1; i < data.length; i++) {
+    if (normName_(data[i][nameCol]) === normName_(name)) return (data[i][idCol] || "").toString();
+    var idv = (data[i][idCol] || "").toString();
+    if (idv.indexOf(prefix) === 0) { var n = parseInt(idv.substring(prefix.length), 10); if (!isNaN(n) && n > max) max = n; }
+  }
+  var newId = prefix + (max + 1 < 10 ? "0" + (max + 1) : (max + 1));
+  var row = new Array(hdr.length).fill("");
+  row[idCol] = newId; row[nameCol] = name;
+  sh.appendRow(row);
+  return newId;
+}
 function approveImport_(params, ss) {
   var importId = String(params.importId || "");
   if (!importId) return { result: "error", error: "importId আবশ্যক" };
@@ -2465,9 +2527,27 @@ function approveImport_(params, ss) {
       if (String(data[i][0]) !== importId) continue;
       if (String(data[i][10]) !== "pending") return { result: "error", error: "already_" + String(data[i][10]) };
       var payload = JSON.parse(String(data[i][9] || "{}"));
+      var paper = payload.paper || {};
+      var rows = payload.rows || [];
+      // subject/topic id না থাকলে নাম থেকে resolve/create — নাহলে প্রশ্ন unclassified হয়ে যাবে
+      var idCache = {};
+      rows.forEach(function(r) {
+        if (!r.subject_id || !r.topic_id) {
+          var ck = (r.subject || "") + "|" + (r.sub_topic || "");
+          if (!idCache[ck]) idCache[ck] = importResolveSubjectTopic_(ss, r.subject || paper.subject || "", r.sub_topic || paper.subTopic || "");
+          r.subject_id = r.subject_id || idCache[ck].subjectId;
+          r.topic_id = r.topic_id || idCache[ck].topicId;
+        }
+        if (!r.subject) r.subject = paper.subject || "";
+        if (!r.sub_topic) r.sub_topic = paper.subTopic || "";
+      });
+      var ea = payload.examAppearance || {};
+      if (!ea.postId) ea.postId = importResolveFlatRef_(ss, "Posts", "post_id", "post_name", "P", paper.post || "");
+      if (!ea.institutionId) ea.institutionId = importResolveFlatRef_(ss, "Institutions", "institution_id", "institution_name", "I", paper.institution || "");
+      if (!ea.year) ea.year = paper.year || "";
       var res;
       if (qUnified_(ss)) {
-        res = qBulkSave_({ targetTab: "QBank", rows: payload.rows || [], examAppearance: payload.examAppearance || null, source: "IMPORT" }, ss);
+        res = qBulkSave_({ targetTab: "QBank", rows: rows, examAppearance: ea, source: "IMPORT" }, ss);
       } else {
         res = { result: "error", error: "Unified Questions শিট নেই — approve করা যায়নি" };
       }
