@@ -19,7 +19,7 @@
 // build-নামটা দেখা যাবে (secret লাগবেনা) — যদি পুরনো মান দেখা যায় বা এরর আসে,
 // তার মানে নতুন কোড এখনো লাইভ হয়নি (নতুন "deployment" বানানো হয়ে থাকলে সেটার
 // আলাদা URL হয়, পুরনো URL-এই পুরনো কোড থেকে যায় — এই কারণেই এই মার্কার)।
-var GAS_BUILD_VERSION = "2026-12-03-import-auto-publish-v9";
+var GAS_BUILD_VERSION = "2026-12-03-import-preview-v10";
 
 function getProps() {
   var p = PropertiesService.getScriptProperties();
@@ -2455,6 +2455,23 @@ function listImports_(ss) {
   }
   return { result: "success", imports: out };
 }
+function getImport_(ss, importId) {
+  importId = String(importId || "");
+  if (!importId) return { result: "error", error: "importId আবশ্যক" };
+  var sh = importQueueSheet_(ss);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]) !== importId) continue;
+    var payload = {};
+    try { payload = JSON.parse(String(data[i][9] || "{}")); } catch (e) { payload = {}; }
+    return { result: "success",
+      import: { importId: importId, institution: String(data[i][2]), post: String(data[i][3]),
+        year: String(data[i][4]), examDate: String(data[i][5]), questionCount: Number(data[i][8]) || 0,
+        status: String(data[i][10]), createdAt: String(data[i][11]), sourceUrl: String(data[i][12]) },
+      paper: payload.paper || {}, rows: payload.rows || [] };
+  }
+  return { result: "error", error: "import পাওয়া যায়নি" };
+}
 
 function importResolveSubjectTopic_(ss, subjectName, topicName) {
   subjectName = (subjectName || "").toString().trim();
@@ -2728,6 +2745,7 @@ function doGet(e) {
 
   // ── 📥 Paper Import Queue ──
   if (action==="listImports") return json(listImports_(SpreadsheetApp.getActiveSpreadsheet()));
+  if (action==="getImport") return json(getImport_(SpreadsheetApp.getActiveSpreadsheet(), e.parameter.importId));
 
   // ── ✍ হাতে লেখা (ইঙ্ক) ──
   if (action==="getInkIndex") return json(inkIndex_());
