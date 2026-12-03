@@ -19,7 +19,7 @@
 // build-নামটা দেখা যাবে (secret লাগবেনা) — যদি পুরনো মান দেখা যায় বা এরর আসে,
 // তার মানে নতুন কোড এখনো লাইভ হয়নি (নতুন "deployment" বানানো হয়ে থাকলে সেটার
 // আলাদা URL হয়, পুরনো URL-এই পুরনো কোড থেকে যায় — এই কারণেই এই মার্কার)।
-var GAS_BUILD_VERSION = "2026-12-03-import-preview-v10";
+var GAS_BUILD_VERSION = "2026-12-03-import-batch-v11";
 
 function getProps() {
   var p = PropertiesService.getScriptProperties();
@@ -2449,8 +2449,16 @@ function listImports_(ss) {
   var out = [];
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][10]) !== "pending") continue;
+    // ── ধরন আগাম বোঝার জন্য: payload থেকে লিখিত/MCQ হিসাব তালিকাতেই ──
+    var writtenCount = 0, mcqCount = 0;
+    try {
+      var rows = (JSON.parse(String(data[i][9] || "{}")).rows) || [];
+      rows.forEach(function (r) { if (r.qType === "MCQ") mcqCount++; else writtenCount++; });
+    } catch (e) {}
     out.push({ importId: String(data[i][0]), institution: String(data[i][2]), post: String(data[i][3]),
       year: String(data[i][4]), examDate: String(data[i][5]), questionCount: Number(data[i][8]) || 0,
+      writtenCount: writtenCount, mcqCount: mcqCount,
+      paperType: mcqCount && writtenCount ? "Mixed" : (mcqCount ? "MCQ" : "Written"),
       createdAt: String(data[i][11]), sourceUrl: String(data[i][12]) });
   }
   return { result: "success", imports: out };
@@ -2537,7 +2545,32 @@ function importResolveFlatRef_(ss, sheetName, idColName, nameColName, prefix, na
 function approveImport_(params, ss) {
   var importId = String(params.importId || "");
   if (!importId) return { result: "error", error: "importId আবশ্যক" };
+  return withWriteLock(function() { return approveImportCore_(importId, ss, true); });
+}
+// ব্যাচ অনুমোদন: অনেক পত্র এক কলে — Publish সবার শেষে একবারই (দ্রুত এন্ট্রি)।
+function approveImports_(params, ss) {
+  var ids = params.importIds || [];
+  if (!ids.length) return { result: "error", error: "importIds আবশ্যক" };
   return withWriteLock(function() {
+    var results = [], approved = 0;
+    ids.forEach(function (id) {
+      var r = approveImportCore_(String(id), ss, false);
+      results.push({ importId: String(id), result: r.result, error: r.error || "" });
+      if (r.result === "success") approved++;
+    });
+    var published = 0, publishMessage = "";
+    if (approved > 0) {
+      try {
+        var pub = publishDirtyTopics();
+        published = (pub && pub.published) || 0;
+        publishMessage = (pub && (pub.message || pub.error)) || "";
+      } catch (pubErr) { publishMessage = "publish ব্যর্থ: " + String(pubErr); }
+    }
+    return { result: "success", results: results, approvedCount: approved,
+      failedCount: ids.length - approved, published: published, publishMessage: publishMessage };
+  });
+}
+function approveImportCore_(importId, ss, doPublish) {
     var sh = importQueueSheet_(ss);
     var data = sh.getDataRange().getValues();
     for (var i = 1; i < data.length; i++) {
@@ -2601,20 +2634,22 @@ function approveImport_(params, ss) {
         sh.getRange(i + 1, 11).setValue("approved");
         // ── অনুমোদনের সাথেই Publish: dirty topic-গুলো content repo-তে পাঠানো,
         // যাতে আলাদা করে Publish Now চাপতে না হয়। Publish ব্যর্থ হলেও
-        // অনুমোদন সফলই থাকবে (পরে Publish Now দিয়ে করা যাবে)। ──
-        try {
-          var pub = publishDirtyTopics();
-          res.published = (pub && pub.published) || 0;
-          res.publishMessage = (pub && (pub.message || pub.error)) || "";
-        } catch (pubErr) {
-          res.published = 0;
-          res.publishMessage = "publish ব্যর্থ: " + String(pubErr);
+        // অনুমোদন সফলই থাকবে (পরে Publish Now দিয়ে করা যাবে)। ব্যাচে
+        // doPublish=false — সবার শেষে একবার Publish হয়। ──
+        if (doPublish) {
+          try {
+            var pub = publishDirtyTopics();
+            res.published = (pub && pub.published) || 0;
+            res.publishMessage = (pub && (pub.message || pub.error)) || "";
+          } catch (pubErr) {
+            res.published = 0;
+            res.publishMessage = "publish ব্যর্থ: " + String(pubErr);
+          }
         }
       }
       return res;
     }
     return { result: "error", error: "import not found" };
-  });
 }
 function rejectImport_(params, ss) {
   var importId = String(params.importId || "");
@@ -5329,6 +5364,7 @@ function doPost(e) {
 
     // ── 📥 Import approve/reject (Admin) ──
     if (params.type === "approve_import") return json(approveImport_(params, ss));
+    if (params.type === "approve_imports") return json(approveImports_(params, ss));
     if (params.type === "reject_import") return json(rejectImport_(params, ss));
 
     // ── ✍ হাতে লেখা (ইঙ্ক) সেভ/মোছা ──
