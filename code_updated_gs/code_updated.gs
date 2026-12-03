@@ -5178,7 +5178,10 @@ function doPost(e) {
     var params=(e.postData&&e.postData.contents)?JSON.parse(e.postData.contents):e.parameter;
 
     // ── 📥 Paper Import (আলাদা IMPORT_SECRET — সাধারণ secret-এর আগেই) ──
-    if (params.type === "import_paper") return json(handleImportPaper_(params, ss));
+    if (params.type === "import_paper") {
+      params.importSecret = params.importSecret || e.parameter.importSecret || "";
+      return json(handleImportPaper_(params, ss));
+    }
 
     // ── SECRET_KEY VALIDATION ──
     var expectedSecret = cfg.SECRET_KEY;
