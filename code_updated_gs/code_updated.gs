@@ -19,7 +19,7 @@
 // build-নামটা দেখা যাবে (secret লাগবেনা) — যদি পুরনো মান দেখা যায় বা এরর আসে,
 // তার মানে নতুন কোড এখনো লাইভ হয়নি (নতুন "deployment" বানানো হয়ে থাকলে সেটার
 // আলাদা URL হয়, পুরনো URL-এই পুরনো কোড থেকে যায় — এই কারণেই এই মার্কার)।
-var GAS_BUILD_VERSION = "2026-12-03-paper-import-queue-v8";
+var GAS_BUILD_VERSION = "2026-12-03-import-auto-publish-v9";
 
 function getProps() {
   var p = PropertiesService.getScriptProperties();
@@ -2545,13 +2545,55 @@ function approveImport_(params, ss) {
       if (!ea.postId) ea.postId = importResolveFlatRef_(ss, "Posts", "post_id", "post_name", "P", paper.post || "");
       if (!ea.institutionId) ea.institutionId = importResolveFlatRef_(ss, "Institutions", "institution_id", "institution_name", "I", paper.institution || "");
       if (!ea.year) ea.year = paper.year || "";
+      // ── PaperComposer-এর মতো: group-এর heading/format সব সারিতে বসানো
+      // (শুধু প্রথম সারিতে থাকলে ওই সারি বদলালে heading হারায়) এবং পরিচিত
+      // heading-ভ্যারিয়েন্টকে অ্যাপের টেমপ্লেট heading-এ মিলিয়ে দেওয়া, যাতে
+      // Study অ্যাপে pair/table/fill লেআউট ঠিকমতো আসে। ──
+      var tplHead = {
+        "এক কথায় প্রকাশ করুন": "এক কথায় প্রকাশ:",
+        "বাগধারাগুলোর সঠিক অর্থ লিখুন": "বাগধারা:",
+        "বাগধারার অর্থ লিখুন": "বাগধারা:",
+        "সন্ধি-বিচ্ছেদ করুন": "সন্ধি বিচ্ছেদ করুন:",
+        "write down the meaning of the following idioms and phrases": "Idioms and Phrases:",
+        "fill in the blanks with appropriate preposition": "Fill in the blanks with appropriate prepositions:"
+      };
+      var grpFill = {};
+      rows.forEach(function (r) {
+        var g = String(r.group_id || "");
+        if (!g) return;
+        if (!grpFill[g]) grpFill[g] = { h: "", f: "" };
+        if (r.group_heading && !grpFill[g].h) grpFill[g].h = String(r.group_heading);
+        if (r.format_style && !grpFill[g].f) grpFill[g].f = String(r.format_style);
+      });
+      rows.forEach(function (r) {
+        var g = String(r.group_id || "");
+        if (!g || !grpFill[g]) return;
+        var h = grpFill[g].h;
+        var hk = h.replace(/[:：।\s]+$/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+        if (tplHead[hk]) h = tplHead[hk];
+        if (h) r.group_heading = h;
+        if (grpFill[g].f && !r.format_style) r.format_style = grpFill[g].f;
+      });
       var res;
       if (qUnified_(ss)) {
         res = qBulkSave_({ targetTab: "QBank", rows: rows, examAppearance: ea, source: "IMPORT" }, ss);
       } else {
         res = { result: "error", error: "Unified Questions শিট নেই — approve করা যায়নি" };
       }
-      if (res.result === "success") sh.getRange(i + 1, 11).setValue("approved");
+      if (res.result === "success") {
+        sh.getRange(i + 1, 11).setValue("approved");
+        // ── অনুমোদনের সাথেই Publish: dirty topic-গুলো content repo-তে পাঠানো,
+        // যাতে আলাদা করে Publish Now চাপতে না হয়। Publish ব্যর্থ হলেও
+        // অনুমোদন সফলই থাকবে (পরে Publish Now দিয়ে করা যাবে)। ──
+        try {
+          var pub = publishDirtyTopics();
+          res.published = (pub && pub.published) || 0;
+          res.publishMessage = (pub && (pub.message || pub.error)) || "";
+        } catch (pubErr) {
+          res.published = 0;
+          res.publishMessage = "publish ব্যর্থ: " + String(pubErr);
+        }
+      }
       return res;
     }
     return { result: "error", error: "import not found" };
