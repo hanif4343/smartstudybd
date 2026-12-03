@@ -2612,6 +2612,41 @@ function rejectImport_(params, ss) {
   return { result: "error", error: "pending import not found" };
 }
 
+
+/* Food Dept পত্রের প্রশ্ন (group_id FD26-*) আসল Topic-এ সরানো + publish */
+function retopicFood_(ss) {
+  var map = {
+    "FD26-01": ["S02_T06","এক কথায় প্রকাশ"], "FD26-02": ["S02_T16","বাগধারা"],
+    "FD26-03": ["S02_T54","কারক ও বিভক্তি"], "FD26-04": ["S02_T29","সন্ধি বিচ্ছেদ"],
+    "FD26-05": ["S02_T15","বাক্য"], "FD26-06": ["S02_T55","ভাব সম্প্রসারন"],
+    "FD26-07": ["S03_T09","Idioms & Phrases"], "FD26-08": ["S03_T24","Preposition"],
+    "FD26-09": ["S03_T41","Voice change"], "FD26-10": ["S03_T14","Translation/বঙ্গানুবাদ"],
+    "FD26-11": ["S03_T29","Synonym & Antonym"], "FD26-12": ["S03_T27","Sentence Correction"],
+    "FD26-13": ["S04_T31","লাভ-ক্ষতি"], "FD26-14": ["S04_T47","নৌকা ও ট্রেন"],
+    "FD26-15": ["S18_T02","মান নির্ণয়"], "FD26-16": ["S18_T02","মান নির্ণয়"],
+    "FD26-17": ["S04_T33","সংখ্যা"],
+    "FD26-18": ["S14_T01","সাধারণ জ্ঞান"], "FD26-19": ["S14_T01","সাধারণ জ্ঞান"],
+    "FD26-20": ["S14_T01","সাধারণ জ্ঞান"], "FD26-21": ["S14_T01","সাধারণ জ্ঞান"]
+  };
+  var sh = ss.getSheetByName("Questions");
+  if (!sh) return { result: "error", error: "Questions sheet নেই" };
+  var data = sh.getDataRange().getValues();
+  var hdr = data[0].map(function (h) { return String(h || "").toLowerCase().trim(); });
+  var gCol = hdr.indexOf("group_id"), tCol = hdr.indexOf("topic_id"), stCol = hdr.indexOf("subtopic");
+  if (gCol < 0 || tCol < 0) return { result: "error", error: "group_id/topic_id কলাম নেই" };
+  var moved = 0;
+  for (var i = 1; i < data.length; i++) {
+    var m = map[String(data[i][gCol] || "").trim()];
+    if (!m) continue;
+    sh.getRange(i + 1, tCol + 1).setValue(m[0]);
+    if (stCol >= 0) sh.getRange(i + 1, stCol + 1).setValue(m[1]);
+    moved++;
+  }
+  var pub = 0;
+  try { var pr = publishDirtyTopics(); pub = (pr && pr.published) || 0; } catch (e2) {}
+  return { result: "success", moved: moved, published: pub };
+}
+
 function doGet(e) {
  try {
   var action = e.parameter.action;
@@ -5249,6 +5284,17 @@ function doPost(e) {
   try {
     var ss=SpreadsheetApp.getActiveSpreadsheet(), cfg=getProps();
     var params=(e.postData&&e.postData.contents)?JSON.parse(e.postData.contents):e.parameter;
+
+    // ── Topic ops (IMPORT_SECRET): মার্জ ব্যাচ / খালি Topic মোছা / Food পত্রের
+    // প্রশ্ন আসল Topic-এ সরানো — Topic Manager-এর tm_* হ্যান্ডলারই ব্যবহার হয়।
+    if (params.type === "topic_merge_batch" || params.type === "topic_delete_empty" || params.type === "retopic_food") {
+      var cfgT = getProps();
+      var secT = params.importSecret || e.parameter.importSecret || "";
+      if (!cfgT.IMPORT_SECRET || secT !== cfgT.IMPORT_SECRET) return json({ result: "error", error: "Unauthorized" });
+      if (params.type === "retopic_food") return json(retopicFood_(ss));
+      if (typeof tm_handleAction_ !== "function") return json({ result: "error", error: "topic_manager.gs প্রজেক্টে যোগ করা নেই" });
+      return json(tm_handleAction_(params.type === "topic_merge_batch" ? "tm_mergeBatch" : "tm_deleteEmpty", params));
+    }
 
     // ── 📥 Paper Import (আলাদা IMPORT_SECRET — সাধারণ secret-এর আগেই) ──
     if (params.type === "import_paper") {
