@@ -2639,6 +2639,37 @@ function doGet(e) {
     return json(refDiagRaw ? JSON.parse(refDiagRaw) : { message: "এখনো কোনো publish attempt রেকর্ড হয়নি" });
   }
 
+  // ── topic_audit — IMPORT_SECRET দিয়ে Subjects/Topics/Topic-Tags রুলের
+  // তালিকা (শুধু পড়া): ডুপ্লিকেট Topic খোঁজা ও auto-topic রুল সাজানোর জন্য।
+  if (action==="topic_audit") {
+    var cfgA = getProps();
+    if (!cfgA.IMPORT_SECRET || (e.parameter.importSecret || "") !== cfgA.IMPORT_SECRET) {
+      return json({ result: "error", error: "Unauthorized" });
+    }
+    var ssA = SpreadsheetApp.getActiveSpreadsheet();
+    var readSheet = function (name) {
+      var sh = ssA.getSheetByName(name);
+      if (!sh || sh.getLastRow() < 1) return [];
+      var vals = sh.getDataRange().getValues();
+      var hdr = vals[0].map(function (h) { return String(h || "").trim(); });
+      var out = [];
+      for (var i = 1; i < vals.length; i++) {
+        var o = {};
+        for (var c = 0; c < hdr.length; c++) if (hdr[c]) o[hdr[c]] = vals[i][c];
+        out.push(o);
+      }
+      return out;
+    };
+    var rules = [];
+    try {
+      if (typeof ac_handleAction_ === "function") {
+        var rr = ac_handleAction_("tt_getRules", {});
+        rules = (rr && (rr.rules || rr.data)) || [];
+      }
+    } catch (rErr) { rules = []; }
+    return json({ result: "success", subjects: readSheet("Subjects"), topics: readSheet("Topics"), rules: rules });
+  }
+
   var cfg    = getProps();
 
   // ── SECRET_KEY VALIDATION ──
