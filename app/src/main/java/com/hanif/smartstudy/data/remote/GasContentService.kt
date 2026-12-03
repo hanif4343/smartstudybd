@@ -510,6 +510,63 @@ object GasContentService {
      * prefix সহ)। refType: "topics" (parentId=subjectId আবশ্যক) | "subjects"
      * (sheet আবশ্যক) | "tags"/"posts"/"institutions"।
      */
+
+    // ── 📥 Paper Import Queue (Muse-এর পাঠানো প্রশ্নপত্র অনুমোদন) ──
+    data class PendingImport(
+        val importId: String, val institution: String, val post: String,
+        val year: String, val examDate: String, val questionCount: Int,
+        val createdAt: String, val sourceUrl: String
+    )
+
+    suspend fun fetchPendingImports(): ApiResult<List<PendingImport>> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) return@withContext ApiResult.Error("Google Sheet মোড কনফিগার নেই")
+        try {
+            val obj = callGetActionRaw(mapOf("action" to "listImports"))
+                ?: return@withContext ApiResult.Error("Network error")
+            if (obj.get("result")?.asString != "success") {
+                return@withContext ApiResult.Error(obj.get("error")?.asString ?: "তালিকা আনা যায়নি")
+            }
+            val arr = obj.getAsJsonArray("imports")
+            val list = mutableListOf<PendingImport>()
+            arr?.forEach { el ->
+                val o = el.asJsonObject
+                list += PendingImport(
+                    importId = o.get("importId")?.asString ?: "",
+                    institution = o.get("institution")?.asString ?: "",
+                    post = o.get("post")?.asString ?: "",
+                    year = o.get("year")?.asString ?: "",
+                    examDate = o.get("examDate")?.asString ?: "",
+                    questionCount = o.get("questionCount")?.asInt ?: 0,
+                    createdAt = o.get("createdAt")?.asString ?: "",
+                    sourceUrl = o.get("sourceUrl")?.asString ?: ""
+                )
+            }
+            ApiResult.Success(list)
+        } catch (e: Exception) {
+            ApiResult.Error(e.message ?: "Network error")
+        }
+    }
+
+    private suspend fun postImportDecision(type: String, importId: String): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured()) return@withContext ApiResult.Error("Google Sheet মোড কনফিগার নেই")
+            try {
+                val params = mapOf("secret" to SECRET, "type" to type, "importId" to importId)
+                val body = plainGson.toJson(params).toRequestBody(JSON_MT)
+                val resp = client.newCall(Request.Builder().url(BASE_URL).post(body).build()).execute()
+                val respBody = resp.body?.string() ?: ""
+                resp.close()
+                val obj = JsonParser.parseString(respBody).asJsonObject
+                if (obj.get("result")?.asString == "success") ApiResult.Success(Unit)
+                else ApiResult.Error(obj.get("error")?.asString ?: "ব্যর্থ হয়েছে")
+            } catch (e: Exception) {
+                ApiResult.Error(e.message ?: "Network error")
+            }
+        }
+
+    suspend fun approveImport(importId: String): ApiResult<Unit> = postImportDecision("approve_import", importId)
+    suspend fun rejectImport(importId: String): ApiResult<Unit> = postImportDecision("reject_import", importId)
+
     suspend fun addReferenceItem(
         refType  : String,
         name     : String,

@@ -22,6 +22,7 @@ import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import com.hanif.smartstudy.viewmodel.MenuUiState
 import com.hanif.smartstudy.viewmodel.MenuViewModel
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.launch
 import java.util.*
 
 private val Indigo600 = Color(0xFF4F46E5)
@@ -64,7 +65,7 @@ fun AdminPage(
                 contentColor     = Color.White,
                 edgePadding      = 0.dp
             ) {
-                listOf("⏳ Sync", "✅ চেকলিস্ট")
+                listOf("⏳ Sync", "📥 ইমপোর্ট", "✅ চেকলিস্ট")
                     .forEachIndexed { i, label ->
                         Tab(selected = tab == i, onClick = { tab = i },
                             text = { Text(label, fontFamily = NotoSansBengali, fontSize = 11.sp,
@@ -81,7 +82,8 @@ fun AdminPage(
 
             when (tab) {
                 0 -> PendingSyncTab(state, vm)
-                1 -> ProductionChecklistTab()
+                1 -> ImportApprovalTab()
+                2 -> ProductionChecklistTab()
             }
         }
     }
@@ -113,6 +115,84 @@ fun AdminPage(
 // (➕ নতুন প্রশ্ন ট্যাব Phase 1b-তে সরানো হয়েছে — স্টুডেন্ট অ্যাপ থেকে প্রশ্ন যোগ করা যাবে না)
 // (Bulk Upload ট্যাব Phase 1-এ সরানো হয়েছে — স্টুডেন্ট অ্যাপ থেকে মাস্টার-প্রশ্ন বাল্ক আপলোড নেই)
 
+
+
+// ── 📥 ইমপোর্ট অনুমোদন ট্যাব — Muse-এর পাঠানো প্রশ্নপত্র (ImportQueue) ──
+// অনুমোদন দিলে GAS প্রশ্নগুলো QBank-এ বসায়; তার আগে ছাত্ররা দেখে না।
+@Composable
+private fun ImportApprovalTab() {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var imports by remember { mutableStateOf<List<com.hanif.smartstudy.data.remote.GasContentService.PendingImport>>(emptyList()) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+
+    fun load() {
+        scope.launch {
+            loading = true; error = null
+            when (val r = com.hanif.smartstudy.data.remote.GasContentService.fetchPendingImports()) {
+                is com.hanif.smartstudy.data.remote.ApiResult.Success -> imports = r.data
+                is com.hanif.smartstudy.data.remote.ApiResult.Error -> error = r.message
+            }
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("অনুমোদনের অপেক্ষায় প্রশ্নপত্র", fontFamily = NotoSansBengali,
+                fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { load() }) { Text("রিফ্রেশ", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) }
+        }
+        when {
+            loading -> CircularProgressIndicator()
+            error != null -> Text(error ?: "", fontFamily = NotoSansBengali, color = RedWrong, fontSize = 13.sp)
+            imports.isEmpty() -> Text("এখন কোনো প্রশ্নপত্র অনুমোদনের অপেক্ষায় নেই।",
+                fontFamily = NotoSansBengali, fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(imports) { imp ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(1.dp)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${imp.institution} — ${imp.post}", fontFamily = NotoSansBengali,
+                                fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("সাল ${imp.year} · পরীক্ষা ${imp.examDate} · ${imp.questionCount}টি প্রশ্ন",
+                                fontFamily = NotoSansBengali, fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        busyId = imp.importId
+                                        scope.launch {
+                                            com.hanif.smartstudy.data.remote.GasContentService.approveImport(imp.importId)
+                                            busyId = null; load()
+                                        }
+                                    },
+                                    enabled = busyId == null,
+                                    colors = ButtonDefaults.buttonColors(containerColor = GreenOk)
+                                ) { Text("অনুমোদন", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        busyId = imp.importId
+                                        scope.launch {
+                                            com.hanif.smartstudy.data.remote.GasContentService.rejectImport(imp.importId)
+                                            busyId = null; load()
+                                        }
+                                    },
+                                    enabled = busyId == null
+                                ) { Text("বাতিল", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = RedWrong) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 // ── Pending Sync Tab ──
 // Sync Now-এর লাইভ প্রোগ্রেস বার (কোন action চলছে, কয়টা শেষ), পেন্ডিং তালিকা (ব্যর্থ হলে

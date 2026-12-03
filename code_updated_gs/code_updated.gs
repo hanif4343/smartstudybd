@@ -19,13 +19,14 @@
 // build-নামটা দেখা যাবে (secret লাগবেনা) — যদি পুরনো মান দেখা যায় বা এরর আসে,
 // তার মানে নতুন কোড এখনো লাইভ হয়নি (নতুন "deployment" বানানো হয়ে থাকলে সেটার
 // আলাদা URL হয়, পুরনো URL-এই পুরনো কোড থেকে যায় — এই কারণেই এই মার্কার)।
-var GAS_BUILD_VERSION = "2026-10-22-unified-questions-ink-text-v7";
+var GAS_BUILD_VERSION = "2026-12-03-paper-import-queue-v8";
 
 function getProps() {
   var p = PropertiesService.getScriptProperties();
   return {
     FIREBASE_URL:     p.getProperty("FIREBASE_URL")     || "",
     SECRET_KEY:       p.getProperty("SECRET_KEY")       || "",
+    IMPORT_SECRET:    p.getProperty("IMPORT_SECRET")    || "",
     FCM_PROJECT_ID:   p.getProperty("FCM_PROJECT_ID")   || "",
     FCM_CLIENT_EMAIL: p.getProperty("FCM_CLIENT_EMAIL") || "",
     PRIVATE_KEY:      p.getProperty("PRIVATE_KEY")      || "",
@@ -2395,6 +2396,100 @@ function inkGet_(id) {
   return { status: "success", items: items };
 }
 
+
+/* ══════════════════════════════════════════════════════════
+   📥 Paper Import Queue (Muse → QBank Written)
+   - POST type=import_paper (আলাদা IMPORT_SECRET দিয়ে): পুরো প্রশ্নপত্র
+     ImportQueue শিটে pending হিসেবে জমা হয়; ছাত্ররা দেখে না।
+   - GET action=listImports (সাধারণ secret): pending তালিকা।
+   - POST type=approve_import / reject_import (সাধারণ secret):
+     approve হলে payload-এর rows qBulkSave_ দিয়ে QBank-এ যায়।
+   ══════════════════════════════════════════════════════════ */
+function importQueueSheet_(ss) {
+  var sh = ss.getSheetByName("ImportQueue");
+  if (!sh) {
+    sh = ss.insertSheet("ImportQueue");
+    sh.appendRow(["import_id","paper_key","institution","post","year","exam_date","subject","sub_topic","question_count","payload_json","status","created_at","source_url"]);
+  }
+  return sh;
+}
+function importNorm_(x) { return (x||"").toString().toLowerCase().replace(/\s+/g," ").trim(); }
+function importPaperKey_(paper) {
+  return importNorm_(paper.institution) + "|" + importNorm_(paper.post) + "|" + importNorm_(paper.year);
+}
+function handleImportPaper_(params, ss) {
+  var cfg = getProps();
+  var expected = cfg.IMPORT_SECRET || "";
+  if (!expected) return { result: "error", error: "IMPORT_SECRET Script Property সেট করা নেই" };
+  if ((params.importSecret || "") !== expected) return { result: "error", error: "Unauthorized import" };
+  var paper = params.paper || {};
+  var rows = params.rows || [];
+  if (!paper.institution || !paper.post || !paper.year) return { result: "error", error: "paper.institution/post/year আবশ্যক" };
+  if (!rows.length) return { result: "error", error: "rows খালি" };
+  var key = importPaperKey_(paper);
+  return withWriteLock(function() {
+    var sh = importQueueSheet_(ss);
+    var data = sh.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      if (String(data[i][1]) === key && String(data[i][10]) !== "rejected") {
+        return { result: "error", error: "duplicate_paper", importId: String(data[i][0]) };
+      }
+    }
+    var importId = "IMP-" + Date.now();
+    var payload = JSON.stringify({ rows: rows, examAppearance: params.examAppearance || null, paper: paper });
+    sh.appendRow([importId, key, paper.institution, paper.post, paper.year, paper.examDate || "",
+      paper.subject || "", paper.subTopic || "", rows.length, payload, "pending",
+      new Date().toISOString(), paper.sourceUrl || ""]);
+    return { result: "success", importId: importId, questionCount: rows.length };
+  });
+}
+function listImports_(ss) {
+  var sh = importQueueSheet_(ss);
+  var data = sh.getDataRange().getValues();
+  var out = [];
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][10]) !== "pending") continue;
+    out.push({ importId: String(data[i][0]), institution: String(data[i][2]), post: String(data[i][3]),
+      year: String(data[i][4]), examDate: String(data[i][5]), questionCount: Number(data[i][8]) || 0,
+      createdAt: String(data[i][11]), sourceUrl: String(data[i][12]) });
+  }
+  return { result: "success", imports: out };
+}
+function approveImport_(params, ss) {
+  var importId = String(params.importId || "");
+  if (!importId) return { result: "error", error: "importId আবশ্যক" };
+  return withWriteLock(function() {
+    var sh = importQueueSheet_(ss);
+    var data = sh.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      if (String(data[i][0]) !== importId) continue;
+      if (String(data[i][10]) !== "pending") return { result: "error", error: "already_" + String(data[i][10]) };
+      var payload = JSON.parse(String(data[i][9] || "{}"));
+      var res;
+      if (qUnified_(ss)) {
+        res = qBulkSave_({ targetTab: "QBank", rows: payload.rows || [], examAppearance: payload.examAppearance || null, source: "IMPORT" }, ss);
+      } else {
+        res = { result: "error", error: "Unified Questions শিট নেই — approve করা যায়নি" };
+      }
+      if (res.result === "success") sh.getRange(i + 1, 11).setValue("approved");
+      return res;
+    }
+    return { result: "error", error: "import not found" };
+  });
+}
+function rejectImport_(params, ss) {
+  var importId = String(params.importId || "");
+  var sh = importQueueSheet_(ss);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === importId && String(data[i][10]) === "pending") {
+      sh.getRange(i + 1, 11).setValue("rejected");
+      return { result: "success" };
+    }
+  }
+  return { result: "error", error: "pending import not found" };
+}
+
 function doGet(e) {
  try {
   var action = e.parameter.action;
@@ -2442,6 +2537,9 @@ function doGet(e) {
     if (typeof tm_handleAction_!=="function") return json({status:"error",message:"topic_manager.gs প্রজেক্টে যোগ করা নেই"});
     return json(tm_handleAction_(action, e.parameter));
   }
+
+  // ── 📥 Paper Import Queue ──
+  if (action==="listImports") return json(listImports_(SpreadsheetApp.getActiveSpreadsheet()));
 
   // ── ✍ হাতে লেখা (ইঙ্ক) ──
   if (action==="getInkIndex") return json(inkIndex_());
@@ -4999,12 +5097,19 @@ function doPost(e) {
     var ss=SpreadsheetApp.getActiveSpreadsheet(), cfg=getProps();
     var params=(e.postData&&e.postData.contents)?JSON.parse(e.postData.contents):e.parameter;
 
+    // ── 📥 Paper Import (আলাদা IMPORT_SECRET — সাধারণ secret-এর আগেই) ──
+    if (params.type === "import_paper") return json(handleImportPaper_(params, ss));
+
     // ── SECRET_KEY VALIDATION ──
     var expectedSecret = cfg.SECRET_KEY;
     var receivedSecret = params.secret || e.parameter.secret || "";
     if (expectedSecret && receivedSecret !== expectedSecret) {
       return json({ status: "error", message: "Unauthorized" });
     }
+
+    // ── 📥 Import approve/reject (Admin) ──
+    if (params.type === "approve_import") return json(approveImport_(params, ss));
+    if (params.type === "reject_import") return json(rejectImport_(params, ss));
 
     // ── ✍ হাতে লেখা (ইঙ্ক) সেভ/মোছা ──
     if (params.type === "save_ink") return json(inkSave_(params));
