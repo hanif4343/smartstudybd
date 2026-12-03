@@ -19,7 +19,7 @@
 // build-নামটা দেখা যাবে (secret লাগবেনা) — যদি পুরনো মান দেখা যায় বা এরর আসে,
 // তার মানে নতুন কোড এখনো লাইভ হয়নি (নতুন "deployment" বানানো হয়ে থাকলে সেটার
 // আলাদা URL হয়, পুরনো URL-এই পুরনো কোড থেকে যায় — এই কারণেই এই মার্কার)।
-var GAS_BUILD_VERSION = "2026-12-03-import-batch-v11";
+var GAS_BUILD_VERSION = "2026-12-03-import-batch-v12";
 
 function getProps() {
   var p = PropertiesService.getScriptProperties();
@@ -2545,7 +2545,9 @@ function importResolveFlatRef_(ss, sheetName, idColName, nameColName, prefix, na
 function approveImport_(params, ss) {
   var importId = String(params.importId || "");
   if (!importId) return { result: "error", error: "importId আবশ্যক" };
-  return withWriteLock(function() { return approveImportCore_(importId, ss, true); });
+  // skipPublish=true হলে শুধু শিটে লেখা হয়, Publish আলাদা কলে হয় —
+  // অনুমোদনের উত্তর দ্রুত ফেরে, Publish-এর অপেক্ষায় আটকে থাকে না।
+  return withWriteLock(function() { return approveImportCore_(importId, ss, params.skipPublish !== true); });
 }
 // ব্যাচ অনুমোদন: অনেক পত্র এক কলে — Publish সবার শেষে একবারই (দ্রুত এন্ট্রি)।
 function approveImports_(params, ss) {
@@ -2559,7 +2561,7 @@ function approveImports_(params, ss) {
       if (r.result === "success") approved++;
     });
     var published = 0, publishMessage = "";
-    if (approved > 0) {
+    if (approved > 0 && params.skipPublish !== true) {
       try {
         var pub = publishDirtyTopics();
         published = (pub && pub.published) || 0;
