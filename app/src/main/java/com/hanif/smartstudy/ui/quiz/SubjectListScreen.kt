@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
@@ -941,28 +942,74 @@ fun SubjectListScreen(
                         }
                     }
                     val showSortInHeader = isAdmin && showQBankFilterBar && !isReorderMode
-                    if (isAdmin || showSortInHeader) {
-                        // ── Admin বাটন (থাকলে) + তার ঠিক নিচে ↕ সাজান আইকন ──
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (isAdmin) {
-                                AdminMenuButton(
-                                    isReorderMode   = isReorderMode,
-                                    onToggleReorder = onToggleReorder,
-                                    onRenameClick   = { showRenameDialog = true },
-                                    onDeleteClick   = { showDeleteDialog = true },
-                                    onMergeClick    = if (onMergeSubject != null && subjects.size > 1) { { showMergeDialog = true } } else null,
-                                    onOpenSerialManager = if (enableSerialManager) { { showSerialManager = true } } else null,
-                                    onOpenQBankTopicManager = onOpenQBankTopicManager
-                                )
+                    if (isAdmin || showQBankFilterBar) {
+                        // ── তিন-লাইন মেনু: Admin কাজ + সাজান (↕) + লিস্ট/গ্রিড ভিউ — সব এক মেনুতে ──
+                        val menuCtx = androidx.compose.ui.platform.LocalContext.current
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                                    .clickable { menuOpen = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
-                            if (showSortInHeader) {
-                                QBankSortButton(
-                                    current  = sortChoice,
-                                    onSelect = {
-                                        sortChoice = it
-                                        com.hanif.smartstudy.util.QBankSortStore.set(sortScope, it)
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (isAdmin) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isReorderMode) "✖️ ক্রম সাজানো শেষ করুন" else "🔢 ক্রম ঠিক করুন (ড্র্যাগ করে)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
+                                        onClick = { menuOpen = false; onToggleReorder() }
+                                    )
+                                    if (enableSerialManager) {
+                                        DropdownMenuItem(
+                                            text = { Text("🔢 সরাসরি নাম্বার বসান", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF4F46E5)) },
+                                            onClick = { menuOpen = false; showSerialManager = true }
+                                        )
                                     }
-                                )
+                                    if (onOpenQBankTopicManager != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("🧩 QBank টপিক ম্যানেজার (আনমুভ · মার্জ)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF0891B2)) },
+                                            onClick = { menuOpen = false; onOpenQBankTopicManager() }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("✏️ Rename", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
+                                        onClick = { menuOpen = false; showRenameDialog = true }
+                                    )
+                                    if (onMergeSubject != null && subjects.size > 1) {
+                                        DropdownMenuItem(
+                                            text = { Text("🔀 Merge To", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED)) },
+                                            onClick = { menuOpen = false; showMergeDialog = true }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("🗑️ Delete", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444)) },
+                                        onClick = { menuOpen = false; showDeleteDialog = true }
+                                    )
+                                }
+                                if (showSortInHeader) {
+                                    com.hanif.smartstudy.util.QBankSort.entries.forEach { opt ->
+                                        DropdownMenuItem(
+                                            text = { Text((if (opt == sortChoice) "✓  ↕ " else "     ↕ ") + opt.label, fontFamily = NotoSansBengali, fontWeight = if (opt == sortChoice) FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { menuOpen = false; sortChoice = opt; com.hanif.smartstudy.util.QBankSortStore.set(sortScope, opt) }
+                                        )
+                                    }
+                                }
+                                if (showQBankFilterBar) {
+                                    val gridNow = com.hanif.smartstudy.util.QBankViewStyle.isGrid(selectedExamCategory)
+                                    DropdownMenuItem(
+                                        text = { Text((if (!gridNow) "✓  " else "     ") + "☰ লিস্ট ভিউ", fontFamily = NotoSansBengali, fontWeight = if (!gridNow) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, false) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text((if (gridNow) "✓  " else "     ") + "▦ গ্রিড ভিউ", fontFamily = NotoSansBengali, fontWeight = if (gridNow) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, true) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1100,11 +1147,6 @@ fun SubjectListScreen(
             if (qbankFilterMode != QBankFilterMode.YEAR) {
                 // ── প্রশ্নপত্র-ভিত্তিক তালিকা: কার্ডে ট্যাপ → প্রশ্নপত্রের তালিকা (উপরে MCQ | লিখিত ট্যাব);
                 // মাত্র ১টা প্রশ্নপত্র থাকলে সরাসরি সেটা খোলে। লিস্ট/গ্রিড পছন্দ স্থায়ী। ──
-                if (isAdmin) item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-                        QBankLayoutToggle(category = selectedExamCategory)
-                    }
-                }
                 val cardFor: @Composable (SubjectEntry, Boolean) -> Unit = { subject, compact ->
                     val mcqN = qbankTypeCount(subject, 0)
                     val wrN  = qbankTypeCount(subject, 1)

@@ -158,18 +158,6 @@ fun InkSection(questionId: String, field: String, isAdmin: Boolean, modifier: Mo
                 else -> TextButton(onClick = { retry++ }) { Text("লোড করা যায়নি — আবার চেষ্টা", fontFamily = NotoSansBengali) }
             }
         }
-        if (isAdmin) {
-            OutlinedButton(
-                onClick = { editing = true },
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    if (ver != null) (if (field == "technique") "✍ কৌশল এডিট" else "✍ সমাধান এডিট")
-                    else (if (field == "technique") "✍ কৌশল হাতে লেখো (টাচপেন)" else "✍ সমাধান হাতে লেখো (টাচপেন)"),
-                    fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold)
-            }
-        }
     }
     if (editing) {
         InkPadDialog(
