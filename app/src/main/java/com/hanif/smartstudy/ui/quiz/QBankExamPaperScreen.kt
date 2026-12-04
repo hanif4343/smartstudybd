@@ -82,7 +82,10 @@ private val DashedLine   = Color(0xFFE2E8F0)
 private val HIGHLIGHT_REGEX = Regex("__(.+?)__")
 private val ADMIN_BOLD_REGEX = Regex("\\*\\*(.+?)\\*\\*")
 private val ADMIN_ITALIC_REGEX = Regex("\\*(.+?)\\*")
-private fun buildHighlightedText(raw: String): AnnotatedString = buildAnnotatedString {
+private fun buildHighlightedText(rawIn: String): AnnotatedString = buildAnnotatedString {
+    val raw = rawIn.replace("<b>", "**").replace("</b>", "**")
+        .replace("<u>", "__").replace("</u>", "__")
+        .replace("<i>", "*").replace("</i>", "*")
     var i = 0
     while (i < raw.length) {
         val bold = ADMIN_BOLD_REGEX.find(raw, i)
@@ -336,12 +339,12 @@ private fun QBankExamPaperScreenImpl(
         // থিম-গ্র্যাডিয়েন্ট (#0891B2 → #0E7490), আগের কালো ব্যাকগ্রাউন্ডের বদলে ──
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(HeaderTop, HeaderBottom)))
-                .padding(start = 8.dp, end = 18.dp, top = 10.dp, bottom = if (sheet) 8.dp else 14.dp)
+                .background(PaperBg)
+                .padding(start = 4.dp, end = 18.dp, top = 4.dp, bottom = 0.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "ব্যাক", tint = HeaderCream)
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "ব্যাক", tint = SheetInk)
                 }
                 // শিট-ভিউতে প্রতিষ্ঠান/পদের নাম সাদা পাতার উপরে — নীল হেডার শুধু পাতলা বার
                 if (!sheet) Column {
@@ -978,7 +981,8 @@ private fun SheetText(
     fontWeight: FontWeight? = null,
     lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
 ) = com.hanif.smartstudy.ui.shared.MathText(
-    text = text, modifier = modifier, fontSize = fontSize, fontWeight = fontWeight, color = color, lineHeight = lineHeight
+    text = text.replace("<b>", "**").replace("</b>", "**").replace("<u>", "__").replace("</u>", "__").replace("<i>", "*").replace("</i>", "*"),
+    modifier = modifier, fontSize = fontSize, fontWeight = fontWeight, color = color, lineHeight = lineHeight
 )
 
 /**
@@ -1395,8 +1399,8 @@ private fun SheetSub(
     val ans = if (hide) "＿＿＿" else q.answer
     SheetLongPressMenu(q, hide, onBookmark, onSpeak, onReportTap) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
-            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
-                modifier = Modifier.widthIn(min = 20.dp))
+            Text(label, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
+                modifier = Modifier.width(22.dp))
             Column(Modifier.weight(1f)) {
                 if (oneLine) {
                     if (layout.highlight) {
