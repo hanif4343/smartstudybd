@@ -18,8 +18,8 @@ object QBankPaperViewStore {
     var sheet by mutableStateOf(true)
         private set
 
-    /** শিট-ভিউ সাজানোর ক্রম: true = সারি-ক্রম (১|২, ৩|৪ …; ডিফল্ট), false = কলাম-ক্রম (বাম কলাম নিচে নেমে, তারপর ডান) */
-    var rowOrder by mutableStateOf(true)
+    /** শিট-ভিউ সাজানোর ক্রম: true = সারি-ক্রম (১|২, ৩|৪ …), false = কলাম-ক্রম (বইয়ের মতো বাম কলাম নিচে নেমে, তারপর ডান; ডিফল্ট) */
+    var rowOrder by mutableStateOf(false)
         private set
 
     /**
@@ -41,7 +41,7 @@ object QBankPaperViewStore {
             val p = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             sheet = p.getBoolean(KEY, true)
             zoom  = p.getFloat("zoom", 1f).coerceIn(0.7f, 2.0f)
-            rowOrder = p.getBoolean("rowOrder", true)
+            rowOrder = p.getBoolean("rowOrder", false)
             showAnswers = p.getBoolean("showAnswers", true)
         } catch (_: Exception) { /* ডিফল্ট শিট-ভিউ */ }
     }

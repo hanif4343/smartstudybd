@@ -993,8 +993,8 @@ private fun buildSheetEntries(questions: List<QuestionItem>): List<SheetEntry> {
     val out = ArrayList<SheetEntry>()
     val present = questions.map { subjectLabelOf(it) }.toSet()
     val order = WRITTEN_SUBJECT_ORDER.filter { it in present } + (if ("অন্যান্য" in present) listOf("অন্যান্য") else emptyList())
-    var no = 0
     for (label in order) {
+        var no = 0   // বইয়ের মতো প্রতি বিষয়ে নম্বর ১ থেকে নতুন করে
         val qs = questions.filter { subjectLabelOf(it) == label }
         out.add(SheetEntry(0, emptyList(), label, label, qs.size))          // বিষয়ের শিরোনাম
         val groups = qs.filter { it.isGrouped() }.groupBy { it.groupId }
@@ -1055,7 +1055,10 @@ private fun SheetTitleBlock(institutionName: String, postName: String, showInsti
                     textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline)
             }
             Spacer(Modifier.height(5.dp))
-            Text("প্রশ্নব্যাংক · ${paperBn(total, 1)}টি প্রশ্ন", fontSize = 11.5.sp, color = SheetInkSoft)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("লিখিত পরীক্ষা", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
+                Text("প্রশ্ন: ${paperBn(total, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
+            }
         } else {
             Text(top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SheetInk, textAlign = TextAlign.Center)
             if (mid.isNotBlank()) {
@@ -1230,7 +1233,8 @@ private fun PaperSheetView(
     val scope = rememberCoroutineScope()
     val pageTops = remember { HashMap<Int, Int>() }
     val heads = remember(entries) { entries.mapIndexedNotNull { i, e -> e.headLabel?.let { it to i } } }
-    val fullWidth = remember(entries) { entries.map { it.headLabel != null } }
+    // বইয়ের মতো বিষয়ের শিরোনাম কলামের ভেতরেই বসে (পুরো প্রস্থ জুড়ে নয়)
+    val fullWidth = remember(entries) { entries.map { false } }
     val rowOrder = com.hanif.smartstudy.util.QBankPaperViewStore.rowOrder
     var titleH by remember { mutableStateOf(0) }
 
@@ -1336,19 +1340,10 @@ private fun SheetEntryView(
     onBookmark: (String) -> Unit, onSpeak: (String, String) -> Unit, onReportTap: (QuestionItem) -> Unit
 ) {
     if (e.headLabel != null) {
-        if (hide) {
-            // ছাপা প্রশ্নপত্র: মাঝখানে বোল্ড আন্ডারলাইন বিষয়ের নাম
-            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp), contentAlignment = Alignment.Center) {
-                Text(e.headLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
-                    textDecoration = TextDecoration.Underline)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).height(1.dp).background(SheetTblLine))
-                Text("${e.headLabel} (${paperBn(e.headCount, 1)})", fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
-                    color = SheetInk, modifier = Modifier.padding(horizontal = 10.dp))
-                Box(Modifier.weight(1f).height(1.dp).background(SheetTblLine))
-            }
+        // সল্যুশন-বইয়ের মতো: মাঝখানে বোল্ড আন্ডারলাইন বিষয়ের নাম (দাগ/সংখ্যা নয়)
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp), contentAlignment = Alignment.Center) {
+            Text(e.headLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
+                textDecoration = TextDecoration.Underline)
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
