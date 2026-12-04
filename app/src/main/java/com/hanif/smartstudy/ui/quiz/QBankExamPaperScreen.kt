@@ -238,8 +238,8 @@ fun QBankExamPaperScreen(
     val modeCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.hanif.smartstudy.util.QBankPaperViewStore.init(modeCtx) }
     val showAnswers = com.hanif.smartstudy.util.QBankPaperViewStore.showAnswers
-    val questionsOnly = !hideAnswers && !showAnswers
-    val effectiveHide = if (hideAnswers) hidden else !showAnswers
+    val questionsOnly = false
+    val effectiveHide = if (hideAnswers) hidden else false
     androidx.compose.runtime.CompositionLocalProvider(
         LocalPaperHideAnswers provides effectiveHide,
         LocalPaperQuestionsOnly provides questionsOnly
@@ -248,7 +248,7 @@ fun QBankExamPaperScreen(
             QBankExamPaperScreenImpl(
                 institutionName = institutionName, postName = postName, showInstitution = showInstitution,
                 questions = questions, isAdmin = isAdmin, onBack = onBack, onBookmark = onBookmark, onReport = onReport,
-                showAnswerModeToggle = !hideAnswers
+                showAnswerModeToggle = false
             )
             if (hideAnswers) {
                 Text(
@@ -286,7 +286,7 @@ private fun QBankExamPaperScreenImpl(
     // ── শিট-ভিউ (ছাপা সল্যুশন-শিটের মতো একটানা পেপার) | কার্ড-ভিউ (আগের ট্যাব + কার্ড) — হেডারের 📄|🗂 টগলে বদলায় ──
     val viewCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.hanif.smartstudy.util.QBankPaperViewStore.init(viewCtx) }
-    val sheet = com.hanif.smartstudy.util.QBankPaperViewStore.sheet
+    val sheet = true
 
     // ── সাবজেক্ট ট্যাবের ক্রম — সবসময় বাংলা→ইংরেজি→গণিত→সাধারণ জ্ঞান (যেগুলোর
     // প্রশ্ন আছে শুধু সেগুলোই দেখাবে), "অন্যান্য" থাকলে সবার শেষে (ডেটা-গ্যাপ নির্দেশক) ──
@@ -370,41 +370,6 @@ private fun QBankExamPaperScreenImpl(
                     Text(text = "প্রশ্নব্যাংক · ${questions.size} প্রশ্ন", color = HeaderSub, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                // ── হেডারের ডানে: "মূল প্রশ্নপত্র" বাটন + ↕ সাজান (ট্যাপে সিরিয়াল ক্রম উল্টে যায়) ──
-                com.hanif.smartstudy.ui.shared.QuestionPaperHeaderButton(
-                    enabled  = paperImages.isNotEmpty(),
-                    expanded = paperExpanded,
-                    onClick  = { paperExpanded = !paperExpanded },
-                    onDark   = true,
-                    count    = paperImages.size
-                )
-                Spacer(Modifier.width(8.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                ) {
-                    listOf(true to "📄", false to "🗂").forEach { (isSheet, icon) ->
-                        Box(
-                            Modifier.background(if (sheet == isSheet) Color.White.copy(alpha = 0.30f) else Color.Transparent)
-                                .clickable { com.hanif.smartstudy.util.QBankPaperViewStore.set(viewCtx, isSheet) }
-                                .size(width = 36.dp, height = 34.dp),
-                            contentAlignment = Alignment.Center
-                        ) { Text(icon, fontSize = 15.sp) }
-                    }
-                }
-                if (!sheet) Spacer(Modifier.width(8.dp))
-                if (!sheet) Box(
-                    Modifier.size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = if (sortReversed) 0.28f else 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .clickable { sortReversed = !sortReversed },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.SwapVert, contentDescription = "সাজান",
-                        tint = HeaderCream, modifier = Modifier.size(20.dp))
-                }
             }
         }
 
@@ -430,16 +395,6 @@ private fun QBankExamPaperScreenImpl(
                             color = if (on) HeaderCream else HeaderBg)
                     }
                 }
-            }
-        }
-
-        // ── "মূল প্রশ্নপত্র" বাটন হেডারে সরানো হয়েছে (ওপরে)। চাপলে ছবিগুলো এখানে খোলে। ──
-        if (paperExpanded && paperImages.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                com.hanif.smartstudy.ui.shared.QuestionPaperImagesPanel(
-                    urls     = paperImages,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
             }
         }
 
@@ -1186,14 +1141,24 @@ private fun PaperColumnsFlow(
                     }
                     best
                 } else page.size
+                // স্ক্রিন-ফিট: প্রতিটি পাতা ঠিক এক স্ক্রিন (pageH); বাড়তি জায়গা এন্ট্রিগুলোর মাঝে ছড়িয়ে দেওয়া হয়
+                var sumL = 0
+                var sumR = 0
+                for ((k, i) in page.withIndex()) {
+                    if (k < split) sumL += placeables[i].height else sumR += placeables[i].height
+                }
+                val cntL = split.coerceAtLeast(1)
+                val cntR = (page.size - split).coerceAtLeast(1)
+                val extraL = ((pageH - sumL).coerceAtLeast(0)) / cntL
+                val extraR = ((pageH - sumR).coerceAtLeast(0)) / cntR
                 var yL = 0
                 var yR = 0
                 for ((k, i) in page.withIndex()) {
-                    if (k < split) { xs[i] = 0; ys[i] = pageTop + yL; yL += placeables[i].height }
-                    else { xs[i] = colW + gapPx; ys[i] = pageTop + yR; yR += placeables[i].height }
+                    if (k < split) { xs[i] = 0; ys[i] = pageTop + yL; yL += placeables[i].height + extraL }
+                    else { xs[i] = colW + gapPx; ys[i] = pageTop + yR; yR += placeables[i].height + extraR }
                     pageTops[i] = pageTop
                 }
-                val used = maxOf(yL, yR)
+                val used = pageH
                 if (split < page.size && columns == 2) {
                     val mx = colW + gapPx / 2
                     dividers.add(intArrayOf(mx, pageTop, mx, pageTop + used))
@@ -1228,7 +1193,7 @@ private fun PaperSheetView(
     val hide = LocalPaperHideAnswers.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val baseDensity = LocalDensity.current
-    var zoom by remember { mutableStateOf(com.hanif.smartstudy.util.QBankPaperViewStore.zoom) }
+    val zoom = 1f
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val pageTops = remember { HashMap<Int, Int>() }
@@ -1241,74 +1206,19 @@ private fun PaperSheetView(
     BoxWithConstraints(modifier.fillMaxWidth().background(PaperBg)) {
         // শুধু-প্রশ্ন মোড: মূল প্রশ্নপত্রের মতো সহজ এক কলাম (দুই কলাম নয়)
         val cols = if (LocalPaperQuestionsOnly.current || zoom > 1.25f || maxWidth < 340.dp) 1 else 2
-        val pageH = if (cols == 1) 100000.dp else (maxHeight - 52.dp).coerceAtLeast(260.dp)
+        val pageH = maxHeight
         Column(Modifier.fillMaxSize()) {
-            // সাবজেক্ট-চিপ + জুম
-            Row(
-                Modifier.fillMaxWidth().background(TabInactiveBg).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    heads.forEach { (label, idx) ->
-                        Text(
-                            text = label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = HeaderBg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50)).background(Color.White)
-                                .border(1.dp, HeaderBg.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                .clickable { scope.launch { scroll.animateScrollTo(titleH + (pageTops[idx] ?: 0)) } }
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                // ⇄ সারি-ক্রম (১|২, ৩|৪ …)  ⇅ কলাম-ক্রম (বাম কলাম নেমে, তারপর ডান)
-                SheetZoomBtn(if (rowOrder) "⇄" else "⇅") {
-                    com.hanif.smartstudy.util.QBankPaperViewStore.setRowOrder(ctx, !rowOrder)
-                }
-                Spacer(Modifier.width(4.dp))
-                SheetZoomBtn("A−") {
-                    zoom = (zoom - 0.15f).coerceAtLeast(0.7f)
-                    com.hanif.smartstudy.util.QBankPaperViewStore.setZoom(ctx, zoom)
-                }
-                Text("${(zoom * 100).roundToInt()}%", fontSize = 10.5.sp, color = SheetInkSoft,
-                    modifier = Modifier.widthIn(min = 34.dp), textAlign = TextAlign.Center)
-                SheetZoomBtn("A+") {
-                    zoom = (zoom + 0.15f).coerceAtMost(2.0f)
-                    com.hanif.smartstudy.util.QBankPaperViewStore.setZoom(ctx, zoom)
-                }
-            }
             // জুম = লেখার মাপ (sp) গুণ; পাতার মাপ/ফাঁকা (dp) একই
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, baseDensity.fontScale * zoom)
             ) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
-                        // দুই আঙুলের পিঞ্চ-জুম; এক আঙুলের স্ক্রলে বাধা দেয় না
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } >= 2) {
-                                    val z = event.calculateZoom()
-                                    if (z != 1f) {
-                                        zoom = (zoom * z).coerceIn(0.7f, 2.0f)
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-                            com.hanif.smartstudy.util.QBankPaperViewStore.setZoom(ctx, zoom)
-                        }
-                    }
-                ) {
+                Box(Modifier.weight(1f).fillMaxWidth()                ) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         SheetTitleBlock(institutionName, postName, showInstitution, questions.size,
                             solutionStyle = !hide,
                             modifier = Modifier.onSizeChanged { titleH = it.height })
                         PaperColumnsFlow(
-                            columns = cols, pageHeight = pageH, gap = 14.dp, rowMajor = rowOrder, fullWidth = fullWidth, pageTops = pageTops,
+                            columns = cols, pageHeight = pageH, gap = 14.dp, rowMajor = false, fullWidth = fullWidth, pageTops = pageTops,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             entries.forEach { e -> SheetEntryView(e, hide, onBookmark, onSpeak, onReportTap) }
