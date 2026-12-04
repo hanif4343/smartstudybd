@@ -1056,7 +1056,7 @@ fun QuestionCard(
                         ) {
                             Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("AI ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
+                            Text("ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
                                 fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Indigo600)
                         }
                     }
@@ -1068,7 +1068,7 @@ fun QuestionCard(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Indigo600)
                             Spacer(Modifier.width(10.dp))
-                            Text("AI ব্যাখ্যা তৈরি হচ্ছে…", fontSize = 12.sp, fontFamily = NotoSansBengali,
+                            Text("ব্যাখ্যা তৈরি হচ্ছে…", fontSize = 12.sp, fontFamily = NotoSansBengali,
                                 color = Indigo600, fontWeight = FontWeight.Medium)
                         }
                     }
@@ -1076,7 +1076,7 @@ fun QuestionCard(
                     // একই লেখা দুইবার না দেখিয়ে শুধু ছোট স্ট্যাটাস ──
                     aiSavedToDb && dbExplanationVisible -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("✅ AI ব্যাখ্যা DB-তে সেভ হয়েছে — এখন থেকে সবাই এটাই দেখবে",
+                            Text("✅ ব্যাখ্যা DB-তে সেভ হয়েছে — এখন থেকে সবাই এটাই দেখবে",
                                 fontSize = 11.sp, fontFamily = NotoSansBengali,
                                 fontWeight = FontWeight.Bold, color = Color(0xFF16A34A),
                                 modifier = Modifier.weight(1f))
@@ -1099,7 +1099,7 @@ fun QuestionCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("AI ব্যাখ্যা", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                Text("ব্যাখ্যা", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                                     color = Indigo600, fontFamily = NotoSansBengali)
                             }
                             Spacer(Modifier.height(8.dp))
@@ -1111,7 +1111,7 @@ fun QuestionCard(
                                 fontSize  = 14
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text("AI-তৈরি ব্যাখ্যা — ভুল থাকতে পারে, মূল বইয়ের সাথে মিলিয়ে নিন",
+                            Text("ব্যাখ্যা — ভুল থাকতে পারে, মূল বইয়ের সাথে মিলিয়ে নিন",
                                 fontSize = 10.sp, fontFamily = NotoSansBengali,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
 
@@ -1164,13 +1164,21 @@ fun QuestionCard(
                         }
                     }
                     aiExplanationFailed -> {
-                        // ── ব্যর্থ হলে ছোট নোট + আবার চেষ্টার বাটন ──
-                        Column {
-                            Text("AI ব্যাখ্যা এই মুহূর্তে আনা যায়নি",
-                                fontSize = 11.sp, fontFamily = NotoSansBengali,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
-                            TextButton(onClick = { aiExplanationFailed = false; aiAttempt += 1 }) {
-                                Text("আবার চেষ্টা", fontFamily = NotoSansBengali, fontSize = 12.sp, color = Indigo600)
+                        // ── ব্যর্থ হলে এক লাইনে: নোট + Retry আইকন (টেকনিক সেকশন
+                        // থাকলে এই লাইনটা সেখানকার + বাটনের সাথেই এক লাইনে বসে) ──
+                        if (!(showAnswerBox || openTechniqueSignal)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Explanation পাওয়া যায়নি",
+                                    fontSize = 11.sp, fontFamily = NotoSansBengali,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = { aiExplanationFailed = false; aiAttempt += 1 },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "আবার চেষ্টা",
+                                        tint = Indigo600, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
                     }
@@ -1205,7 +1213,21 @@ fun QuestionCard(
                     questionPreview = item.question,
                     currentUser = currentUser,
                     openSignal  = openTechniqueSignal,
-                    onSignalConsumed = onTechniqueSignalConsumed
+                    onSignalConsumed = onTechniqueSignalConsumed,
+                    headerStart = if (aiExplanationFailed) ({
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Explanation পাওয়া যায়নি",
+                                fontSize = 11.sp, fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
+                            IconButton(
+                                onClick = { aiExplanationFailed = false; aiAttempt += 1 },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "আবার চেষ্টা",
+                                    tint = Indigo600, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }) else null
                 )
             }
             }
@@ -2262,7 +2284,8 @@ fun UserTechniqueSection(
     currentUser : User?,
     questionPreview : String = "",          // ড্রাফট স্ট্রিপে কোন প্রশ্নের ড্রাফট তা দেখাতে
     openSignal  : Boolean = false,          // Ctrl+T — ডায়ালগ সরাসরি খোলো
-    onSignalConsumed: () -> Unit = {}       // ডায়ালগ বন্ধ হলে সিগন্যাল রিসেট
+    onSignalConsumed: () -> Unit = {},      // ডায়ালগ বন্ধ হলে সিগন্যাল রিসেট
+    headerStart : (@Composable () -> Unit)? = null  // হেডার রো-র বাঁয়ে বসবে (যেমন Explanation ব্যর্থ নোট)
 ) {
     if (questionId.isBlank() || currentUser == null) return
     // ── UX ফিক্স ("ছবি আপলোড সবার জন্য available হওয়া উচিত না"): টেকনিক/ব্যাখ্যা
@@ -2368,7 +2391,9 @@ fun UserTechniqueSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (techniques.isNotEmpty()) {
+            if (headerStart != null) {
+                Box(Modifier.weight(1f)) { headerStart() }
+            } else if (techniques.isNotEmpty()) {
                 TextButton(
                     onClick = { expanded = !expanded },
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)

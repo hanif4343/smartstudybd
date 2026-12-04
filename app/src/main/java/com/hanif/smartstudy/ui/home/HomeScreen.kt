@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,8 +199,6 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp)
     ) {
         ScreenshotHomeHeader(
             state          = state,
@@ -240,8 +239,29 @@ fun HomeScreen(
             }
         }
 
+        // ── মাঝখানের সবকিছু এক স্ক্রিনে ফিট — স্ক্রল নয়, জায়গা অনুযায়ী নিজে ছোট হয় ──
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            val outerDensity = androidx.compose.ui.platform.LocalDensity.current
+            var baseHeightDp by remember { mutableStateOf(0f) }
+            val fitScale = if (baseHeightDp > 0f) (maxHeight.value / baseHeightDp).coerceIn(0.45f, 1f) else 0.55f
+            CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density = outerDensity.density * fitScale,
+                    fontScale = outerDensity.fontScale * fitScale
+                )
+            ) {
         Column(
-            modifier            = Modifier.padding(horizontal = 16.dp),
+            modifier            = Modifier.fillMaxWidth()
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .padding(horizontal = 16.dp)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        val measured = size.height / (outerDensity.density * fitScale)
+                        if (kotlin.math.abs(measured - baseHeightDp) > 1f) baseHeightDp = measured
+                    }
+                },
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ScreenshotDailyGoal(
@@ -284,6 +304,8 @@ fun HomeScreen(
             state.error?.let { ErrorBanner(it) }
 
             Spacer(Modifier.height(4.dp))
+        }
+            }
         }
     }
     }
