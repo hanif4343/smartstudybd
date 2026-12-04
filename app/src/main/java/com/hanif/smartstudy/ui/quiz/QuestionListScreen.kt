@@ -1496,6 +1496,7 @@ fun QuestionListScreen(
                 }
             }
         }
+    }
 
     // ── Admin "Move" — destination Subject/Topic ডায়ালগ ──
     if (showMoveQuestionsDialog && onAdminMoveQuestions != null) {
