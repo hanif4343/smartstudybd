@@ -1032,11 +1032,28 @@ fun SubjectListScreen(
                     Column(Modifier.weight(1f)) {
                         Text(modeLabel, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                             color = headerTextColor, fontFamily = NotoSansBengali)
-                        Text("বিষয় বেছে নিন", fontSize = 12.sp, color = headerSubTextColor,
-                            fontFamily = NotoSansBengali)
-                        if (!audienceLabel.isNullOrBlank()) {
-                            Text("🎯 $audienceLabel", fontSize = 11.sp, color = headerSubTextColor,
+                        if (categoryOpen) {
+                            // ── ক্যাটাগরির ভেতরে: breadcrumb হেডারেই (আলাদা সারি নয়) ──
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "‹ QBank", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = headerTextColor, fontFamily = NotoSansBengali,
+                                    modifier = Modifier.clickable { com.hanif.smartstudy.util.QBankCategory.categoryOpen = false }
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    selectedExamCategory, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                                    color = headerTextColor, fontFamily = NotoSansBengali
+                                )
+                            }
+                        } else {
+                            Text("বিষয় বেছে নিন", fontSize = 12.sp, color = headerSubTextColor,
                                 fontFamily = NotoSansBengali)
+                            if (!audienceLabel.isNullOrBlank()) {
+                                Text("🎯 $audienceLabel", fontSize = 11.sp, color = headerSubTextColor,
+                                    fontFamily = NotoSansBengali)
+                            }
                         }
                     }
                     val showSortInHeader = isAdmin && showQBankFilterBar && !isReorderMode
@@ -1058,7 +1075,7 @@ fun SubjectListScreen(
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 var openGroup by remember { mutableStateOf<String?>(null) }
-                                Column(Modifier.width(210.dp)) {
+                                Column(Modifier.width(172.dp)) {
                                     if (isAdmin || showSortInHeader) {
                                         MenuGroupHeader("Order", openGroup == "order") { openGroup = if (openGroup == "order") null else "order" }
                                         if (openGroup == "order") {
@@ -1143,25 +1160,7 @@ fun SubjectListScreen(
                 }
             }
         } else if (categoryOpen) {
-            // ── ক্যাটাগরির ভেতরে: ফেরার বাটন + ক্যাটাগরির নাম, তারপর MCQ | Written বার ──
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "‹ QBank", fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
-                        color = Color(0xFF0E7490),
-                        modifier = Modifier.clickable { com.hanif.smartstudy.util.QBankCategory.categoryOpen = false }
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        selectedExamCategory, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
-                        fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+            // ── ক্যাটাগরির ভেতরে: breadcrumb হেডারে, তারপর MCQ | Written বার ──
             item {
                 QBankTypeTabs(
                     selected = catTabPart, mcqPapers = catMcqPapers, writtenPapers = catWrittenPapers,
@@ -1208,7 +1207,7 @@ fun SubjectListScreen(
         }
 
         // ── QBank-only ফিল্টার বার: পদবী/প্রতিষ্ঠান/সাল চিপ + সার্চ (ক্যাটাগরির ভেতরে নয়) ──
-        if (showQBankFilterBar && !categoryOpen) {
+        if (showQBankFilterBar && !categoryHomeActive) {
             item {
                 QBankFilterBar(
                     filterMode        = qbankFilterMode,
@@ -1393,7 +1392,7 @@ fun SubjectListScreen(
                     }) else null
                 )
             }
-        } else if (mode == StudyMode.QBANK) {
+        } else if (mode == StudyMode.QBANK && !categoryHomeActive) {
             item {
                 LazyVerticalGrid(
                     columns                = GridCells.Fixed(2),
@@ -1468,7 +1467,7 @@ fun SubjectListScreen(
                     onEmojiClick = {}
                 )
             }
-        } else {
+        } else if (!categoryHomeActive) {
             // ── UX ফিচার: portrait ইলাস্ট্রেশন — "সব সাবজেক্ট এক স্ক্রিনে" (কোনো
             // স্ক্রল ছাড়া), নতুন সাবজেক্ট যোগ হলে অটো রিসাইজ হয়ে সব সবসময় একই
             // স্ক্রিনে ফিট করবে। এর জন্য LazyVerticalGrid-এর বদলে screen-height
@@ -1588,23 +1587,6 @@ fun SubjectListScreen(
             }
         }
 
-        // ── Model Test — শুধু QBank মোডে ──
-        if (mode == StudyMode.QBANK && displaySubjects.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick  = onModelTestZone,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    shape    = RoundedCornerShape(16.dp),
-                    colors   = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF059669)),
-                    border   = BorderStroke(1.4.dp, Color(0xFF059669))
-                ) {
-                    Text("🏆 মডেল টেস্ট", fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
-                        modifier = Modifier.padding(vertical = 4.dp))
-                }
-            }
-        }
     }
     } // PullToRefreshBox বন্ধ
 
@@ -1690,8 +1672,8 @@ private fun MenuGroupHeader(title: String, expanded: Boolean, onToggle: () -> Un
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(if (expanded) "▾" else "▸", fontSize = 11.sp, color = Color.Gray)
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(if (expanded) "▾" else "▸", fontSize = 16.sp, color = Color.Gray)
     }
 }
 
@@ -1705,7 +1687,7 @@ private fun MenuItemRow(label: String, selected: Boolean = false, danger: Boolea
     ) {
         Text(
             (if (selected) "✓ " else "   ") + label,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (danger) Color(0xFFEF4444) else Color.Unspecified
         )
@@ -1750,7 +1732,7 @@ private fun AdminMenuButton(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             var openGroup by remember { mutableStateOf<String?>(null) }
-            Column(Modifier.width(210.dp)) {
+            Column(Modifier.width(172.dp)) {
                 MenuGroupHeader("Order", openGroup == "order") { openGroup = if (openGroup == "order") null else "order" }
                 if (openGroup == "order") {
                     MenuItemRow(if (isReorderMode) "Finish reordering" else "Drag to reorder") { expanded = false; onToggleReorder() }
@@ -2846,6 +2828,7 @@ fun SubTopicListScreen(
                                     writtenCount = if (typeScope == 1) c else 0
                                 )
                             }
+                            else if (isQBank) subTopics.filter { it.hasQuestions() && !it.isModelTest }
                             else subTopics.filter { it.hasQuestions() }
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)

@@ -55,6 +55,9 @@ private fun norm(s: String?): String = (s ?: "").trim().lowercase()
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExamAppearanceInfo(questionId: String, modifier: Modifier = Modifier) {
+    // ব্যবহারকারী 2026-12-05-এ প্রশ্নের "Previous" প্রদর্শন একদম বাদ দিয়েছেন —
+    // তাই এই composable এখন কিছুই দেখায় না (ডেটা/কনটেক্সট কোড অক্ষত রাখা হলো)।
+    return
     if (questionId.isBlank()) return
     val context = LocalContext.current
     // "পদবী, সাল" চিপের নিয়ম শুধু "প্রাথমিক" ও "ব্যাংক" ক্যাটাগরিতে; বাকি চিপে আগের আচরণ
