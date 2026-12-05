@@ -137,6 +137,15 @@ fun CoreScreen(
     val isInsideQBankPostPicker = mode == StudyMode.QBANK &&
         (state.qbankFilterMode == QBankFilterMode.POST || state.qbankFilterMode == QBankFilterMode.DESIGNATION) &&
         state.qbankSelectedPost != null
+    // ── QBank ক্যাটাগরি-হোমের ভেতরে (ক্যাটাগরি খোলা = প্রশ্নপত্রের তালিকা) থাকলেও
+    // navPath depth0-ই থাকে — সিস্টেম ব্যাক যেন সরাসরি HOME এ না গিয়ে আগে
+    // ক্যাটাগরি-হোমে ফেরে, তাই এটাও "ভেতরে আছি" হিসেবে ধরতে হচ্ছে। শুধু
+    // ক্যাটাগরি-হোম (মূল পেজ) থেকে ব্যাক দিলেই HOME এ যাবে (মালিকের নিয়ম,
+    // 2026-12-05)। সাল-মোডে সাল বাছাই করা অবস্থাও একই কারণে। ──
+    val isInsideQBankCategory = mode == StudyMode.QBANK &&
+        com.hanif.smartstudy.util.QBankCategory.categoryOpen
+    val isInsideQBankYear = mode == StudyMode.QBANK &&
+        state.qbankFilterMode == QBankFilterMode.YEAR && state.qbankSelectedYear != null
     val isInsideNav = state.isMockZone ||
                       state.ownScopeActive ||
                       state.isQBankMtZone ||
@@ -146,7 +155,9 @@ fun CoreScreen(
                       state.showResult ||
                       state.navPath.depth() > 0 ||
                       isInsideQBankInstitutionPicker ||
-                      isInsideQBankPostPicker
+                      isInsideQBankPostPicker ||
+                      isInsideQBankCategory ||
+                      isInsideQBankYear
     BackHandler(enabled = isInsideNav) {
         // ── QBank-এর সবকটা ফিল্টার-মোডেই (পদবী/প্রতিষ্ঠান/সাল) এখন কাস্টম back লাগে —
         // generic navigateBack() শুধু plain Subject→SubTopic হায়ারার্কি বোঝে, এই
@@ -155,7 +166,14 @@ fun CoreScreen(
         val useQBankFilterBack = mode == StudyMode.QBANK &&
             !state.isMockZone && !state.isModelTestZone &&
             !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null && !state.showResult
-        if (useQBankFilterBack) viewModel.qbankFilterBack() else viewModel.navigateBack()
+        if (useQBankFilterBack) {
+            viewModel.qbankFilterBack()
+            // ক্যাটাগরির প্রশ্নপত্র-তালিকায় (depth0) থাকলে এক ব্যাকেই ক্যাটাগরি-হোমে
+            // ফেরো — প্রশ্নপত্র থেকে ব্যাকে (depth2) ক্যাটাগরি খোলাই থাকে, তালিকায় ফেরে
+            if (isInsideQBankCategory && state.navPath.depth() == 0) {
+                com.hanif.smartstudy.util.QBankCategory.categoryOpen = false
+            }
+        } else viewModel.navigateBack()
     }
 
     // ── QBank প্রতিষ্ঠান/পদবী: MCQ + লিখিত দুটোই থাকলে "দুই-ভাগ" (আগে লিখিত থাকলে MCQ লুকিয়ে যেত) ──
@@ -461,6 +479,12 @@ fun CoreScreen(
                     QBankFilterMode.INSTITUTION -> state.navPath.subTopic
                     QBankFilterMode.POST, QBankFilterMode.DESIGNATION ->
                         state.qbankSelectedPost ?: state.qbankDirectPost
+                    else -> null
+                }?.takeIf { it.isNotBlank() } else null,
+                // লোডিং হেডারের প্রথম লাইন: প্রশ্নপত্রের নাম (প্রতিষ্ঠান - সাল)
+                qbankPaperLabel     = if (mode == StudyMode.QBANK) when (state.qbankFilterMode) {
+                    QBankFilterMode.INSTITUTION -> state.navPath.subject
+                    QBankFilterMode.POST, QBankFilterMode.DESIGNATION -> state.navPath.subTopic
                     else -> null
                 }?.takeIf { it.isNotBlank() } else null,
                 qbankInstitution    = if (mode == StudyMode.QBANK &&

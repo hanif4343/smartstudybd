@@ -96,7 +96,8 @@ fun shimmerBrush(): Brush {
         label         = "shimmerX"
     )
     return Brush.linearGradient(
-        colors = listOf(Color(0xFF334155), Color(0xFF1E293B), Color(0xFF334155)),
+        // স্কেলেটন বার হালকা রাখতে ৫০% opacity (মালিকের ফিডব্যাক, 2026-12-05)
+        colors = listOf(Color(0xFF334155).copy(alpha = 0.5f), Color(0xFF1E293B).copy(alpha = 0.5f), Color(0xFF334155).copy(alpha = 0.5f)),
         start  = Offset(x - 200f, 0f),
         end    = Offset(x, 0f)
     )

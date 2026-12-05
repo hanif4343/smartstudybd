@@ -272,6 +272,8 @@ fun QuestionListScreen(
     onSubmit    : () -> Unit,
     // QBank প্রশ্নপত্র হেডার: qbankTitle = পদবী (ওপরে), qbankInstitution = প্রতিষ্ঠান (নিচে, শুধু ১৬-২০ গ্রেডে)
     qbankTitle       : String? = null,
+    // লোডিং হেডারের প্রথম লাইন (প্রতিষ্ঠান - সাল) — প্রশ্নপত্রের নাম
+    qbankPaperLabel  : String? = null,
     qbankInstitution : String? = null,
     currentUser : com.hanif.smartstudy.data.model.User? = null,
     highlightQuestionId : String? = null,
@@ -794,6 +796,7 @@ fun QuestionListScreen(
                     subTopic = subTopic,
                     qbankTitle = qbankTitle,
                     qbankInstitution = qbankInstitution,
+                    qbankLoading = vmState.isLoading && pagedQuestions.isEmpty(),
                     answered = answered,
                     total    = questions.size,
                     onBack   = onBack,
@@ -929,6 +932,27 @@ fun QuestionListScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (vmState.isLoading) {
+                                // ── QBank লোডিং হেডার (মালিকের ডিজাইন, 2026-12-05):
+                                // মাঝখানে প্রতিষ্ঠান - সাল, নিচে পদবী, তার নিচে লাইন ──
+                                if (mode == StudyMode.QBANK) {
+                                    val paperLine = qbankPaperLabel?.takeIf { it.isNotBlank() }
+                                        ?: subTopic.ifBlank { subject }
+                                    val postLine = qbankTitle?.takeIf { it.isNotBlank() } ?: subject
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                                    ) {
+                                        Text(paperLine, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Text(postLine, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                            fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.height(8.dp))
+                                        Box(Modifier.width(180.dp).height(2.dp)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant))
+                                    }
+                                }
                                 QuestionCardSkeleton(Modifier.fillMaxWidth().height(420.dp))
                                 Text("লোড হচ্ছে...", fontFamily = NotoSansBengali, fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2330,6 +2354,9 @@ private fun QuestionTopBar(
     onSubmit : (() -> Unit)?,
     qbankTitle       : String? = null,
     qbankInstitution : String? = null,
+    // QBank লোডিংয়ের সময় হেডারের কাটা শিরোনাম দেখানো হবে না — মাঝখানে
+    // "প্রতিষ্ঠান - সাল / পদবী" হেডার আসে (কনটেন্ট অংশে)
+    qbankLoading     : Boolean = false,
     studyRevealMode         : Boolean = false,
     onToggleStudyRevealMode : (() -> Unit)? = null,
     studyRecallMode         : Boolean = false,
@@ -2364,7 +2391,9 @@ private fun QuestionTopBar(
         (mode == StudyMode.QBANK && hasWrittenQuestions)
     TopAppBar(
         title = {
-            if (mode == StudyMode.QBANK && !qbankTitle.isNullOrBlank()) {
+            if (mode == StudyMode.QBANK && qbankLoading) {
+                // লোডিংয়ের সময় শিরোনাম ফাঁকা — মাঝখানের হেডার কনটেন্টে দেখায়
+            } else if (mode == StudyMode.QBANK && !qbankTitle.isNullOrBlank()) {
                 // ── QBank প্রশ্নপত্র: ওপরে পদবী, তার নিচে সুন্দর করে প্রতিষ্ঠান (শুধু ১৬-২০ গ্রেডে) ──
                 Column {
                     Text(qbankTitle, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
