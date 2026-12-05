@@ -60,6 +60,7 @@ import com.hanif.smartstudy.ui.theme.NordicMuted
 import kotlin.math.ceil
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 
 // subject icon map
 private val subjectIcons = mapOf(
@@ -2980,6 +2981,8 @@ fun SubTopicListScreen(
             }
     }
 
+    val scrollCueScope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state          = listState,
         modifier       = Modifier.fillMaxSize().then(
@@ -3133,21 +3136,54 @@ fun SubTopicListScreen(
                 }
             }
         } else {
-            itemsIndexed(visibleSubTopics) { idx, st ->
-                SubTopicCard(
-                    st = st,
-                    serialNo = idx + 1,
-                    onClick = { if (st.isModelTest) onModelTest(st.subject) else onSubTopic(st.name) },
-                    reorderEnabled = reorderEnabled && !st.isModelTest,
-                    isFirst = idx == 0,
-                    isLast  = idx == visibleSubTopics.lastIndex,
-                    onMoveUp   = { onMoveSubTopic(idx, idx - 1) },
-                    onMoveDown = { onMoveSubTopic(idx, idx + 1) },
-                    reviewPct = if (isAdmin) reviewProgress[st.topicId]?.pct else null,
-                    status = statusByTopic[st.name]
-                )
+            // ── Topic দুই কলামে (2026-12-05): এক স্ক্রিনে বেশি অধ্যায়, নিচে স্ক্রল ──
+            itemsIndexed(visibleSubTopics.chunked(2)) { rowIdx, row ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEachIndexed { colIdx, st ->
+                        val idx = rowIdx * 2 + colIdx
+                        TopicGridCard(
+                            st = st,
+                            modifier = Modifier.weight(1f),
+                            serialNo = idx + 1,
+                            onClick = { if (st.isModelTest) onModelTest(st.subject) else onSubTopic(st.name) },
+                            reorderEnabled = reorderEnabled && !st.isModelTest,
+                            isFirst = idx == 0,
+                            isLast  = idx == visibleSubTopics.lastIndex,
+                            onMoveUp   = { onMoveSubTopic(idx, idx - 1) },
+                            onMoveDown = { onMoveSubTopic(idx, idx + 1) },
+                            reviewPct = if (isAdmin) reviewProgress[st.topicId]?.pct else null,
+                            status = statusByTopic[st.name]
+                        )
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
+    }
+    // ── স্ক্রল চিহ্ন: নিচে আরও অধ্যায় থাকলে fade + ছোট নিচের তীর (স্ক্রল শুরু হলেই সরে যায়) ──
+    val showScrollCue = !papersMode && visibleSubTopics.size > 6 &&
+        listState.canScrollForward && listState.firstVisibleItemIndex == 0
+    if (showScrollCue) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background)))
+        )
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            shape = RoundedCornerShape(99.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        ) {
+            IconButton(onClick = { scrollCueScope.launch { listState.animateScrollToItem(3) } }) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "নিচে স্ক্রল করুন",
+                    tint = Indigo600, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
     }
 
     if (isAdmin && showRenameDialog) {
@@ -3210,6 +3246,87 @@ fun SubTopicListScreen(
             onDismiss = { showSerialManager = false },
             onSave    = { orderedNames -> onSaveSerialOrder(orderedNames) }
         )
+    }
+}
+
+@Composable
+private fun TopicGridCard(
+    st : SubTopicEntry,
+    onClick : () -> Unit,
+    modifier : Modifier = Modifier,
+    serialNo : Int = 0,
+    reorderEnabled : Boolean = false,
+    isFirst : Boolean = false,
+    isLast  : Boolean = false,
+    onMoveUp   : () -> Unit = {},
+    onMoveDown : () -> Unit = {},
+    reviewPct : Int? = null,
+    status : StudyTopicStatus? = null
+) {
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    if (st.isModelTest) {
+        Card(
+            modifier  = modifier.fillMaxWidth().heightIn(min = 92.dp).clickable { onClick() },
+            shape     = RoundedCornerShape(14.dp),
+            colors    = CardDefaults.cardColors(containerColor = Color(0xFF059669).copy(alpha = 0.10f)),
+            elevation = CardDefaults.cardElevation(1.dp)
+        ) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("🏆", fontSize = 18.sp)
+                Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold, color = Color(0xFF059669), fontFamily = NotoSansBengali, maxLines = 2)
+                Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 10.sp, color = mutedColor, fontFamily = NotoSansBengali)
+            }
+        }
+        return
+    }
+    Card(
+        modifier  = modifier.fillMaxWidth().heightIn(min = 92.dp)
+            .then(if (!reorderEnabled) Modifier.clickable { onClick() } else Modifier),
+        shape     = RoundedCornerShape(14.dp),
+        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border    = BorderStroke(1.dp, Indigo600.copy(alpha = 0.14f))
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 15.sp)
+            if (status != null && status != StudyTopicStatus.NOT_STARTED) {
+                Text("${status.emoji} ${status.label}", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    color = status.color, fontFamily = NotoSansBengali, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(status.color.copy(alpha = 0.12f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            Text("${st.totalQ} প্রশ্ন · ${st.progressPct}% সম্পন্ন", fontSize = 10.sp,
+                color = mutedColor, fontFamily = NotoSansBengali, maxLines = 1)
+            Box(
+                Modifier.fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(st.progressPct / 100f).fillMaxHeight()
+                        .background(Color(0xFF22C55E))
+                )
+            }
+            if (reviewPct != null) {
+                Text("✓ রিভিউ: $reviewPct%", fontSize = 9.sp, color = Color(0xFFB45309),
+                    fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+            }
+            if (reorderEnabled) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = onMoveUp, enabled = !isFirst, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.KeyboardArrowUp, null, modifier = Modifier.size(18.dp),
+                            tint = if (!isFirst) Indigo600 else Color(0xFFCBD5E1))
+                    }
+                    IconButton(onClick = onMoveDown, enabled = !isLast, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp),
+                            tint = if (!isLast) Indigo600 else Color(0xFFCBD5E1))
+                    }
+                }
+            }
+        }
     }
 }
 
