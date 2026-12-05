@@ -269,6 +269,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private val historyCache = TestHistoryCache(app)
     private val localModelTestStore = LocalModelTestStore(app)
     private val qbankMtStore = com.hanif.smartstudy.data.local.QBankModelTestStore(app)
+    private val derivedMcqStore = com.hanif.smartstudy.data.local.DerivedMcqStore(app)
     // ক্যাটাগরি → পুল (মেমরি ক্যাশ), যাতে প্রশ্ন সংখ্যা বদলালে আবার ডাউনলোড/স্ক্যান না লাগে
     private val qbmtPoolCache = HashMap<String, List<QuestionItem>>()
     private val emojiStore = com.hanif.smartstudy.data.local.EmojiOverrideStore(app)
@@ -1595,7 +1596,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val cat   = _state.value.qbmtCategory
                 val count = _state.value.qbmtCount
-                val pool  = loadQBankMtPool(cat)
+                val pool  = withDerivedMcqs(loadQBankMtPool(cat))
                 val attempted = repo.getAttemptedQuestionIds(StudyMode.QBANK.name)
                 val wrong     = repo.getWrongQuestionIds(StudyMode.QBANK.name)
                 val recent    = qbankMtStore.recentIds(cat)
@@ -1611,6 +1612,39 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(qbmtLoading = false, qbmtError = "প্রশ্ন লোড করা যায়নি — ইন্টারনেট চেক করে আবার চেষ্টা করুন") }
             }
         }
+    }
+
+    /**
+     * Written প্রশ্ন থেকে AI-বানানো MCQ Model Test পুলে যোগ করে।
+     * ক্যাশে থাকলে AI ডাকে না; না থাকলে প্রতি rebuild-এ সর্বোচ্চ ১২টা নতুন তৈরি হয়
+     * (যাচাই পাস করলেই ক্যাশে যায়)। API key না থাকলে পুল অপরিবর্তিত থাকে।
+     */
+    private suspend fun withDerivedMcqs(pool: List<QuestionItem>): List<QuestionItem> {
+        val written = pool.filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
+        if (written.isEmpty()) return pool
+        val cached = derivedMcqStore.getAll().toMutableMap()
+        val keys = session.getAiApiKeys()
+        if (keys.hasAnyKey()) {
+            val missing = written.filter { it.id !in cached }.take(12)
+            val made = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
+            missing.chunked(4).forEach { chunk ->
+                kotlinx.coroutines.coroutineScope {
+                    chunk.map { q ->
+                        async(Dispatchers.IO) {
+                            com.hanif.smartstudy.data.remote.DerivedMcqService.generate(q, keys)
+                        }
+                    }.forEach { d -> d.await()?.let { made.add(it) } }
+                }
+            }
+            if (made.isNotEmpty()) {
+                derivedMcqStore.putAll(made)
+                made.forEach { cached[it.sourceQuestionId] = it }
+            }
+        }
+        val derived = written.mapNotNull { q -> cached[q.id]?.let { d ->
+            com.hanif.smartstudy.data.remote.DerivedMcqService.toQuestionItem(q, d)
+        } }
+        return pool + derived
     }
 
     /** ক্যাটাগরির (বিসিএস/প্রাথমিক/...) সব পদবী-প্রতিষ্ঠানের linked প্রশ্ন একসাথে — Room-এ না থাকলে টার্গেটেড fetch */
