@@ -161,6 +161,57 @@ fun HomeCardSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+fun PaperListSkeleton(modifier: Modifier = Modifier) {
+    val brush = shimmerBrush()
+    Column(
+        modifier            = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        repeat(5) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(12.dp),
+                verticalAlignment     = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(brush))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(0.62f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                    Box(Modifier.fillMaxWidth(0.38f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                }
+                Box(Modifier.width(44.dp).height(20.dp).clip(RoundedCornerShape(999.dp)).background(brush))
+            }
+        }
+    }
+}
+
+@Composable
+fun ReviewListSkeleton(modifier: Modifier = Modifier) {
+    val brush = shimmerBrush()
+    Column(
+        modifier            = modifier.fillMaxSize().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        repeat(4) {
+            Column(
+                modifier            = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.fillMaxWidth(0.85f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                Box(Modifier.fillMaxWidth(0.55f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp)).background(brush)) }
+                }
+            }
+        }
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ERROR STATE
 // ═══════════════════════════════════════════════════════════════

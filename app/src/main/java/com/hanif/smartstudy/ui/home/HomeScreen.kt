@@ -297,9 +297,7 @@ fun HomeScreen(
             AdBannerPlaceholder()
 
             if (state.isLoading) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PrimaryIndigo, modifier = Modifier.size(32.dp))
-                }
+                HomeCardSkeleton()
             }
             state.error?.let { ErrorBanner(it) }
 

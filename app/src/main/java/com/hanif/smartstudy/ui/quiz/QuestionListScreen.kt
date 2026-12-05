@@ -949,8 +949,7 @@ fun QuestionListScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (vmState.isLoading) {
-                                CircularProgressIndicator()
-                                Spacer(Modifier.height(12.dp))
+                                QuestionCardSkeleton(Modifier.fillMaxWidth().height(420.dp))
                                 Text("লোড হচ্ছে...", fontFamily = NotoSansBengali, fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {

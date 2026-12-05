@@ -1241,13 +1241,9 @@ fun SubjectListScreen(
             }
         }
 
-        // Loading
+        // Loading — গোল স্পিনার নয়, skeleton কার্ড
         if (isLoading) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Indigo600)
-                }
-            }
+            item { PaperListSkeleton() }
         }
 
         // Empty state (ক্যাটাগরি-হোমে কার্ড গ্রিডই থাকে, এই বার্তা নয়)
@@ -2920,14 +2916,7 @@ fun SubTopicListScreen(
         // স্পিনার দেখাও — SubTopics আসা মাত্রই (state আপডেট হলেই) এই item সরে গিয়ে
         // আসল লিস্ট রেন্ডার হবে। ──
         if (isLoading && visibleSubTopics.isEmpty()) {
-            item {
-                Box(
-                    Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = if (isQBank) Color(0xFF0891B2) else Indigo600)
-                }
-            }
+            item { PaperListSkeleton() }
         }
 
         if (papersMode) {
