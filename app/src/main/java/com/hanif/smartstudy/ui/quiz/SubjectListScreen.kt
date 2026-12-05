@@ -1057,56 +1057,47 @@ fun SubjectListScreen(
                                 Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                if (isAdmin) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (isReorderMode) "✖️ ক্রম সাজানো শেষ করুন" else "🔢 ক্রম ঠিক করুন (ড্র্যাগ করে)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
-                                        onClick = { menuOpen = false; onToggleReorder() }
-                                    )
-                                    if (enableSerialManager) {
-                                        DropdownMenuItem(
-                                            text = { Text("🔢 সরাসরি নাম্বার বসান", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF4F46E5)) },
-                                            onClick = { menuOpen = false; showSerialManager = true }
-                                        )
+                                var openGroup by remember { mutableStateOf<String?>(null) }
+                                Column(Modifier.width(210.dp)) {
+                                    if (isAdmin || showSortInHeader) {
+                                        MenuGroupHeader("Order", openGroup == "order") { openGroup = if (openGroup == "order") null else "order" }
+                                        if (openGroup == "order") {
+                                            if (isAdmin) {
+                                                MenuItemRow(if (isReorderMode) "Finish reordering" else "Drag to reorder") { menuOpen = false; onToggleReorder() }
+                                                if (enableSerialManager) {
+                                                    MenuItemRow("Set number directly") { menuOpen = false; showSerialManager = true }
+                                                }
+                                            }
+                                            if (showSortInHeader) {
+                                                com.hanif.smartstudy.util.QBankSort.entries.forEach { opt ->
+                                                    MenuItemRow(qbankSortEnglishLabel(opt), selected = opt == sortChoice) {
+                                                        menuOpen = false; sortChoice = opt; com.hanif.smartstudy.util.QBankSortStore.set(sortScope, opt)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                    if (onOpenQBankTopicManager != null) {
-                                        DropdownMenuItem(
-                                            text = { Text("🧩 QBank টপিক ম্যানেজার (আনমুভ · মার্জ)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF0891B2)) },
-                                            onClick = { menuOpen = false; onOpenQBankTopicManager() }
-                                        )
+                                    if (isAdmin) {
+                                        MenuGroupHeader("Manage", openGroup == "manage") { openGroup = if (openGroup == "manage") null else "manage" }
+                                        if (openGroup == "manage") {
+                                            if (onOpenQBankTopicManager != null) {
+                                                MenuItemRow("Topic Manager") { menuOpen = false; onOpenQBankTopicManager() }
+                                            }
+                                            MenuItemRow("Rename") { menuOpen = false; showRenameDialog = true }
+                                            if (onMergeSubject != null && subjects.size > 1) {
+                                                MenuItemRow("Merge") { menuOpen = false; showMergeDialog = true }
+                                            }
+                                            MenuItemRow("Delete", danger = true) { menuOpen = false; showDeleteDialog = true }
+                                        }
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text("✏️ Rename", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
-                                        onClick = { menuOpen = false; showRenameDialog = true }
-                                    )
-                                    if (onMergeSubject != null && subjects.size > 1) {
-                                        DropdownMenuItem(
-                                            text = { Text("🔀 Merge To", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED)) },
-                                            onClick = { menuOpen = false; showMergeDialog = true }
-                                        )
+                                    if (showQBankFilterBar) {
+                                        val gridNow = com.hanif.smartstudy.util.QBankViewStyle.isGrid(selectedExamCategory)
+                                        MenuGroupHeader("View", openGroup == "view") { openGroup = if (openGroup == "view") null else "view" }
+                                        if (openGroup == "view") {
+                                            MenuItemRow("List view", selected = !gridNow) { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, false) }
+                                            MenuItemRow("Grid view", selected = gridNow) { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, true) }
+                                        }
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text("🗑️ Delete", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444)) },
-                                        onClick = { menuOpen = false; showDeleteDialog = true }
-                                    )
-                                }
-                                if (showSortInHeader) {
-                                    com.hanif.smartstudy.util.QBankSort.entries.forEach { opt ->
-                                        DropdownMenuItem(
-                                            text = { Text((if (opt == sortChoice) "✓  ↕ " else "     ↕ ") + opt.label, fontFamily = NotoSansBengali, fontWeight = if (opt == sortChoice) FontWeight.Bold else FontWeight.Normal) },
-                                            onClick = { menuOpen = false; sortChoice = opt; com.hanif.smartstudy.util.QBankSortStore.set(sortScope, opt) }
-                                        )
-                                    }
-                                }
-                                if (showQBankFilterBar) {
-                                    val gridNow = com.hanif.smartstudy.util.QBankViewStyle.isGrid(selectedExamCategory)
-                                    DropdownMenuItem(
-                                        text = { Text((if (!gridNow) "✓  " else "     ") + "☰ লিস্ট ভিউ", fontFamily = NotoSansBengali, fontWeight = if (!gridNow) FontWeight.Bold else FontWeight.Normal) },
-                                        onClick = { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, false) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text((if (gridNow) "✓  " else "     ") + "▦ গ্রিড ভিউ", fontFamily = NotoSansBengali, fontWeight = if (gridNow) FontWeight.Bold else FontWeight.Normal) },
-                                        onClick = { menuOpen = false; com.hanif.smartstudy.util.QBankViewStyle.set(menuCtx, selectedExamCategory, true) }
-                                    )
                                 }
                             }
                         }
@@ -1677,6 +1668,50 @@ fun SubjectListScreen(
     }
 }
 
+
+/** QBank মেনুর ইংরেজি সর্ট লেবেল — QBankSort-এর key/logic অপরিবর্তিত, শুধু মেনুতে দেখানো নাম। */
+private fun qbankSortEnglishLabel(opt: com.hanif.smartstudy.util.QBankSort): String = when (opt) {
+    com.hanif.smartstudy.util.QBankSort.DEFAULT   -> "Default"
+    com.hanif.smartstudy.util.QBankSort.NAME_ASC  -> "Name: A to Z"
+    com.hanif.smartstudy.util.QBankSort.NAME_DESC -> "Name: Z to A"
+    com.hanif.smartstudy.util.QBankSort.YEAR_DESC -> "Year: New first"
+    com.hanif.smartstudy.util.QBankSort.YEAR_ASC  -> "Year: Old first"
+    com.hanif.smartstudy.util.QBankSort.Q_DESC    -> "Most questions"
+    com.hanif.smartstudy.util.QBankSort.PROG_ASC  -> "Least completed"
+    com.hanif.smartstudy.util.QBankSort.PROG_DESC -> "Most completed"
+}
+
+/** কমপ্যাক্ট মেনু গ্রুপ হেডার — লেবেলের ঠিক পাশেই expand তীর, বাড়তি ফাঁকা নেই। */
+@Composable
+private fun MenuGroupHeader(title: String, expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onToggle() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(if (expanded) "▾" else "▸", fontSize = 11.sp, color = Color.Gray)
+    }
+}
+
+/** কমপ্যাক্ট মেনু আইটেম — বাছা থাকলে সামনে ✓। */
+@Composable
+private fun MenuItemRow(label: String, selected: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+            .padding(start = 22.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            (if (selected) "✓ " else "   ") + label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (danger) Color(0xFFEF4444) else Color.Unspecified
+        )
+    }
+}
+
 @Composable
 private fun AdminMenuButton(
     isReorderMode  : Boolean,
@@ -1714,57 +1749,33 @@ private fun AdminMenuButton(
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(if (isReorderMode) "✖️ ক্রম সাজানো শেষ করুন" else "🔢 ক্রম ঠিক করুন (ড্র্যাগ করে)",
-                        fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold)
-                },
-                onClick = { expanded = false; onToggleReorder() }
-            )
-            if (onOpenSerialManager != null) {
-                DropdownMenuItem(
-                    text = { Text("🔢 সরাসরি নাম্বার বসান", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                        color = Color(0xFF4F46E5)) },
-                    onClick = { expanded = false; onOpenSerialManager() }
-                )
+            var openGroup by remember { mutableStateOf<String?>(null) }
+            Column(Modifier.width(210.dp)) {
+                MenuGroupHeader("Order", openGroup == "order") { openGroup = if (openGroup == "order") null else "order" }
+                if (openGroup == "order") {
+                    MenuItemRow(if (isReorderMode) "Finish reordering" else "Drag to reorder") { expanded = false; onToggleReorder() }
+                    if (onOpenSerialManager != null) {
+                        MenuItemRow("Set number directly") { expanded = false; onOpenSerialManager() }
+                    }
+                }
+                MenuGroupHeader("Manage", openGroup == "manage") { openGroup = if (openGroup == "manage") null else "manage" }
+                if (openGroup == "manage") {
+                    if (onOpenQBankTopicManager != null) {
+                        MenuItemRow("Topic Manager") { expanded = false; onOpenQBankTopicManager() }
+                    }
+                    MenuItemRow("Rename") { expanded = false; onRenameClick() }
+                    if (onMergeClick != null) {
+                        MenuItemRow("Merge") { expanded = false; onMergeClick() }
+                    }
+                    if (onMoveClick != null) {
+                        MenuItemRow("Move to Subject") { expanded = false; onMoveClick() }
+                    }
+                    if (onForceResyncClick != null) {
+                        MenuItemRow("Force Full Resync") { expanded = false; onForceResyncClick() }
+                    }
+                    MenuItemRow("Delete", danger = true) { expanded = false; onDeleteClick() }
+                }
             }
-            if (onOpenQBankTopicManager != null) {
-                DropdownMenuItem(
-                    text = { Text("🧩 QBank টপিক ম্যানেজার (আনমুভ · মার্জ)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0891B2)) },
-                    onClick = { expanded = false; onOpenQBankTopicManager() }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("✏️ Rename", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
-                onClick = { expanded = false; onRenameClick() }
-            )
-            if (onMergeClick != null) {
-                DropdownMenuItem(
-                    text = { Text("🔀 Merge To", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                        color = Color(0xFF7C3AED)) },
-                    onClick = { expanded = false; onMergeClick() }
-                )
-            }
-            if (onMoveClick != null) {
-                DropdownMenuItem(
-                    text = { Text("📦 Move to Subject", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0EA5E9)) },
-                    onClick = { expanded = false; onMoveClick() }
-                )
-            }
-            if (onForceResyncClick != null) {
-                DropdownMenuItem(
-                    text = { Text("🔄 Force Full Resync (Cache Clear)", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                        color = Color(0xFF7C3AED)) },
-                    onClick = { expanded = false; onForceResyncClick() }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("🗑️ Delete", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold,
-                    color = Color(0xFFEF4444)) },
-                onClick = { expanded = false; onDeleteClick() }
-            )
         }
     }
 }
