@@ -865,7 +865,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // প্রশ্ন একসাথে এনে গ্লোবালি isMastered/isStudyDone দিয়ে sort করে, *তারপর*
             // প্রথম পাতা কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন সত্যিই নিচে যাবে, আর
             // নতুন/ভুল প্রশ্ন পরের বার টপিক খুললে সামনে আসবে। ──
-            val allSorted = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+            val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+            val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+                quizTopicDerivedMcqs(topicId, tag, generateMissing = true)
+            } else emptyList()
+            val allSorted = mergeDerived(baseQuestions, derivedQuestions)
                 .map { q ->
                     q.copy(
                         isBookmarked = bookmarks.contains(q.id),
@@ -1622,9 +1626,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun withDerivedMcqs(pool: List<QuestionItem>): List<QuestionItem> {
         val written = pool.filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
         if (written.isEmpty()) return pool
+        return pool + derivedItemsFor(written, generateMissing = true)
+    }
+
+    /**
+     * Written প্রশ্নগুলোর জন্য যাচাই-পাস করা derived MCQ আইটেম।
+     * generateMissing=false হলে শুধু ক্যাশ থেকে আসে (পেজিনেশনে AI ডাকা হয় না)।
+     */
+    private suspend fun derivedItemsFor(written: List<QuestionItem>, generateMissing: Boolean): List<QuestionItem> {
+        if (written.isEmpty()) return emptyList()
         val cached = derivedMcqStore.getAll().toMutableMap()
         val keys = session.getAiApiKeys()
-        if (keys.hasAnyKey()) {
+        if (generateMissing && keys.hasAnyKey()) {
             val missing = written.filter { it.id !in cached }.take(12)
             val made = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
             missing.chunked(4).forEach { chunk ->
@@ -1641,10 +1654,38 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 made.forEach { cached[it.sourceQuestionId] = it }
             }
         }
-        val derived = written.mapNotNull { q -> cached[q.id]?.let { d ->
+        return written.mapNotNull { q -> cached[q.id]?.let { d ->
             com.hanif.smartstudy.data.remote.DerivedMcqService.toQuestionItem(q, d)
         } }
-        return pool + derived
+    }
+
+    /** Quiz টপিকের জন্য একই topicId-র QBank Written থেকে derived MCQ */
+    private suspend fun quizTopicDerivedMcqs(topicId: String, tag: String, generateMissing: Boolean): List<QuestionItem> {
+        if (topicId.isBlank()) return emptyList()
+        try {
+            repo.cacheNextTopicBatch("QBank", topicId)
+        } catch (e: Exception) {
+            Log.w("QuizVM", "QBank topic cache failed (offline?): ${e.message}")
+        }
+        val written = repo.getRoomAllQuestionsByTopic("QBank", topicId, tag)
+            .filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
+        return derivedItemsFor(written, generateMissing)
+    }
+
+    /** টেক্সট-ভিত্তিক পুরনো পাথের জন্য subject/subTopic মিলিয়ে ক্যাশের derived MCQ */
+    private suspend fun quizTextDerivedMcqs(subject: String, subTopic: String, tag: String): List<QuestionItem> {
+        val written = repo.getRoomAllQuestions("QBANK", subject, subTopic, tag)
+            .filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
+        return derivedItemsFor(written, generateMissing = false)
+    }
+
+    /** আসল Quiz প্রশ্নের সাথে derived MCQ মিশিয়ে ডুপ্লিকেট বাদ */
+    private fun mergeDerived(base: List<QuestionItem>, derived: List<QuestionItem>): List<QuestionItem> {
+        if (derived.isEmpty()) return base
+        fun key(q: QuestionItem) = (q.question + "|" + q.answer).lowercase()
+            .replace(Regex("[\\s\\p{P}]+"), "")
+        val seen = base.map { key(it) }.toMutableSet()
+        return base + derived.filter { seen.add(key(it)) }
     }
 
     /** ক্যাটাগরির (বিসিএস/প্রাথমিক/...) সব পদবী-প্রতিষ্ঠানের linked প্রশ্ন একসাথে — Room-এ না থাকলে টার্গেটেড fetch */
@@ -3667,7 +3708,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         // করে, তারপর পেজ কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন এখন সত্যিই
         // "নিচের পেজে" চলে যায় (আগের মতো নিজের পেজেই আটকে থাকে না)। ──
         val bookmarks  = _state.value.bookmarkedIds
-        val allSorted  = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+        val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+        val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+            quizTopicDerivedMcqs(topicId, tag, generateMissing = false)
+        } else emptyList()
+        val allSorted  = mergeDerived(baseQuestions, derivedQuestions)
             .map { q ->
                 q.copy(
                     isBookmarked = bookmarks.contains(q.id),
@@ -3721,7 +3766,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
         // ── একই FIX — loadQuestionsFromRoomByTopic()-এর উপরের কমেন্ট দ্রষ্টব্য ──
         val bookmarks = _state.value.bookmarkedIds
-        val allSorted = repo.getRoomAllQuestions(sheet, subject, subTopic, tag)
+        val baseQuestions = repo.getRoomAllQuestions(sheet, subject, subTopic, tag)
+        val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+            quizTextDerivedMcqs(subject, subTopic, tag)
+        } else emptyList()
+        val allSorted = mergeDerived(baseQuestions, derivedQuestions)
             .map { q ->
                 q.copy(
                     isBookmarked = bookmarks.contains(q.id),
