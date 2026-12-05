@@ -1221,11 +1221,21 @@ private fun PaperSheetView(
                         SheetTitleBlock(institutionName, postName, showInstitution, questions.size,
                             solutionStyle = !hide,
                             modifier = Modifier.onSizeChanged { titleH = it.height })
-                        PaperColumnsFlow(
-                            columns = cols, pageHeight = pageH, gap = 14.dp, rowMajor = false, fullWidth = fullWidth, pageTops = pageTops,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            entries.forEach { e -> SheetEntryView(e, hide, onBookmark, onSpeak, onReportTap) }
+                        if (!hide) {
+                            // উত্তরসহ মোড: এক কলামে উপর থেকে নিচে স্ক্রল — দুই কলামের পাতা-ফিটিংয়ে লেখা ওভারল্যাপ হচ্ছিল
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                entries.forEach { e -> SheetEntryView(e, hide, onBookmark, onSpeak, onReportTap) }
+                            }
+                        } else {
+                            PaperColumnsFlow(
+                                columns = cols, pageHeight = pageH, gap = 14.dp, rowMajor = false, fullWidth = fullWidth, pageTops = pageTops,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                entries.forEach { e -> SheetEntryView(e, hide, onBookmark, onSpeak, onReportTap) }
+                            }
                         }
                         Spacer(Modifier.height(90.dp))
                     }
