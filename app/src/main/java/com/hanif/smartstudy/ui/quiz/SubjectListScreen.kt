@@ -416,25 +416,25 @@ private fun QuizSubjectCard(
         border    = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(8.dp),
+            Modifier.fillMaxWidth().padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             when {
                 iconRes != null -> Image(
                     painter = painterResource(iconRes),
                     contentDescription = subject.name,
-                    modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier.fillMaxWidth(0.80f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop
                 )
                 fallbackRes != null -> Image(
                     painter = painterResource(fallbackRes),
                     contentDescription = subject.name,
-                    modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier.fillMaxWidth(0.80f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop
                 )
                 else -> Box(
-                    Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+                    Modifier.fillMaxWidth(0.80f).aspectRatio(1f).clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -442,11 +442,11 @@ private fun QuizSubjectCard(
                 }
             }
             Text(
-                subject.name, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                subject.name, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                lineHeight = 15.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp)
+                lineHeight = 13.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp)
             )
             LinearProgressIndicator(
                 progress = { progressFrac },
@@ -1580,7 +1580,8 @@ fun SubjectListScreen(
                 val config = LocalConfiguration.current
                 // ── Quiz: শেষে "+ Set Own Subject" কার্ড (null = সেই কার্ড) ──
                 // মূল Quiz-এর সব বিষয় আগের মতোই থাকে; শেষে (১) বাছা বিষয়ের কার্ড (থাকলে), (২) "+ Set Own Subject"
-                val showOwnCard = mode == StudyMode.QUIZ && onOwnPickChange != null && !ownScopeActive
+                // Set Own Subject কার্ড বাদ (2026-12-05 ফোন-ফিডব্যাক) — Quiz গ্রিডে শুধু বিষয় কার্ড
+                val showOwnCard = false
                 val pickedOpt   = com.hanif.smartstudy.util.QuizOwnPick.find(ownPick)
                 val ownPickEntry = remember { SubjectEntry(name = "__own_pick__", totalQ = 0, doneQ = 0) }
                 val gridItems: List<SubjectEntry?> =
@@ -1595,24 +1596,24 @@ fun SubjectListScreen(
                     LazyVerticalGrid(
                         columns               = GridCells.Fixed(3),
                         modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement   = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement   = Arrangement.spacedBy(8.dp)
                     ) {
                         items(gridItems) { subject ->
                             when {
                                 subject == null -> OwnSubjectAddCard(
-                                    modifier = Modifier.aspectRatio(0.74f),
+                                    modifier = Modifier.aspectRatio(0.80f),
                                     ownPick  = ownPick,
                                     onPick   = { onOwnPickChange?.invoke(it) }
                                 )
                                 subject === ownPickEntry && pickedOpt != null -> OwnPickCard(
-                                    Modifier.aspectRatio(0.74f), pickedOpt,
+                                    Modifier.aspectRatio(0.80f), pickedOpt,
                                     onReset = { onOwnPickChange?.invoke(null) }
                                 ) { onOwnPickOpen?.invoke() }
                                 else -> QuizSubjectCard(
                                     subject = subject,
                                     onClick = { onSubject(subject.name) },
-                                    modifier = Modifier.aspectRatio(0.74f),
+                                    modifier = Modifier.aspectRatio(0.80f),
                                     emojiOverride = emojiOverrides["$refType:${subject.subjectId}"],
                                     isAdmin = isAdmin,
                                     onEmojiClick = {

@@ -86,11 +86,19 @@ object CdnService {
         val sheets   : Map<String, SheetManifestEntry>? = null
     )
 
+    data class PaperManifestEntry(
+        val hash  : String? = null,
+        val count : Int = 0
+    )
+
     data class Manifest(
         val version       : Int = 0,
         val schemaVersion : Int = 1,
         val publishedAt   : Long = 0L,
         val topics        : Map<String, TopicManifestEntry> = emptyMap(),
+        // QBank প্রশ্নপত্রভিত্তিক CDN ফাইল: key = প্রশ্ন ID-গুলোর sorted SHA-256,
+        // value.hash = ফাইলের content hash (cache-busting)। পুরনো manifest-এ নেই → null।
+        val papers        : Map<String, PaperManifestEntry>? = null,
         // FIX (Speed Plan Task 2/3): প্রতিটা subject-এর মোট প্রশ্নসংখ্যা এখন
         // manifest-এই আগে থেকে আসে (GAS doPublish_-এ যোগ করা হয়েছে) — Subject
         // list-এ প্রতিটা topic আলাদা করে না ডাউনলোড করেই instant "মোট প্রশ্ন"
@@ -169,6 +177,36 @@ object CdnService {
      * @return null মানে fetch ব্যর্থ (network/parse) — caller-কে Room cache
      * থেকে দেখাতে হবে, কোনো GAS fallback নেই (Read path পুরোপুরি CDN-only)।
      */
+    /**
+     * QBank-এর একটা পুরো প্রশ্নপত্রের CDN ফাইল (`qbank-papers/<key>.json`) —
+     * publish-এর সময় তৈরি হয়। key = পত্রের সব প্রশ্ন ID sorted করে SHA-256,
+     * hash = manifest-এর content hash (cache-busting)।
+     * @return null মানে ফাইল নেই/fetch ব্যর্থ — caller GAS fallback-এ যাবে।
+     */
+    suspend fun fetchQBankPaperJson(paperKey: String, hash: String): List<com.hanif.smartstudy.data.model.QBankItem>? =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured()) return@withContext null
+            try {
+                val resp = client.newCall(requestBuilder("/qbank-papers/$paperKey.json?v=$hash").get().build()).execute()
+                val body = resp.body?.string() ?: ""
+                resp.close()
+                if (!resp.isSuccessful || body.isBlank()) {
+                    lastDiag = "HTTP_${resp.code}"
+                    Log.w(TAG, "fetchQBankPaperJson<$paperKey>: HTTP ${resp.code}")
+                    return@withContext null
+                }
+                val arr = JsonParser.parseString(body).asJsonArray
+                arr.mapNotNull { el ->
+                    try { if (el.isJsonObject) gson.fromJson(el, com.hanif.smartstudy.data.model.QBankItem::class.java) else null }
+                    catch (e: Exception) { null }
+                }
+            } catch (e: Exception) {
+                lastDiag = "EXC_${e.javaClass.simpleName}_${e.message}"
+                Log.w(TAG, "fetchQBankPaperJson<$paperKey> error: ${e.message}")
+                null
+            }
+        }
+
     suspend inline fun <reified T> fetchTopicJson(sheetPath: String, topicId: String, hash: String): List<T>? =
         withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext null

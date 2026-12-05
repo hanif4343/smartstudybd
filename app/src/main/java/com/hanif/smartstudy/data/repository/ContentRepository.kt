@@ -948,6 +948,49 @@ class ContentRepository(private val context: Context) {
             entities.map { it.toQuestionItem() }
         }
 
+    /** QBank প্রশ্নপত্রের CDN key: সব প্রশ্ন ID distinct+sorted করে SHA-256 (publish worker-এর একই নিয়ম) */
+    private fun qbankPaperKey(ids: List<String>): String {
+        val joined = ids.distinct().sorted().joinToString(",")
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(joined.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * QBank প্রশ্নপত্র CDN ফাইল থেকে আনার চেষ্টা — publish-এর সময় তৈরি
+     * `qbank-papers/<key>.json` একটাই ফাইলে পুরো পত্র থাকে, তাই GAS
+     * getQuestionsByIds-এর (১০–১৫ সেকেন্ড) বদলে একটা CDN GET-এই আসে।
+     * @return এখনো Room-এ নেই এমন ID-গুলো (ফাইল না থাকলে/ব্যর্থ হলে আগের missing-ই)
+     */
+    private suspend fun fetchQBankPaperFromCdn(ids: List<String>, missing: List<String>): List<String> {
+        return try {
+            val manifest = getCachedManifest() ?: return missing
+            val key = qbankPaperKey(ids)
+            val entry = manifest.papers?.get(key) ?: return missing
+            val items = com.hanif.smartstudy.data.remote.CdnService.fetchQBankPaperJson(key, entry.hash ?: "")
+                ?: return missing
+            val now = System.currentTimeMillis()
+            val entities = items.mapNotNull { item ->
+                val requestedKey = missing.firstOrNull { it == item.id || it == item.newId }
+                    ?: item.id ?: return@mapNotNull null
+                item.toEntity(now).copy(fbKey = requestedKey)
+            }
+            if (entities.isNotEmpty()) dao.upsertAll(entities)
+            val existing = dao.getExistingFbKeys("QBANK", ids).toSet()
+            ids.filterNot { existing.contains(it) }
+        } catch (e: Exception) {
+            Log.w("ContentRepository", "fetchQBankPaperFromCdn failed: ${e.message}")
+            missing
+        }
+    }
+
+    /** প্রশ্নপত্রের তালিকা দেখানোর সময় ব্যাকগ্রাউন্ডে CDN পত্র এনে রাখা — ট্যাপ করলেই যেন খুলে যায় (GAS নয়, শুধু CDN) */
+    suspend fun prefetchQBankPaper(ids: List<String>): Unit = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        val existing = dao.getExistingFbKeys("QBANK", ids).toSet()
+        val missing = ids.filterNot { existing.contains(it) }
+        if (missing.isNotEmpty()) fetchQBankPaperFromCdn(ids, missing)
+    }
+
     /**
      * ── FIX ("পদবী/প্রতিষ্ঠান-মোডে প্রশ্ন ০/০" বাগ) ──
      * getRoomQuestionsByIds() শুধু Room-এ যা আছে তাই ফেরত দেয় — Exam_Appearances
@@ -963,8 +1006,13 @@ class ContentRepository(private val context: Context) {
             if (ids.isEmpty()) return@withContext
             val roomSheet = sheet.uppercase()
             val existing  = dao.getExistingFbKeys(roomSheet, ids).toSet()
-            val missing   = ids.filterNot { existing.contains(it) }
+            var missing   = ids.filterNot { existing.contains(it) }
             if (missing.isEmpty()) return@withContext
+            // QBank: আগে CDN প্রশ্নপত্র ফাইল (দ্রুত) — না পেলে নিচে GAS fallback
+            if (roomSheet == "QBANK") {
+                missing = fetchQBankPaperFromCdn(ids, missing)
+                if (missing.isEmpty()) return@withContext
+            }
             val now = System.currentTimeMillis()
             try {
                 // ── FIX ("Exam_Appearances-এর question_id মেলে না" বাগ, root cause):

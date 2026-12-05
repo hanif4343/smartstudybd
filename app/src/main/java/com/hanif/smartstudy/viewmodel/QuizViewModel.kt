@@ -2883,6 +2883,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 qbankSearchQuery = ""
             )
         }
+        // প্রশ্নপত্রের তালিকা দেখানোর ফাঁকে সামনের কয়েকটি পত্র CDN থেকে এনে রাখো —
+        // ট্যাপ করলেই যেন সঙ্গে সঙ্গে খুলে যায় (শুধু CDN, GAS prefetch নয়)
+        val papers = entry?.subTopics ?: emptyList()
+        if (papers.isNotEmpty()) {
+            viewModelScope.launch {
+                papers.take(3).forEach { paper ->
+                    try { repo.prefetchQBankPaper(paper.linkedQuestionIds) } catch (e: Exception) {
+                        Log.w("QuizVM", "prefetchQBankPaper failed: ${e.message}")
+                    }
+                }
+            }
+        }
     }
 
     /** পদবী কার্ড ট্যাপ → প্রতিষ্ঠান-লিস্ট এড়িয়ে সরাসরি প্রশ্নপত্র, যদি পদবীর আন্ডারে ঠিক ১টা
