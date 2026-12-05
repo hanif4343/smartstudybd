@@ -22,7 +22,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.hanif.smartstudy.ui.menu.StudyBuddyQuickButton
 import androidx.compose.runtime.*
-import com.hanif.smartstudy.viewmodel.RoutineViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -158,11 +157,6 @@ fun HomeScreen(
     onSetDarkMode  : (Boolean) -> Unit = {}     // ⋮ মেনুর Dark Mode টগল (সেশনে সেভ করতে)
 ) {
     val state by viewModel.uiState.collectAsState()
-    // আজকের রুটিন/লক্ষ্য কার্ডের ডেটা — একই RoutineViewModel (Menu → Routine-এর সাথে শেয়ার্ড)
-    val routineVm: RoutineViewModel = viewModel()
-    val routine by routineVm.state.collectAsState()
-    val routineGoal by routineVm.goal.collectAsState()
-
     var showNotifSheet by remember { mutableStateOf(false) }
     var showMockTestPicker by remember { mutableStateOf(false) }
     // বন্ধ থাকা ফিচারে ট্যাপ করলে "চালু করবেন?" ডায়ালগ: "challenge" | "buddy" | null
@@ -181,33 +175,36 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refresh()
-                routineVm.load()
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    // ব্যবহারকারীর নির্দেশে Home-এর কার্ডসহ সবকিছু ১৫% ছোট
-    CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-            density = androidx.compose.ui.platform.LocalDensity.current.density * 0.85f,
-            fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale * 1.25f
-        )
-    ) {
+    val openRecent = {
+        val r = state.recentActivity.firstOrNull()
+        if (r == null) onOpenQBankTab() else when {
+            r.isModelTest     -> onOpenMenuPage("testhistory")
+            r.mode == "QBANK" -> onOpenQBankTab()
+            r.mode == "QUIZ"  -> onOpenQuizTab()
+            r.mode == "STUDY" -> onOpenStudyTab()
+            r.mode == "VIVA"  -> onOpenViva()
+            else              -> onOpenMenuPage("testhistory")
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(listOf(Color(0xFFE6F7F4), MaterialTheme.colorScheme.background)))
     ) {
-        ScreenshotHomeHeader(
+        HomeStudentCard(
             state          = state,
             isAdmin        = isAdmin,
             onBellClick    = { showNotifSheet = true; viewModel.loadNotifications() },
             onOpenSettings = { onOpenMenuPage("settings") },
             onOpenMenu     = onOpenMenu,
             onOpenStudy    = onOpenStudyTab,
-            onOpenRoutine  = { onOpenMenuPage("routine") },
             onOpenStats    = { onOpenMenuPage("stats") },
             onToggleDark   = {
                 val on = !darkMode.value
@@ -239,73 +236,45 @@ fun HomeScreen(
             }
         }
 
-        // ── মাঝখানের সবকিছু এক স্ক্রিনে ফিট — স্ক্রল নয়, জায়গা অনুযায়ী নিজে ছোট হয় ──
-        BoxWithConstraints(
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        ) {
-            val outerDensity = androidx.compose.ui.platform.LocalDensity.current
-            var baseHeightDp by remember { mutableStateOf(0f) }
-            val fitScale = if (baseHeightDp > 0f) (maxHeight.value / baseHeightDp).coerceIn(0.45f, 1f) else 0.55f
-            CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-                    density = outerDensity.density * fitScale,
-                    fontScale = outerDensity.fontScale * fitScale
-                )
-            ) {
         Column(
-            modifier            = Modifier.fillMaxWidth()
-                .wrapContentHeight(Alignment.Top, unbounded = true)
-                .padding(horizontal = 16.dp)
-                .onSizeChanged { size ->
-                    if (size.height > 0) {
-                        val measured = size.height / (outerDensity.density * fitScale)
-                        if (kotlin.math.abs(measured - baseHeightDp) > 1f) baseHeightDp = measured
-                    }
-                },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            ScreenshotDailyGoal(
-                state   = state,
-                onStart = {
-                    val r = state.recentActivity.firstOrNull()
-                    if (r == null) onOpenQBankTab() else when {
-                        r.isModelTest     -> onOpenMenuPage("testhistory")
-                        r.mode == "QBANK" -> onOpenQBankTab()
-                        r.mode == "QUIZ"  -> onOpenQuizTab()
-                        r.mode == "STUDY" -> onOpenStudyTab()
-                        r.mode == "VIVA"  -> onOpenViva()
-                        else              -> onOpenMenuPage("testhistory")
-                    }
-                }
-            )
-            ScreenshotQuickTools(
-                state       = state,
-                onModelTest = { onOpenMockTest(true) },
-                onSaved     = { onOpenMenuPage("bookmarks") },
-                onWrong     = { onOpenMenuPage("wrongreview") },
-                onDaily     = onOpenQuizTab
-            )
-            ScreenshotProgressGraph(
-                state       = state,
-                onOpenStats = { onOpenMenuPage("stats") }
-            )
-            ScreenshotLeaderboard(
-                state     = state,
-                onOpenAll = { onOpenMenuPage("leaderboard") }
-            )
-
-            AdBannerPlaceholder()
-
             if (state.isLoading) {
                 HomeCardSkeleton()
             }
             state.error?.let { ErrorBanner(it) }
 
-            Spacer(Modifier.height(4.dp))
+            HomeMyStudySection(
+                state    = state,
+                onRecent = openRecent,
+                onSaved  = { onOpenMenuPage("bookmarks") },
+                onWrong  = { onOpenMenuPage("wrongreview") }
+            )
+            HomePracticeSection(
+                state       = state,
+                onModelTest = { onOpenMockTest(true) },
+                onTyping    = onOpenTyping,
+                onHistory   = { onOpenMenuPage("testhistory") }
+            )
+            HomeNewPapers(
+                papers      = state.newPapers,
+                onOpenQBank = onOpenQBankTab
+            )
+            HomeWeakSubjects(
+                subjects   = state.subjectProgress,
+                onPractice = onOpenQuizTab,
+                onStats    = { onOpenMenuPage("stats") }
+            )
+
+            AdBannerPlaceholder()
+
+            Spacer(Modifier.height(8.dp))
         }
-            }
-        }
-    }
     }
 
     if (showTools) {
@@ -315,7 +284,6 @@ fun HomeScreen(
             add(HdQuickEntry("Typing", Icons.Default.Keyboard, Color(0xFF4ADE80), Color(0xFF16A34A), onOpenTyping))
             add(HdQuickEntry("Wrong Review", Icons.Default.Cancel, Color(0xFFFCA5A5), Color(0xFFDC2626)) { onOpenMenuPage("wrongreview") })
             add(HdQuickEntry("Focus", Icons.Default.CenterFocusStrong, Color(0xFF2DD4BF), Color(0xFF0D9488), onOpenFocusMode))
-            add(HdQuickEntry("Routine", Icons.Default.CalendarMonth, Color(0xFFFB923C), Color(0xFFEA580C)) { onOpenMenuPage("routine") })
             add(HdQuickEntry("Search", Icons.Default.Search, Color(0xFF93C5FD), Color(0xFF3B82F6), onSearchClick))
             add(HdQuickEntry("Saved", Icons.Default.Bookmark, Color(0xFFFDE047), Color(0xFFCA8A04)) { onOpenMenuPage("bookmarks") })
             add(HdQuickEntry("Stats", Icons.Default.BarChart, Color(0xFFC4B5FD), Color(0xFF7C3AED)) { onOpenMenuPage("stats") })
@@ -432,14 +400,13 @@ private fun ShotAvatar(picture: String?, name: String, size: androidx.compose.ui
 }
 
 @Composable
-private fun ScreenshotHomeHeader(
+private fun HomeStudentCard(
     state: HomeUiState,
     isAdmin: Boolean,
     onBellClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenStudy: () -> Unit,
-    onOpenRoutine: () -> Unit,
     onOpenStats: () -> Unit,
     onToggleDark: () -> Unit,
     onHelp: () -> Unit,
@@ -448,431 +415,390 @@ private fun ScreenshotHomeHeader(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val name = state.user?.displayName() ?: "বন্ধু"
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(60.dp)) {
-            ShotAvatar(state.user?.picture, name, 58.dp, PrimaryIndigo)
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
-                    .background(if (state.isOffline) Color(0xFF94A3B8) else Color(0xFF22C55E))
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Surface(shape = RoundedCornerShape(8.dp), color = PrimaryIndigo.copy(alpha = 0.12f)) {
-                    Text(
-                        if (isAdmin) "ADMIN" else "Lv ${state.xpInfo.currentLevel.level}",
-                        fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = PrimaryIndigo,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFFFF7ED),
-                border = BorderStroke(1.dp, Color(0xFFFED7AA))) {
-                Row(
-                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Default.LocalFireDepartment, contentDescription = null,
-                        tint = Color(0xFFF97316), modifier = Modifier.size(14.dp))
-                    Text("${bnNum(state.streakInfo.streakDays)} দিন স্ট্রিক", fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold, color = Color(0xFFC2410C), fontFamily = NotoSansBengali)
-                }
-            }
-        }
-        if (isAdmin) {
-            IconButton(onClick = onForceResync, enabled = !state.isRefreshingAll) {
-                if (state.isRefreshingAll) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryIndigo)
-                else Icon(Icons.Default.Refresh, contentDescription = "Force Full Resync", tint = PrimaryIndigo)
-            }
-        }
-        BadgedBox(badge = {
-            if (state.unreadNotifCount > 0) Badge(containerColor = Color(0xFFEF4444)) {
-                Text(if (state.unreadNotifCount > 9) "9+" else "${state.unreadNotifCount}", fontSize = 9.sp, color = Color.White)
-            }
-        }) {
-            IconButton(onClick = onBellClick) {
-                Icon(
-                    if (state.unreadNotifCount > 0) Icons.Default.Notifications else Icons.Default.NotificationsNone,
-                    contentDescription = "নোটিফিকেশন", tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Settings", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenSettings() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Profile / Menu", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenMenu() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Study", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenStudy() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Routine", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenRoutine() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Statistics", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.BarChart, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenStats() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Dark Mode", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null) },
-                    onClick = { menuOpen = false; onToggleDark() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Help", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.Help, contentDescription = null) },
-                    onClick = { menuOpen = false; onHelp() }
-                )
-                DropdownMenuItem(
-                    text = { Text("About", fontFamily = NotoSansBengali) },
-                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                    onClick = { menuOpen = false; onAbout() }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScreenshotDailyGoal(state: HomeUiState, onStart: () -> Unit) {
     val ov = state.overview
     val target = ov.quizDailyTarget.coerceAtLeast(1)
     val done = ov.todayQuizAnswered.coerceAtLeast(0)
     val pct = ((done * 100) / target).coerceIn(0, 100)
     val remaining = (target - done).coerceAtLeast(0)
-    val title = if (state.examCountdown.isSet) "${state.examCountdown.examName} প্রস্তুতি" else "আজকের প্রস্তুতি"
-    val last = state.recentActivity.firstOrNull()
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF4338CA), Color(0xFF7C3AED))))
-            .padding(13.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF0F766E), Color(0xFF0891B2), Color(0xFF22D3EE))))
+            .padding(16.dp)
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(999.dp), color = Color.White.copy(alpha = 0.18f)) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Box(Modifier.size(60.dp)) {
+                    ShotAvatar(state.user?.picture, name, 58.dp, Color.White)
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape)
+                            .background(Color.White).padding(2.dp).clip(CircleShape)
+                            .background(if (state.isOffline) Color(0xFF94A3B8) else Color(0xFF22C55E))
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Color.White, fontFamily = NotoSansBengali,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp), color = Color.White.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
                     ) {
-                        Icon(Icons.Default.GpsFixed, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(13.dp))
-                        Text("আজকের লক্ষ্য • DAILY GOAL", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                            color = Color.White, fontFamily = NotoSansBengali)
+                        Row(
+                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.LocalFireDepartment, contentDescription = null,
+                                tint = Color(0xFFFFB020), modifier = Modifier.size(14.dp))
+                            Text("${bnNum(state.streakInfo.streakDays)} দিনের streak", fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold, color = Color.White, fontFamily = NotoSansBengali)
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = 0.16f)) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${bnNum(pct)}%", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                        Text("DONE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+                if (isAdmin) {
+                    IconButton(onClick = onForceResync, enabled = !state.isRefreshingAll) {
+                        if (state.isRefreshingAll) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        else Icon(Icons.Default.Refresh, contentDescription = "Force Full Resync", tint = Color.White)
+                    }
+                }
+                BadgedBox(badge = {
+                    if (state.unreadNotifCount > 0) Badge(containerColor = Color(0xFFEF4444)) {
+                        Text(if (state.unreadNotifCount > 9) "9+" else "${state.unreadNotifCount}", fontSize = 9.sp, color = Color.White)
+                    }
+                }) {
+                    IconButton(onClick = onBellClick) {
+                        Icon(
+                            if (state.unreadNotifCount > 0) Icons.Default.Notifications else Icons.Default.NotificationsNone,
+                            contentDescription = "নোটিফিকেশন", tint = Color.White
+                        )
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Default.Menu, contentDescription = "মেনু", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Settings", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenSettings() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Profile / Menu", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenMenu() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Study", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenStudy() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Statistics", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.BarChart, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenStats() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Dark Mode", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null) },
+                            onClick = { menuOpen = false; onToggleDark() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Help", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.Help, contentDescription = null) },
+                            onClick = { menuOpen = false; onHelp() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("About", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                            onClick = { menuOpen = false; onAbout() }
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
-                fontFamily = NotoSansBengali, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (remaining > 0) "লক্ষ্য পূরণে আর মাত্র ${bnNum(remaining)}টি প্রশ্ন বাকি!" else "আজকের লক্ষ্য পূরণ হয়েছে!",
-                fontSize = 13.sp, color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali
-            )
-            Spacer(Modifier.height(9.dp))
-            Row {
-                Text("সম্পন্ন: ${bnNum(done)} / ${bnNum(target)} প্রশ্ন", fontSize = 12.sp,
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("আজকের লক্ষ্য", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali)
                 Spacer(Modifier.weight(1f))
-                Text("মোট ${bnNum(state.xpInfo.xp)} XP", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFBBF24))
+                Text("${bnNum(done)}/${bnNum(target)} প্রশ্ন", fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold, color = Color.White, fontFamily = NotoSansBengali)
             }
             Spacer(Modifier.height(7.dp))
-            Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.25f))) {
                 Box(
                     Modifier.fillMaxHeight().fillMaxWidth(pct / 100f).clip(RoundedCornerShape(99.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFF34D399))))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFBBF24), Color(0xFF34D399))))
                 )
             }
-            Spacer(Modifier.height(9.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (last != null) "শেষ পঠিত: ${last.title}" else "শেষ পঠিত: এখনো শুরু হয়নি",
-                    fontSize = 12.sp, color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = onStart,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF4338CA)),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text("অনুশীলন শুরু করুন", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali)
-                }
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (remaining > 0) "আর ${bnNum(remaining)}টি প্রশ্ন হলেই আজকের লক্ষ্য পূরণ হবে" else "আজকের লক্ষ্য পূরণ হয়েছে",
+                fontSize = 11.sp, color = Color.White.copy(alpha = 0.92f), fontFamily = NotoSansBengali
+            )
         }
     }
 }
 
-private data class ShotFeature(
-    val title: String, val subtitle: String, val badge: String,
-    val icon: ImageVector, val color: Color, val bg: Color, val onClick: () -> Unit
+private data class HomeFeature(
+    val title: String,
+    val subtitle: String,
+    val small: String,
+    val icon: ImageVector,
+    val iconColor: Color,
+    val iconBg: Brush,
+    val onClick: () -> Unit
 )
 
 @Composable
-private fun ScreenshotQuickTools(
+private fun HomeSectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+            modifier = Modifier.weight(1f))
+        if (action != null) {
+            TextButton(onClick = onAction) {
+                Text(action, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0F766E), fontFamily = NotoSansBengali)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeFeatureCard(feature: HomeFeature, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.aspectRatio(0.74f).clickable { feature.onClick() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(feature.iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(feature.icon, contentDescription = null, tint = feature.iconColor, modifier = Modifier.size(38.dp))
+            }
+            Text(
+                feature.title, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                lineHeight = 15.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp)
+            )
+            Text(
+                feature.subtitle, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                feature.small, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF0F766E), fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeMyStudySection(
+    state: HomeUiState,
+    onRecent: () -> Unit,
+    onSaved: () -> Unit,
+    onWrong: () -> Unit
+) {
+    val last = state.recentActivity.firstOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        HomeSectionTitle("আমার পড়া")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            HomeFeatureCard(
+                HomeFeature(
+                    "সাম্প্রতিক", last?.title ?: "শুরু করুন", last?.subtitle ?: "চালিয়ে যান",
+                    Icons.Default.MenuBook, Color(0xFF0F766E),
+                    Brush.linearGradient(listOf(Color(0xFFCCFBF1), Color(0xFF5EEAD4))), onRecent
+                ), Modifier.weight(1f)
+            )
+            HomeFeatureCard(
+                HomeFeature(
+                    "Saved Questions", "${bnNum(state.savedCount)}টি প্রশ্ন", "রিভিশনের জন্য",
+                    Icons.Default.Bookmark, Color(0xFFD97706),
+                    Brush.linearGradient(listOf(Color(0xFFFEF3C7), Color(0xFFFBBF24))), onSaved
+                ), Modifier.weight(1f)
+            )
+            HomeFeatureCard(
+                HomeFeature(
+                    "Wrong Review", "${bnNum(state.wrongCount)}টি ভুল", "আবার অনুশীলন",
+                    Icons.Default.Cancel, Color(0xFFDC2626),
+                    Brush.linearGradient(listOf(Color(0xFFFFE4E6), Color(0xFFFDA4AF))), onWrong
+                ), Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomePracticeSection(
     state: HomeUiState,
     onModelTest: () -> Unit,
-    onSaved: () -> Unit,
-    onWrong: () -> Unit,
-    onDaily: () -> Unit
+    onTyping: () -> Unit,
+    onHistory: () -> Unit
 ) {
     val ov = state.overview
-    val features = listOf(
-        ShotFeature(
-            "মডেল টেস্ট", "Model Test • আজ ${bnNum(ov.todayModelTests)}টি",
-            if (ov.weekModelTests > 0) "${bnNum(ov.weekModelTests)}টি এই সপ্তাহে" else "LIVE",
-            Icons.Default.AssignmentTurnedIn, Color(0xFF4F46E5), Color(0xFFEEF2FF), onModelTest
-        ),
-        ShotFeature(
-            "সেভ করা প্রশ্ন", "Saved Questions", "${bnNum(state.savedCount)}টি",
-            Icons.Default.Bookmark, Color(0xFFD97706), Color(0xFFFFFBEB), onSaved
-        ),
-        ShotFeature(
-            "ভুল উত্তরসমূহ", "Wrong Attempt রিভিশন", "${bnNum(state.wrongCount)}টি ভুল",
-            Icons.Default.Cancel, Color(0xFFE11D48), Color(0xFFFFF1F2), onWrong
-        ),
-        ShotFeature(
-            "ডেইলি কুইজ", "র‍্যাপিড কুইজ চ্যালেঞ্জ", "আজ ${bnNum(ov.todayQuizAnswered)}টি",
-            Icons.Default.Bolt, Color(0xFF0891B2), Color(0xFFECFEFF), onDaily
-        )
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("অনুশীলন ফিচারসমূহ", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali, modifier = Modifier.weight(1f))
-            Text("Quick Tools", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        features.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { f ->
-                    Card(
-                        modifier = Modifier.weight(1f).clickable { f.onClick() },
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(1.dp)
-                    ) {
-                        Column(Modifier.padding(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(f.bg), contentAlignment = Alignment.Center) {
-                                    Icon(f.icon, contentDescription = null, tint = f.color, modifier = Modifier.size(24.dp))
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Surface(shape = RoundedCornerShape(999.dp), color = f.bg) {
-                                    Text(f.badge, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = f.color,
-                                        fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(f.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
-                            Text(f.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = NotoSansBengali, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
+    val last = state.recentActivity.firstOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        HomeSectionTitle("অনুশীলন")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            HomeFeatureCard(
+                HomeFeature(
+                    "Model Test",
+                    if (ov.todayModelTests > 0) "আজ ${bnNum(ov.todayModelTests)}টি" else "সময় ধরে পরীক্ষা",
+                    if (ov.weekModelTests > 0) "এই সপ্তাহে ${bnNum(ov.weekModelTests)}টি" else "শুরু করুন",
+                    Icons.Default.AssignmentTurnedIn, Color(0xFF2563EB),
+                    Brush.linearGradient(listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))), onModelTest
+                ), Modifier.weight(1f)
+            )
+            HomeFeatureCard(
+                HomeFeature(
+                    "Typing", "বাংলা টাইপিং", "গতি বাড়ান",
+                    Icons.Default.Keyboard, Color(0xFF16A34A),
+                    Brush.linearGradient(listOf(Color(0xFFDCFCE7), Color(0xFF86EFAC))), onTyping
+                ), Modifier.weight(1f)
+            )
+            HomeFeatureCard(
+                HomeFeature(
+                    "History", last?.subtitle ?: "শেষ ফলাফল",
+                    if (ov.quizAttempted > 0) "${bnNum(ov.quizAccuracyPct)}% সঠিক" else "এখনো নেই",
+                    Icons.Default.History, Color(0xFF7C3AED),
+                    Brush.linearGradient(listOf(Color(0xFFEDE9FE), Color(0xFFC4B5FD))), onHistory
+                ), Modifier.weight(1f)
+            )
         }
     }
 }
 
 @Composable
-private fun ScreenshotProgressGraph(state: HomeUiState, onOpenStats: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val subjects = state.subjectProgress.take(5)
-    val colors = listOf(Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFF06B6D4))
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp)
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("প্রস্তুতির অগ্রগতি গ্রাফ", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
-                Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFECFDF5)) {
-                    Text("${bnNum(state.overview.quizAccuracyPct)}% সঠিক", fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold, color = Color(0xFF059669),
-                        fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ChevronRight,
-                    contentDescription = null, tint = PrimaryIndigo
-                )
-            }
-            Text("বিষয়ভিত্তিক (Subject-wise) ফলাফল দেখতে ক্লিক করুন", fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-            Spacer(Modifier.height(9.dp))
-            if (subjects.isEmpty()) {
-                Text("এখনো বিষয়ভিত্তিক অগ্রগতির তথ্য নেই। কুইজ শুরু করলে এখানে গ্রাফ দেখাবে।",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-            } else {
-                Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-                    subjects.forEachIndexed { i, s ->
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${bnNum(s.accuracyPct)}%", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface)
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                Modifier.width(38.dp).height(96.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(colors[i % colors.size].copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.BottomCenter
+private fun HomeNewPapers(papers: List<HomeNewPaper>, onOpenQBank: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        HomeSectionTitle("নতুন প্রশ্নপত্র", action = "QBank", onAction = onOpenQBank)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(1.dp),
+            border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
+        ) {
+            Column {
+                if (papers.isEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpenQBank() }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("নতুন প্রশ্নপত্র দেখতে QBank খুলুন", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
+                            modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF0F766E))
+                    }
+                } else {
+                    papers.forEachIndexed { index, paper ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenQBank() }.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (paper.isWritten) Color(0xFF7C3AED) else Color(0xFF0F766E)
                             ) {
-                                Box(
-                                    Modifier.fillMaxWidth().fillMaxHeight((s.accuracyPct.coerceIn(4, 100)) / 100f)
-                                        .clip(RoundedCornerShape(10.dp)).background(colors[i % colors.size])
+                                Text(
+                                    if (paper.isWritten) "লিখিত" else "MCQ",
+                                    fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                                    fontFamily = NotoSansBengali,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                                 )
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(s.name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = NotoSansBengali, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${paper.institution} - ${paper.yearBn}", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    paper.post, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = NotoSansBengali, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text("${bnNum(paper.questionCount)}টি", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0F766E), fontFamily = NotoSansBengali)
+                        }
+                        if (index < papers.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
                         }
                     }
                 }
             }
-            if (expanded && subjects.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                subjects.forEachIndexed { i, s ->
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("${bnNum(s.attempted)}/${bnNum(s.total)} প্রশ্ন • ${bnNum(s.correct)} সঠিক",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp)).background(colors[i % colors.size].copy(alpha = 0.16f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(s.progressPct / 100f).clip(RoundedCornerShape(99.dp)).background(colors[i % colors.size]))
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("মোট সমাধান: ${bnNum(state.overview.quizAttempted)}টি MCQ", fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali, modifier = Modifier.weight(1f))
-                TextButton(onClick = onOpenStats) {
-                    Text("বিস্তারিত দেখুন", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-                        color = PrimaryIndigo, fontFamily = NotoSansBengali)
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun ScreenshotLeaderboard(state: HomeUiState, onOpenAll: () -> Unit) {
-    val entries = state.leaderboard
-    val myPhone = state.user?.phone ?: ""
-    val myIndex = entries.indexOfFirst { it.phone == myPhone }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp)
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("সেরা শিক্ষার্থী লিডারবোর্ড", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
-                    Text("XP অনুযায়ী শীর্ষ শিক্ষার্থী", fontSize = 12.sp,
+private fun HomeWeakSubjects(
+    subjects: List<HomeSubjectProgress>,
+    onPractice: () -> Unit,
+    onStats: () -> Unit
+) {
+    val weak = subjects.filter { it.attempted > 0 }
+        .sortedWith(compareBy<HomeSubjectProgress> { it.accuracyPct }.thenBy { it.progressPct }.thenByDescending { it.attempted })
+        .take(3)
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        HomeSectionTitle("দুর্বল বিষয়", action = "বিস্তারিত", onAction = onStats)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(1.dp),
+            border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (weak.isEmpty()) {
+                    Text("অনুশীলন শুরু করলে দুর্বল বিষয় এখানে দেখাবে", fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-                }
-                TextButton(onClick = onOpenAll) {
-                    Text("সব দেখুন", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = PrimaryIndigo, fontFamily = NotoSansBengali)
+                } else {
+                    weak.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPractice() },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                s.name, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp)
+                            )
+                            Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(99.dp)).background(Color(0xFFE5EFED))) {
+                                Box(
+                                    Modifier.fillMaxHeight().fillMaxWidth(s.accuracyPct.coerceIn(0, 100) / 100f)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(Brush.horizontalGradient(listOf(Color(0xFF14B8A6), Color(0xFFF59E0B))))
+                                )
+                            }
+                            Text("${bnNum(s.accuracyPct)}%", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0F766E), modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            if (entries.isEmpty()) {
-                Text("লিডারবোর্ডের তথ্য এখনো পাওয়া যায়নি। ইন্টারনেট থাকলে আবার চেষ্টা করুন।",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-            } else {
-                entries.take(4).forEachIndexed { i, e ->
-                    ShotLeaderRow(i + 1, e.pic, e.name, e.xp, e.phone == myPhone)
-                    if (i < minOf(3, entries.lastIndex)) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-                }
-                if (myIndex >= 4) {
-                    Spacer(Modifier.height(8.dp))
-                    val me = entries[myIndex]
-                    ShotLeaderRow(myIndex + 1, me.pic, me.name, me.xp, true)
-                } else if (myIndex < 0 && state.user != null) {
-                    Spacer(Modifier.height(8.dp))
-                    ShotLeaderRow(0, state.user.picture, state.user.displayName(), state.xpInfo.xp, true)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShotLeaderRow(rank: Int, picture: String?, name: String, xp: Int, isMe: Boolean) {
-    val medal = when (rank) {
-        1 -> Color(0xFFF59E0B)
-        2 -> Color(0xFF94A3B8)
-        3 -> Color(0xFFB45309)
-        else -> PrimaryIndigo
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (isMe) PrimaryIndigo.copy(alpha = 0.08f) else Color.Transparent)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(medal.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(if (rank > 0) bnNum(rank) else "—", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = medal)
-        }
-        ShotAvatar(picture, name, 44.dp, medal)
-        Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (isMe) "তুমি" else "XP র‍্যাংকিং",
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-        }
-        Surface(shape = RoundedCornerShape(999.dp), color = if (isMe) PrimaryIndigo else Color(0xFFF1F5F9)) {
-            Text("${bnNum(xp)} পয়েন্ট", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                color = if (isMe) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
         }
     }
 }

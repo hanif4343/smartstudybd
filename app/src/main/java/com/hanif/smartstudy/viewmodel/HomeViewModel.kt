@@ -29,8 +29,8 @@ data class HomeUiState(
     val subjectProgress : List<HomeSubjectProgress> = emptyList(),
     val savedCount      : Int                = 0,
     val wrongCount      : Int                = 0,
-    val leaderboard     : List<com.hanif.smartstudy.data.remote.LeaderboardEntry> = emptyList(),
     val recentActivity  : List<RecentActivityItem> = emptyList(),
+    val newPapers       : List<HomeNewPaper>       = emptyList(),
     val dailyQuote      : MotivationalQuote  = MotivationalQuote.ofDay(),
     val content         : AppContent         = AppContent(),
     val isOffline       : Boolean            = false,
@@ -109,12 +109,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val weekStart  = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
             val modelWeek  = history.count { it.isModelTest && it.timestamp >= weekStart }
             val overview   = repo.getHomeOverview(modelToday, modelWeek)
-            val subjectProgress = repo.getHomeSubjectProgress()
+            val subjectProgress = repo.getHomeSubjectProgress(limit = 50)
             val savedCount = repo.getSavedQuestionCount()
             val wrongCount = repo.getWrongQuestionCount()
-            val leaderboard = try {
-                com.hanif.smartstudy.data.remote.UserSyncService.fetchLeaderboard()
-            } catch (e: Exception) { emptyList() }
+            val newPapers = repo.getHomeNewPapers(limit = 2)
             val recent     = history.take(3).map { h ->
                 val first = h.topics.firstOrNull().orEmpty()
                 val parts = first.split(" - ", limit = 2)
@@ -149,8 +147,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 subjectProgress = subjectProgress,
                 savedCount    = savedCount,
                 wrongCount    = wrongCount,
-                leaderboard   = leaderboard,
                 recentActivity = recent,
+                newPapers     = newPapers,
                 dailyQuote    = quote,
                 isOffline     = isOffline,
                 // notifications পুরনো state থেকেই রাখা হলো — নইলে প্রতিবার

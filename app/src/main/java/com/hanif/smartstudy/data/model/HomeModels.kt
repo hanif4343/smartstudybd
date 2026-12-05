@@ -144,6 +144,15 @@ data class RecentActivityItem(
     val isModelTest: Boolean = false
 )
 
+// ── Home "নতুন প্রশ্নপত্র" — QBank Exam_Appearances থেকে প্রতিষ্ঠান+পদ+সাল+ধরন ধরে গোছানো ──
+data class HomeNewPaper(
+    val institution   : String,
+    val post          : String,
+    val yearBn        : String,
+    val questionCount : Int,
+    val isWritten     : Boolean
+)
+
 // ── History "প্রায় শেষ টপিক" ──
 data class AlmostTopic(
     val name      : String,

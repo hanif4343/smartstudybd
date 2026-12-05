@@ -18,6 +18,7 @@ import com.hanif.smartstudy.data.local.toStudyItem
 import com.hanif.smartstudy.data.model.AppContent
 import com.hanif.smartstudy.data.model.ExamCountdown
 import com.hanif.smartstudy.data.model.GoalProgress
+import com.hanif.smartstudy.data.model.HomeNewPaper
 import com.hanif.smartstudy.data.model.HomeOverview
 import com.hanif.smartstudy.data.model.HomeSubjectProgress
 import com.hanif.smartstudy.data.model.StreakDay
@@ -1524,6 +1525,37 @@ class ContentRepository(private val context: Context) {
     suspend fun getWrongQuestionCount(): Int = try {
         getWrongQuestionIds("QUIZ").size + getWrongQuestionIds("QBANK").size
     } catch (e: Exception) { 0 }
+
+    /** Home "নতুন প্রশ্নপত্র" — Exam_Appearances থেকে সাল অনুযায়ী নতুন QBank পত্র */
+    suspend fun getHomeNewPapers(limit: Int = 2): List<HomeNewPaper> = try {
+        syncExamAppearances()
+        val posts = refDao.getAllPosts().associateBy({ it.postId }, { it.name })
+        val institutions = refDao.getAllInstitutions().associateBy({ it.institutionId }, { it.name })
+        val typeMap = getQBankTypeMap()
+        data class PaperKey(val institutionId: String, val postId: String, val yearLatin: String)
+        val grouped = refDao.getAllAppearancesWithYear().groupBy {
+            PaperKey(it.institutionId, it.postId, com.hanif.smartstudy.util.YearFormat.latin(it.year))
+        }
+        val papers = ArrayList<HomeNewPaper>()
+        for ((key, apps) in grouped) {
+            val institution = institutions[key.institutionId]?.takeIf { it.isNotBlank() } ?: continue
+            val post = posts[key.postId]?.takeIf { it.isNotBlank() } ?: continue
+            val ids = apps.map { it.questionId }.distinct()
+            if (ids.isEmpty()) continue
+            val known = ids.mapNotNull { typeMap[it] }
+            val fallbackWritten = known.isNotEmpty() && known.count { it } > known.size - known.count { it }
+            val writtenIds = ids.filter { typeMap[it] ?: fallbackWritten }
+            val mcqIds = ids.filter { !(typeMap[it] ?: fallbackWritten) }
+            val yearBn = com.hanif.smartstudy.util.YearFormat.toBn(key.yearLatin)
+            if (mcqIds.isNotEmpty()) papers += HomeNewPaper(institution, post, yearBn, mcqIds.size, false)
+            if (writtenIds.isNotEmpty()) papers += HomeNewPaper(institution, post, yearBn, writtenIds.size, true)
+        }
+        papers.sortedWith(
+            compareByDescending<HomeNewPaper> { com.hanif.smartstudy.util.YearFormat.sortKey(it.yearBn) }
+                .thenBy { it.institution }
+                .thenBy { it.isWritten }
+        ).take(limit)
+    } catch (e: Exception) { emptyList() }
 
     /** একটা sheet-এ (Quiz/QBank) ইউজারের audience-এ দেখার যোগ্য সব বিষয়ের মোট প্রশ্ন */
     private suspend fun visibleQuestionTotal(sheet: String, user: com.hanif.smartstudy.data.model.User?): Int {
