@@ -54,7 +54,6 @@ import com.hanif.smartstudy.ui.shared.EmptyState
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import com.hanif.smartstudy.ui.theme.AppTheme
 import com.hanif.smartstudy.ui.theme.LocalAppTheme
-import com.hanif.smartstudy.ui.theme.NordicSageTint
 import com.hanif.smartstudy.ui.theme.NordicBlueTint
 import com.hanif.smartstudy.ui.theme.NordicClayTint
 import com.hanif.smartstudy.ui.theme.NordicInk
@@ -133,6 +132,33 @@ private fun subjectImageRes(rawName: String): Int? {
         name.contains("চারুকলা") || n.contains("fine arts") -> R.drawable.subject_fine_arts
         name.contains("দর্শন") || n.contains("philosophy") -> R.drawable.subject_philosophy
         name.contains("পশ্চিম বিজ্ঞান") || name.contains("মহাকাশ") || n.contains("astronomy") -> R.drawable.subject_astronomy
+        else -> null
+    }
+}
+
+/**
+ * Quiz গ্রিডের নতুন বিষয়-আইকন (res/drawable-nodpi/ic_subj_*.png, 2026-12-05)।
+ * নাম/আইডি কিওয়ার্ড দিয়ে মিলিয়ে বাছা হয়; নির্দিষ্ট গণিত-বিষয় (পাটি/বীজ/জ্যামিতি)
+ * সাধারণ "গণিত"-এর আগে পরীক্ষা করা হয়, নাহলে "পাটিগণিত"-ও generic গণিত আইকন পেয়ে যেত।
+ * কোনোটাতেই না মিললে null — কলার তখন পুরনো ইলাস্ট্রেশন/emoji ফলব্যাকে যাবে।
+ */
+@DrawableRes
+private fun quizSubjectIconRes(subject: SubjectEntry): Int? {
+    val name = java.text.Normalizer.normalize(subject.name, java.text.Normalizer.Form.NFC)
+    val n = (name + " " + subject.subjectId).lowercase()
+    return when {
+        (name.contains("বাংলা") && name.contains("সাহিত্য")) || n.contains("bangla literature") || n.contains("bengali literature") || n.contains("bangla_sahitya") -> R.drawable.ic_subj_bangla_sahitya
+        (name.contains("বাংলা") && (name.contains("ব্যাকরণ") || name.contains("গ্রামার"))) || n.contains("bangla grammar") || n.contains("bengali grammar") || n.contains("bangla_byakoron") -> R.drawable.ic_subj_bangla_byakoron
+        ((name.contains("ইংরেজি") || n.contains("english")) && (name.contains("সাহিত্য") || n.contains("literature"))) || n.contains("english_literature") -> R.drawable.ic_subj_english_literature
+        ((name.contains("ইংরেজি") || n.contains("english")) && (name.contains("ব্যাকরণ") || name.contains("গ্রামার") || n.contains("grammar"))) || n.contains("english_grammar") -> R.drawable.ic_subj_english_grammar
+        name.contains("পাটিগণিত") || n.contains("arithmetic") || n.contains("patigonit") -> R.drawable.ic_subj_patigonit
+        name.contains("বীজগণিত") || n.contains("algebra") || n.contains("bijgonit") -> R.drawable.ic_subj_bijgonit
+        name.contains("জ্যামিতি") || n.contains("geometry") || n.contains("jyamiti") -> R.drawable.ic_subj_jyamiti
+        name.contains("আন্তর্জাতিক") || n.contains("international") || n.contains("antorjatik") -> R.drawable.ic_subj_antorjatik
+        name.contains("কম্পিউটার") || name.contains("আইসিটি") || name.contains("তথ্য ও যোগাযোগ") || n.contains("computer") || n.contains(" ict") || n == "ict" -> R.drawable.ic_subj_computer
+        name.contains("সাধারণ জ্ঞান") || n.contains("general knowledge") || n.contains("sadharon_ggan") -> R.drawable.ic_subj_sadharon_ggan
+        name.contains("বাংলাদেশ") || n.contains("bangladesh") -> R.drawable.ic_subj_bangladesh
+        name.contains("গণিত") || n.contains("math") || n.contains("gonit") -> R.drawable.ic_subj_gonit
         else -> null
     }
 }
@@ -357,6 +383,78 @@ private fun SubjectGridImageCard(
                 color = GreenOk,
                 trackColor = Color.White.copy(alpha = 0.25f)
             )
+    }
+}
+
+/**
+ * Quiz বিষয়-কার্ড (QBank ক্যাটাগরি-কার্ডের ধাঁচে, 2026-12-05): সাদা গোল কার্ড,
+ * মাঝখানে ছোট (60dp) বিষয়-আইকন, নিচে বিষয়ের নাম। নতুন ic_subj_* আইকন থাকলে
+ * সেটাই; না থাকলে পুরনো ইলাস্ট্রেশন, তাও না থাকলে emoji ফলব্যাক — নাম সবসময়ই দেখায়।
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuizSubjectCard(
+    subject : SubjectEntry,
+    onClick : () -> Unit,
+    modifier : Modifier = Modifier,
+    emojiOverride : String? = null,
+    isAdmin       : Boolean = false,
+    onEmojiClick  : () -> Unit = {}
+) {
+    val iconRes = remember(subject.name, subject.subjectId) { quizSubjectIconRes(subject) }
+    val fallbackRes = remember(subject.name) { if (iconRes == null) subjectImageRes(subject.name) else null }
+    val progressFrac = if (subject.totalQ > 0) subject.doneQ.toFloat() / subject.totalQ else 0f
+    Card(
+        modifier = modifier.fillMaxWidth().combinedClickable(
+            onClick = onClick,
+            // আগের মতোই: ছবি/আইকন না থাকলে (emoji ফলব্যাক) admin লং-প্রেসে emoji বদলাতে পারবে
+            onLongClick = if (isAdmin && iconRes == null && fallbackRes == null) onEmojiClick else null
+        ),
+        shape     = RoundedCornerShape(16.dp),
+        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border    = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when {
+                iconRes != null -> Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = subject.name,
+                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop
+                )
+                fallbackRes != null -> Image(
+                    painter = painterResource(fallbackRes),
+                    contentDescription = subject.name,
+                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop
+                )
+                else -> Box(
+                    Modifier.size(60.dp).clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(emojiOverride ?: subjectIcon(subject.name), fontSize = 30.sp)
+                }
+            }
+            Text(
+                subject.name, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                lineHeight = 15.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp)
+            )
+            LinearProgressIndicator(
+                progress = { progressFrac },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+                color = GreenOk,
+                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            )
+        }
     }
 }
 
@@ -899,13 +997,15 @@ fun SubjectListScreen(
     val isNordic  = LocalAppTheme.current.value == AppTheme.NORDIC
     val modeColor = if (isNordic) {
         val flat = when (mode) {
-            StudyMode.QUIZ  -> NordicSageTint
+            // Quiz হেডার QBank-এর মতোই (2026-12-05): Nordic-এও QBank-এর blue tint
+            StudyMode.QUIZ  -> NordicBlueTint
             StudyMode.QBANK -> NordicBlueTint
             StudyMode.STUDY -> NordicClayTint
         }
         Brush.linearGradient(listOf(flat, flat))
     } else when (mode) {
-        StudyMode.QUIZ  -> Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+        // Quiz হেডার QBank-এর teal gradient-ই (2026-12-05)
+        StudyMode.QUIZ  -> Brush.linearGradient(listOf(Color(0xFF0891B2), Color(0xFF0E7490)))
         StudyMode.QBANK -> Brush.linearGradient(listOf(Color(0xFF0891B2), Color(0xFF0E7490)))
         StudyMode.STUDY -> Brush.linearGradient(listOf(Color(0xFF059669), Color(0xFF047857)))
     }
@@ -1489,6 +1589,41 @@ fun SubjectListScreen(
                     (if (showOwnCard && pickedOpt == null) listOf<SubjectEntry?>(null) else emptyList())
                 val count = gridItems.size.coerceAtLeast(1)
 
+                if (mode == StudyMode.QUIZ) {
+                    // ── Quiz: QBank-ধাঁচের ৩-কলাম গ্রিড (2026-12-05) — সাদা কার্ড,
+                    // ছোট আইকন + বিষয়ের নাম। ট্যাপ/বাছাই আচরণ আগের মতোই। ──
+                    LazyVerticalGrid(
+                        columns               = GridCells.Fixed(3),
+                        modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement   = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(gridItems) { subject ->
+                            when {
+                                subject == null -> OwnSubjectAddCard(
+                                    modifier = Modifier.aspectRatio(0.82f),
+                                    ownPick  = ownPick,
+                                    onPick   = { onOwnPickChange?.invoke(it) }
+                                )
+                                subject === ownPickEntry && pickedOpt != null -> OwnPickCard(
+                                    Modifier.aspectRatio(0.82f), pickedOpt,
+                                    onReset = { onOwnPickChange?.invoke(null) }
+                                ) { onOwnPickOpen?.invoke() }
+                                else -> QuizSubjectCard(
+                                    subject = subject,
+                                    onClick = { onSubject(subject.name) },
+                                    modifier = Modifier.aspectRatio(0.82f),
+                                    emojiOverride = emojiOverrides["$refType:${subject.subjectId}"],
+                                    isAdmin = isAdmin,
+                                    onEmojiClick = {
+                                        emojiEditTargetId = subject.subjectId
+                                        emojiEditCurrentEmoji = emojiOverrides["$refType:${subject.subjectId}"] ?: ""
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
                 // ── কলাম সংখ্যা সাবজেক্ট-সংখ্যা অনুযায়ী অটো — বেশি সাবজেক্ট হলে
                 // বেশি কলাম (নাহলে row বেড়ে কার্ড অতিরিক্ত চ্যাপ্টা/সরু হয়ে যেত) ──
                 val columns = when {
@@ -1574,6 +1709,7 @@ fun SubjectListScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
