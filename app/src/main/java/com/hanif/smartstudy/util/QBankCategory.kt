@@ -53,22 +53,29 @@ object QBankCategory {
 
     private val NAMED = listOf("বিসিএস", "প্রাথমিক", "নিবন্ধন", "ব্যাংক")
 
+    /** বাংলা বানানের রূপভেদ এক করা: য়-এর দুই রূপ (য় / য+়), সহকারি/সহকারী, অদৃশ্য অক্ষর */
+    private fun norm(name: String): String = name.trim().lowercase()
+        .replace("\u09AF\u09BC", "\u09DF")
+        .replace("সহকারি", "সহকারী")
+        .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+
     fun nameMatches(name: String, category: String): Boolean {
-        val n = name.trim().lowercase()
+        val nm = norm(name)
+        val n = nm
         return when (category) {
-            MIDWIFE         -> n.contains("midwife") || n.contains("midwifery") || name.contains("মিডওয়াইফ")
-            BSC_NURSING     -> n.contains("bsc") || n.contains("b.sc") || n.contains("b sc") || name.contains("বিএসসি")
-            DIPLOMA_NURSING -> n.contains("diploma") || name.contains("ডিপ্লোমা")
-            "বিসিএস"   -> n.contains("bcs") || name.contains("বিসিএস")
+            MIDWIFE         -> n.contains("midwife") || n.contains("midwifery") || nm.contains("মিডওয়াইফ")
+            BSC_NURSING     -> n.contains("bsc") || n.contains("b.sc") || n.contains("b sc") || nm.contains("বিএসসি")
+            DIPLOMA_NURSING -> n.contains("diploma") || nm.contains("ডিপ্লোমা")
+            "বিসিএস"   -> n.contains("bcs") || nm.contains("বিসিএস")
             // প্রাইমারি ক্যাটাগরি = শুধু প্রাইমারি শিক্ষকের প্রশ্ন (মালিকের নিয়ম, 2026-12-05):
             // "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়"-এর অফিস-পদ এখানে ঢুকবে না — শিক্ষক শব্দ লাগবে
-            "প্রাথমিক" -> name.contains("সহকারী শিক্ষক") || name.contains("প্রাথমিক শিক্ষক") ||
+            "প্রাথমিক" -> nm.contains("সহকারী শিক্ষক") || nm.contains("প্রাথমিক শিক্ষক") ||
                           n.contains("primary teacher") ||
-                          (name.contains("শিক্ষক") && name.contains("প্রাথমিক"))
+                          (nm.contains("শিক্ষক") && nm.contains("প্রাথমিক"))
             // শিক্ষক নিবন্ধন (NTRCA): কলেজ পর্যায় / স্কুল পর্যায় নামেও আসে
-            "নিবন্ধন"  -> n.contains("ntrca") || n.contains("registration") || name.contains("নিবন্ধন") ||
-                          name.contains("কলেজ পর্যায়") || name.contains("স্কুল পর্যায়")
-            "ব্যাংক"   -> n.contains("bank") || name.contains("ব্যাংক")
+            "নিবন্ধন"  -> n.contains("ntrca") || n.contains("registration") || nm.contains("নিবন্ধন") ||
+                          nm.contains("কলেজ পর্যায়") || nm.contains("স্কুল পর্যায়")
+            "ব্যাংক"   -> n.contains("bank") || nm.contains("ব্যাংক")
             else       -> false
         }
     }
@@ -83,28 +90,31 @@ object QBankCategory {
      */
     /**
      * একটা পদবীর নাম থেকে Job বাকেটের প্রমাণ (কীওয়ার্ড মিললে বাকেট, না মিললে null)।
-     * নিয়ম (মালিক, 2026-12-05): কম্পিউটার+হিসাব দুটোই নামে থাকলে কম্পিউটার অপারেটর;
-     * হিসাব/ক্যাশিয়ার থাকলে হিসাব সহকারি; নিরাপত্তা প্রহরী আলাদা; ২০ গ্রেডের পরিচিত
-     * পদ (অফিস সহায়ক/পরিচ্ছন্নতাকর্মী/মালি/ওয়ার্ড বয়/বার্তা বাহক) অফিস সহায়ক বাকেটে।
+     * নিয়ম (মালিক, 2026-12-05): নিরাপত্তা প্রহরী আলাদা; ২০ গ্রেডের অফিস-সাপোর্ট পদ
+     * (অফিস সহায়ক/পরিচ্ছন্নতাকর্মী/মালি/ওয়ার্ড বয়/বার্তা বাহক) হিসাবের আগে পরীক্ষা হয় —
+     * অফিস সহায়ক কখনো হিসাব বাকেটে যাবে না; কম্পিউটার+হিসাব দুটোই নামে থাকলে
+     * কম্পিউটার অপারেটর; শুধু হিসাব-সংক্রান্ত পদ (হিসাব/অডিট/ক্যাশিয়ার) হিসাব সহকারি —
+     * সাধারণ "সহকারী" শব্দ একা হিসাবের প্রমাণ নয়।
      */
     fun bucketEvidence(postName: String): String? {
-        val n = postName.trim().lowercase()
-        val security = postName.contains("নিরাপত্তা প্রহরী") || postName.contains("নিরাপত্তা কর্মী") ||
+        val n = norm(postName)
+        val security = n.contains("নিরাপত্তা প্রহরী") || n.contains("নিরাপত্তা কর্মী") ||
             n.contains("security guard")
         if (security) return SECURITY
-        val computerish = postName.contains("কম্পিউটার") || postName.contains("মুদ্রাক্ষরিক") ||
-            postName.contains("সাঁটলিপিকার") || postName.contains("সাঁট-মুদ্রাক্ষরিক") ||
-            postName.contains("ডেটা এন্ট্রি") || postName.contains("টাইপিস্ট") || postName.contains("স্টেনো") ||
-            n.contains("computer") || n.contains("typist") || n.contains("stenographer") || n.contains("data entry")
-        val accountsish = postName.contains("হিসাব") || postName.contains("ক্যাশিয়ার") ||
-            n.contains("account") || n.contains("cashier")
-        if (computerish && accountsish) return COMPUTER
-        if (accountsish) return ACCOUNTS
-        val office20 = postName.contains("অফিস সহায়ক") || postName.contains("পরিচ্ছন্নতা") ||
-            postName.contains("মালি") || postName.contains("ওয়ার্ড বয়") || postName.contains("বার্তা বাহক") ||
+        // ২০ গ্রেডের অফিস-সাপোর্ট পদ সবার আগে — হিসাবের কীওয়ার্ডের আগে
+        val office20 = n.contains("অফিস সহায়ক") || n.contains("পরিচ্ছন্নতা") ||
+            n.contains("মালি") || n.contains("ওয়ার্ড বয়") || n.contains("বার্তা বাহক") ||
             n.contains("office support")
         if (office20) return OFFICE
-        if (computerish || postName.contains("অফিস সহকারী") || postName.contains("অফিস সহকারি") ||
+        val computerish = n.contains("কম্পিউটার") || n.contains("মুদ্রাক্ষরিক") ||
+            n.contains("সাঁটলিপিকার") || n.contains("সাঁট-মুদ্রাক্ষরিক") ||
+            n.contains("ডেটা এন্ট্রি") || n.contains("টাইপিস্ট") || n.contains("স্টেনো") ||
+            n.contains("computer") || n.contains("typist") || n.contains("stenographer") || n.contains("data entry")
+        val accountsish = n.contains("হিসাব") || n.contains("অডিট") || n.contains("ক্যাশিয়ার") ||
+            n.contains("account") || n.contains("audit") || n.contains("cashier")
+        if (computerish && accountsish) return COMPUTER
+        if (accountsish) return ACCOUNTS
+        if (computerish || n.contains("অফিস সহকারী") ||
             n.contains("office assistant")) return COMPUTER
         return null
     }
@@ -118,14 +128,21 @@ object QBankCategory {
             return if (ownCat != null) ownCat == category else hit(category)
         }
         val ownName = names.firstOrNull().orEmpty()
-        val officerish = ownName.contains("অফিসার") || ownName.lowercase().contains("officer")
+        val officerish = norm(ownName).contains("অফিসার") || norm(ownName).contains("officer")
         // নিজের নামে নামযুক্ত ক্যাটাগরি মিললে সেটাই চূড়ান্ত — তবে "ব্যাংক" শব্দ শুধু প্রতিষ্ঠান-ঘেঁষা
         // নামে থাকলেই ব্যাংক অফিসার নয়: বাকেট-প্রমাণ থাকা ১৬ গ্রেডের পদ ব্যাংক বাকেটে যাবে না
         var ownCategory = NAMED.firstOrNull { nameMatches(ownName, it) }
         if (ownCategory == "ব্যাংক" && !officerish && bucketEvidence(ownName) != null) ownCategory = null
         if (ownCategory != null) return category == ownCategory
-        // বাকেট-প্রমাণ (নিজের নামে বা নেস্টেড পদবীর নামে) থাকলে Job বাকেটই চূড়ান্ত
-        val evidence = names.mapNotNull { bucketEvidence(it) }.toSet()
+        // নিজের নামের (পদবীর) বাকেট-প্রমাণ থাকলে সেটাই চূড়ান্ত — নেস্টেড প্রতিষ্ঠানের
+        // নামে "হিসাব" থাকলেই অফিস সহায়কের পত্র হিসাব বাকেটে যাবে না। ব্যতিক্রম:
+        // প্রতিষ্ঠান-মোডে নিজের নাম প্রতিষ্ঠান (যেমন "হিসাব মহানিয়ন্ত্রক") আর নেস্টেড
+        // পদবীতে অন্য বাকেট থাকলে কার্ডটা দুই বাকেটেই থাকবে
+        val ownEvidence = bucketEvidence(ownName)
+        val nestedEvidence = names.drop(1).mapNotNull { bucketEvidence(it) }.toSet()
+        if (ownEvidence != null && !(ownEvidence == ACCOUNTS && nestedEvidence.any { it != ACCOUNTS }))
+            return category == ownEvidence
+        val evidence = nestedEvidence + listOfNotNull(ownEvidence)
         if (evidence.isNotEmpty()) return category in evidence
         // প্রমাণ না থাকলে নেস্টেড নামে নামযুক্ত ক্যাটাগরি (যেমন "সিনিয়র অফিসার" + ব্যাংক প্রতিষ্ঠান)
         val nestedCategory = NAMED.firstOrNull { cat -> names.drop(1).any { nameMatches(it, cat) } }

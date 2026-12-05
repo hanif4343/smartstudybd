@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -795,6 +796,7 @@ fun QuestionListScreen(
                     subject  = subject,
                     subTopic = subTopic,
                     qbankTitle = qbankTitle,
+                    qbankPaperLabel = qbankPaperLabel,
                     qbankInstitution = qbankInstitution,
                     qbankLoading = vmState.isLoading && pagedQuestions.isEmpty(),
                     answered = answered,
@@ -2353,6 +2355,7 @@ private fun QuestionTopBar(
     onBack   : () -> Unit,
     onSubmit : (() -> Unit)?,
     qbankTitle       : String? = null,
+    qbankPaperLabel  : String? = null,
     qbankInstitution : String? = null,
     // QBank লোডিংয়ের সময় হেডারের কাটা শিরোনাম দেখানো হবে না — মাঝখানে
     // "প্রতিষ্ঠান - সাল / পদবী" হেডার আসে (কনটেন্ট অংশে)
@@ -2393,17 +2396,30 @@ private fun QuestionTopBar(
         title = {
             if (mode == StudyMode.QBANK && qbankLoading) {
                 // লোডিংয়ের সময় শিরোনাম ফাঁকা — মাঝখানের হেডার কনটেন্টে দেখায়
-            } else if (mode == StudyMode.QBANK && !qbankTitle.isNullOrBlank()) {
-                // ── QBank প্রশ্নপত্র: ওপরে পদবী, তার নিচে সুন্দর করে প্রতিষ্ঠান (শুধু ১৬-২০ গ্রেডে) ──
-                Column {
-                    Text(qbankTitle, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+            } else if (mode == StudyMode.QBANK && (!qbankTitle.isNullOrBlank() || !qbankPaperLabel.isNullOrBlank())) {
+                // ── QBank প্রশ্নপত্র হেডার (লোডিং হেডারের মতো, মালিকের নির্দেশ 2026-12-05):
+                // মাঝখানে প্রতিষ্ঠান - সাল, নিচে পদবী, তার নিচে লাইন ──
+                val paperLine = qbankPaperLabel?.takeIf { it.isNotBlank() }
+                    ?: qbankInstitution?.takeIf { it.isNotBlank() }
+                    ?: subTopic.ifBlank { subject }
+                val postLine = qbankTitle?.takeIf { it.isNotBlank() } ?: subject
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(paperLine, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                        textAlign = TextAlign.Center,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (!qbankInstitution.isNullOrBlank()) {
-                        Text("🏛 $qbankInstitution", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF0891B2), fontFamily = NotoSansBengali,
+                    if (postLine.isNotBlank() && postLine != paperLine) {
+                        Text(postLine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
+                            textAlign = TextAlign.Center,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
+                    Spacer(Modifier.height(3.dp))
+                    Box(Modifier.width(140.dp).height(2.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant))
                     // উত্তর-সংখ্যা শুধু নিচের টাইমার-বারে একবারই দেখানো হয়
                 }
             } else
@@ -2436,64 +2452,52 @@ private fun QuestionTopBar(
                     count    = qbankPaperCount
                 )
             }
-            // ── UX ফিক্স ("Admin কন্ট্রোল সবসময় দেখা যাচ্ছে, জায়গা নষ্ট হচ্ছে"): এই
-            // একটা 🔧 টগল দিয়ে সব কার্ডের move-row/edit-pill-row একসাথে দেখানো/লুকানো
-            // যায় — ডিফল্ট বন্ধ (student-এর মতো ক্লিন ভিউ), Admin ইচ্ছা করলেই খুলবে ──
-            if (isAdmin && onToggleAdminControls != null) {
-                IconButton(onClick = onToggleAdminControls) {
-                    Icon(
-                        Icons.Default.Build,
-                        contentDescription = "Admin Tools",
-                        modifier = Modifier.size(20.dp),
-                        tint = if (isAdminControlsExpanded) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // ── Review System (Admin-only) — শুধু Admin দেখে, student-দের কাছে অদৃশ্য।
-            // ইতিমধ্যে থাকা 👁️/⌨️ আইকনের পাশেই বসে, একই স্টাইলে ──
-            if (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) {
-                IconButton(onClick = onToggleReviewMode) {
-                    Icon(
-                        Icons.Default.FactCheck,
-                        contentDescription = if (isReviewMode) "রিভিউ মোড: চালু" else "রিভিউ মোড: বন্ধ",
-                        tint = if (isReviewMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // ── Admin "Move" সিলেক্ট-মোড টগল — চালু থাকলে প্রতিটা কার্ডের পাশে চেকবক্স
-            // দেখা যায়, এক/একাধিক প্রশ্ন সিলেক্ট করে নিচের floating bar দিয়ে move করা যায় ──
-            if (isAdmin && onToggleSelectMode != null) {
-                IconButton(onClick = onToggleSelectMode) {
-                    Icon(
-                        if (isSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                        contentDescription = if (isSelectMode) "সিলেক্ট মোড: চালু" else "সিলেক্ট মোড: বন্ধ",
-                        tint = if (isSelectMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // ── ▾ এক্সপ্যান্ড — মুভ আইকনের ঠিক পাশে। ট্যাপ করলে "📍 লাস্ট মুভ দেখুন" (শুধু Admin)
-            // আর "💡 লাস্ট টেকনিক দেখুন" অপশন আসে — চাপলে সরাসরি সেই প্রশ্নে স্ক্রল হয় ──
-            if ((isAdmin && onGoLastMove != null) || onGoLastTechnique != null) {
-                var lastMenuOpen by remember { mutableStateOf(false) }
+            // ── Admin action বাটনগুলো (🔧 Admin Tools / রিভিউ / সিলেক্ট-মোড / লাস্ট মুভ-টেকনিক)
+            // হেডারের ডান পাশে আলাদা আইকন হিসেবে নয় — তিন-লাইন মেনুর ভেতরে (মালিকের নির্দেশ, 2026-12-05) ──
+            val hasAdminMenuActions = (isAdmin && onToggleAdminControls != null) ||
+                (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) ||
+                (isAdmin && onToggleSelectMode != null) ||
+                (isAdmin && onGoLastMove != null) || onGoLastTechnique != null
+            if (hasAdminMenuActions) {
+                var adminMenuOpen by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { lastMenuOpen = true }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { adminMenuOpen = true }) {
                         Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = "লাস্ট মুভ / টেকনিক",
-                            tint = if (lastMenuOpen) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
+                            Icons.Default.Menu,
+                            contentDescription = "Admin মেনু",
+                            tint = if (adminMenuOpen || isAdminControlsExpanded || isSelectMode || isReviewMode)
+                                Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(expanded = lastMenuOpen, onDismissRequest = { lastMenuOpen = false }) {
+                    DropdownMenu(expanded = adminMenuOpen, onDismissRequest = { adminMenuOpen = false }) {
+                        if (isAdmin && onToggleAdminControls != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (isAdminControlsExpanded) "🔧 Admin Tools: চালু" else "🔧 Admin Tools: বন্ধ", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onToggleAdminControls() }
+                            )
+                        }
+                        if (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) {
+                            DropdownMenuItem(
+                                text = { Text(if (isReviewMode) "রিভিউ মোড: চালু" else "রিভিউ মোড: বন্ধ", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onToggleReviewMode() }
+                            )
+                        }
+                        if (isAdmin && onToggleSelectMode != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (isSelectMode) "সিলেক্ট মোড: চালু" else "সিলেক্ট মোড: বন্ধ", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onToggleSelectMode() }
+                            )
+                        }
                         if (isAdmin && onGoLastMove != null) {
                             DropdownMenuItem(
                                 text = { Text(lastMoveLabel(), fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
-                                onClick = { lastMenuOpen = false; onGoLastMove() }
+                                onClick = { adminMenuOpen = false; onGoLastMove() }
                             )
                         }
                         if (onGoLastTechnique != null) {
                             DropdownMenuItem(
                                 text = { Text(lastTechniqueLabel(), fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
-                                onClick = { lastMenuOpen = false; onGoLastTechnique() }
+                                onClick = { adminMenuOpen = false; onGoLastTechnique() }
                             )
                         }
                     }
