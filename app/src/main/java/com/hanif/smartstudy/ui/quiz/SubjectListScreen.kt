@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.*
 import com.hanif.smartstudy.data.model.*
 import com.hanif.smartstudy.ui.ads.AdBannerView
 import com.hanif.smartstudy.ui.shared.*
-import com.hanif.smartstudy.ui.shared.SubjectListSkeleton
 import com.hanif.smartstudy.ui.shared.ErrorState
 import com.hanif.smartstudy.ui.shared.EmptyState
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -1332,9 +1331,9 @@ fun SubjectListScreen(
             }
         }
 
-        // Loading — গোল স্পিনার নয়, skeleton কার্ড
+        // Loading — skeleton নয়, ছোট straight লাইন
         if (isLoading) {
-            item { PaperListSkeleton() }
+            item { StraightLoading() }
         }
 
         // Empty state (ক্যাটাগরি-হোমে কার্ড গ্রিডই থাকে, এই বার্তা নয়)
@@ -3044,10 +3043,10 @@ fun SubTopicListScreen(
         val reorderEnabled = isAdmin && isReorderMode
 
         // ── PERF/UX FIX: subTopics এখনো খালি এবং লোড চলছে হলে সাদা ফাঁকা বডির বদলে
-        // স্পিনার দেখাও — SubTopics আসা মাত্রই (state আপডেট হলেই) এই item সরে গিয়ে
+        // ছোট straight loading দেখাও — SubTopics আসা মাত্রই (state আপডেট হলেই) এই item সরে গিয়ে
         // আসল লিস্ট রেন্ডার হবে। ──
         if (isLoading && visibleSubTopics.isEmpty()) {
-            item { PaperListSkeleton() }
+            item { StraightLoading() }
         }
 
         if (papersMode) {

@@ -955,9 +955,7 @@ fun QuestionListScreen(
                                             .background(MaterialTheme.colorScheme.onSurfaceVariant))
                                     }
                                 }
-                                QuestionCardSkeleton(Modifier.fillMaxWidth().height(420.dp))
-                                Text("লোড হচ্ছে...", fontFamily = NotoSansBengali, fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                StraightLoading(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                             } else {
                                 Text(
                                     vmState.error ?: "কোনো প্রশ্ন পাওয়া যায়নি",

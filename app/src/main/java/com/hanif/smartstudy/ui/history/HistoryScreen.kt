@@ -32,7 +32,7 @@ import com.hanif.smartstudy.data.model.TestHistoryEntry
 import com.hanif.smartstudy.ui.home.WrongReviewSection
 import com.hanif.smartstudy.ui.home.hdFmtMin
 import com.hanif.smartstudy.ui.shared.MathText
-import com.hanif.smartstudy.ui.shared.ReviewListSkeleton
+import com.hanif.smartstudy.ui.shared.StraightLoading
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import com.hanif.smartstudy.viewmodel.HistoryViewModel
 import com.hanif.smartstudy.viewmodel.QuizViewModel
@@ -349,7 +349,7 @@ private fun HistoryReviewDetail(entry: TestHistoryEntry, vm: HistoryViewModel, o
             }
             val all = items
             when {
-                all == null -> ReviewListSkeleton(Modifier.fillMaxSize())
+                all == null -> StraightLoading(Modifier.fillMaxWidth().padding(top = 12.dp))
                 all.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text("এই টেস্টের প্রশ্ন সংরক্ষিত নেই।", fontFamily = NotoSansBengali)
                 }

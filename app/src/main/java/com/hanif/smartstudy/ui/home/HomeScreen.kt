@@ -244,9 +244,6 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (state.isLoading) {
-                HomeCardSkeleton()
-            }
             state.error?.let { ErrorBanner(it) }
 
             HomeMyStudySection(
@@ -263,10 +260,12 @@ fun HomeScreen(
             )
             HomeNewPapers(
                 papers      = state.newPapers,
+                isLoading   = state.isLoading,
                 onOpenQBank = onOpenQBankTab
             )
             HomeWeakSubjects(
                 subjects   = state.subjectProgress,
+                isLoading  = state.isLoading,
                 onPractice = onOpenQuizTab,
                 onStats    = { onOpenMenuPage("stats") }
             )
@@ -689,7 +688,7 @@ private fun HomePracticeSection(
 }
 
 @Composable
-private fun HomeNewPapers(papers: List<HomeNewPaper>, onOpenQBank: () -> Unit) {
+private fun HomeNewPapers(papers: List<HomeNewPaper>, isLoading: Boolean = false, onOpenQBank: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         HomeSectionTitle("নতুন প্রশ্নপত্র", action = "QBank", onAction = onOpenQBank)
         Card(
@@ -701,7 +700,9 @@ private fun HomeNewPapers(papers: List<HomeNewPaper>, onOpenQBank: () -> Unit) {
         ) {
             Column {
                 if (papers.isEmpty()) {
-                    Row(
+                    if (isLoading) {
+                        StraightLoading()
+                    } else Row(
                         Modifier.fillMaxWidth().clickable { onOpenQBank() }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -755,6 +756,7 @@ private fun HomeNewPapers(papers: List<HomeNewPaper>, onOpenQBank: () -> Unit) {
 @Composable
 private fun HomeWeakSubjects(
     subjects: List<HomeSubjectProgress>,
+    isLoading: Boolean = false,
     onPractice: () -> Unit,
     onStats: () -> Unit
 ) {
@@ -772,8 +774,12 @@ private fun HomeWeakSubjects(
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (weak.isEmpty()) {
-                    Text("অনুশীলন শুরু করলে দুর্বল বিষয় এখানে দেখাবে", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
+                    if (isLoading) {
+                        StraightLoading()
+                    } else {
+                        Text("অনুশীলন শুরু করলে দুর্বল বিষয় এখানে দেখাবে", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
+                    }
                 } else {
                     weak.forEach { s ->
                         Row(

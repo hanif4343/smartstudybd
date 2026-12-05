@@ -84,131 +84,26 @@ fun ToastHost(state: ToastState) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// SHIMMER / SKELETON
+// STRAIGHT LOADING — skeleton নয়, শুধু ছোট সোজা লাইন
 // ═══════════════════════════════════════════════════════════════
 
 @Composable
-fun shimmerBrush(): Brush {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val x by transition.animateFloat(
-        initialValue  = 0f, targetValue = 1000f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
-        label         = "shimmerX"
-    )
-    return Brush.linearGradient(
-        // স্কেলেটন বার হালকা রাখতে ৫০% opacity (মালিকের ফিডব্যাক, 2026-12-05)
-        colors = listOf(Color(0xFF334155).copy(alpha = 0.5f), Color(0xFF1E293B).copy(alpha = 0.5f), Color(0xFF334155).copy(alpha = 0.5f)),
-        start  = Offset(x - 200f, 0f),
-        end    = Offset(x, 0f)
-    )
-}
-
-@Composable
-fun SubjectListSkeleton(modifier: Modifier = Modifier) {
-    val brush = shimmerBrush()
+fun StraightLoading(modifier: Modifier = Modifier, text: String = "লোড হচ্ছে...") {
     Column(
-        modifier            = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        repeat(7) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-            ) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(brush))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth(0.55f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                    Box(Modifier.fillMaxWidth(0.35f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                }
-                Box(Modifier.width(38.dp).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-            }
-        }
-    }
-}
-
-@Composable
-fun QuestionCardSkeleton(modifier: Modifier = Modifier) {
-    val brush = shimmerBrush()
-    Column(
-        modifier            = modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        repeat(2) {
-            Column(
-                modifier            = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(Modifier.fillMaxWidth(0.9f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                Box(Modifier.fillMaxWidth(0.7f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                Spacer(Modifier.height(4.dp))
-                repeat(4) { Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(10.dp)).background(brush)) }
-            }
-        }
-    }
-}
-
-@Composable
-fun HomeCardSkeleton(modifier: Modifier = Modifier) {
-    val brush = shimmerBrush()
-    Column(modifier = modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(20.dp)).background(brush))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            repeat(4) { Box(Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(14.dp)).background(brush)) }
-        }
-        repeat(3) { Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(16.dp)).background(brush)) }
-    }
-}
-
-@Composable
-fun PaperListSkeleton(modifier: Modifier = Modifier) {
-    val brush = shimmerBrush()
-    Column(
-        modifier            = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        repeat(5) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(12.dp),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(brush))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth(0.62f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                    Box(Modifier.fillMaxWidth(0.38f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                }
-                Box(Modifier.width(44.dp).height(20.dp).clip(RoundedCornerShape(999.dp)).background(brush))
-            }
-        }
-    }
-}
-
-@Composable
-fun ReviewListSkeleton(modifier: Modifier = Modifier) {
-    val brush = shimmerBrush()
-    Column(
-        modifier            = modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        repeat(4) {
-            Column(
-                modifier            = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(Modifier.fillMaxWidth(0.85f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                Box(Modifier.fillMaxWidth(0.55f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(brush))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(3) { Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp)).background(brush)) }
-                }
-            }
+        LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+            color = Color(0xFF0F766E),
+            trackColor = Color(0xFF0F766E).copy(alpha = 0.14f)
+        )
+        if (text.isNotBlank()) {
+            Text(
+                text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
