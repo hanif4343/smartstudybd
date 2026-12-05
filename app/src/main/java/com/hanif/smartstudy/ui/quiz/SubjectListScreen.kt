@@ -388,8 +388,9 @@ private fun SubjectGridImageCard(
 
 /**
  * Quiz বিষয়-কার্ড (QBank ক্যাটাগরি-কার্ডের ধাঁচে, 2026-12-05): সাদা গোল কার্ড,
- * মাঝখানে ছোট (60dp) বিষয়-আইকন, নিচে বিষয়ের নাম। নতুন ic_subj_* আইকন থাকলে
- * সেটাই; না থাকলে পুরনো ইলাস্ট্রেশন, তাও না থাকলে emoji ফলব্যাক — নাম সবসময়ই দেখায়।
+ * মাঝখানে কার্ডের প্রস্থের প্রায় ৮০% জুড়ে বিষয়-আইকন, নিচে বিষয়ের নাম।
+ * নতুন ic_subj_* আইকন থাকলে সেটাই; না থাকলে পুরনো ইলাস্ট্রেশন, তাও না
+ * থাকলে emoji ফলব্যাক — নাম সবসময়ই দেখায়।
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -416,29 +417,29 @@ private fun QuizSubjectCard(
         border    = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             when {
                 iconRes != null -> Image(
                     painter = painterResource(iconRes),
                     contentDescription = subject.name,
-                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop
                 )
                 fallbackRes != null -> Image(
                     painter = painterResource(fallbackRes),
                     contentDescription = subject.name,
-                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop
                 )
                 else -> Box(
-                    Modifier.size(60.dp).clip(RoundedCornerShape(14.dp))
+                    Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(emojiOverride ?: subjectIcon(subject.name), fontSize = 30.sp)
+                    Text(emojiOverride ?: subjectIcon(subject.name), fontSize = 44.sp)
                 }
             }
             Text(
@@ -1591,7 +1592,7 @@ fun SubjectListScreen(
 
                 if (mode == StudyMode.QUIZ) {
                     // ── Quiz: QBank-ধাঁচের ৩-কলাম গ্রিড (2026-12-05) — সাদা কার্ড,
-                    // ছোট আইকন + বিষয়ের নাম। ট্যাপ/বাছাই আচরণ আগের মতোই। ──
+                    // কার্ড-ভরা আইকন + বিষয়ের নাম। ট্যাপ/বাছাই আচরণ আগের মতোই। ──
                     LazyVerticalGrid(
                         columns               = GridCells.Fixed(3),
                         modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
@@ -1601,18 +1602,18 @@ fun SubjectListScreen(
                         items(gridItems) { subject ->
                             when {
                                 subject == null -> OwnSubjectAddCard(
-                                    modifier = Modifier.aspectRatio(0.82f),
+                                    modifier = Modifier.aspectRatio(0.74f),
                                     ownPick  = ownPick,
                                     onPick   = { onOwnPickChange?.invoke(it) }
                                 )
                                 subject === ownPickEntry && pickedOpt != null -> OwnPickCard(
-                                    Modifier.aspectRatio(0.82f), pickedOpt,
+                                    Modifier.aspectRatio(0.74f), pickedOpt,
                                     onReset = { onOwnPickChange?.invoke(null) }
                                 ) { onOwnPickOpen?.invoke() }
                                 else -> QuizSubjectCard(
                                     subject = subject,
                                     onClick = { onSubject(subject.name) },
-                                    modifier = Modifier.aspectRatio(0.82f),
+                                    modifier = Modifier.aspectRatio(0.74f),
                                     emojiOverride = emojiOverrides["$refType:${subject.subjectId}"],
                                     isAdmin = isAdmin,
                                     onEmojiClick = {
