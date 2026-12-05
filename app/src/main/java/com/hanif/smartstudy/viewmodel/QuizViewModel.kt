@@ -2900,6 +2900,22 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         selectQBankInstitutionUnderPost(only.name)
     }
 
+    /** ক্যাটাগরি তালিকা থেকে প্রশ্নপত্র ট্যাপ: পদবী ধরে সেই পদের প্রশ্নপত্র-লিস্ট সেট করে
+     *  সরাসরি প্রশ্নপত্র খোলে। ধরন (MCQ/লিখিত) UI আগেই QBankTypeScope.part-এ বসিয়ে দেয়,
+     *  findPaper সেটা দিয়ে একই নামের দুই ধরনের মধ্যে সঠিকটা বাছে। back করলে
+     *  qbankSelectedPost থেকে যায় বলে পদবীর প্রশ্নপত্র-লিস্ট আসে (আগের আচরণ)। */
+    fun selectQBankCategoryPaper(postName: String, paperName: String) {
+        val entry = _state.value.qbankPosts.find { it.name == postName } ?: return
+        _state.update {
+            it.copy(
+                qbankSelectedPost = postName,
+                qbankInstitutionsUnderPost = entry.subTopics,
+                qbankSearchQuery = ""
+            )
+        }
+        selectQBankInstitutionUnderPost(paperName)
+    }
+
     /** পদ-মোডের depth1 → একটা প্রতিষ্ঠান বাছাই — appearance-linked questionId গুলো দিয়ে
      *  সরাসরি Room থেকে ফ্ল্যাট প্রশ্ন-লিস্ট। navigateToSubTopic() রিইউজ করা যায়নি কারণ
      *  এই ডেটার জন্য কোনো raw subject/sub_topic টেক্সট ম্যাচ নেই, শুধু Exam_Appearances-এর

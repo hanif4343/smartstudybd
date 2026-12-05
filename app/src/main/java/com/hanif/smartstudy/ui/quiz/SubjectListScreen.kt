@@ -19,6 +19,14 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -493,7 +501,7 @@ private fun QBankTypeTabs(selected: Int, mcqPapers: Int, writtenPapers: Int, onS
 
 /** একটা প্রশ্নপত্রের কার্ড — যেমন "বিদ্যুৎ বিভাগ - ২০২৬"। compact = গ্রিড-কলাম */
 @Composable
-private fun QBankPaperCard(st: SubTopicEntry, compact: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun QBankPaperCard(st: SubTopicEntry, compact: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, postLabel: String = "") {
     val accent = if (st.paperType == 1) QBankWrittenColor else QBankMcqColor
     val frac = if (st.totalQ > 0) (st.doneQ.toFloat() / st.totalQ).coerceIn(0f, 1f) else 0f
     Card(
@@ -527,6 +535,11 @@ private fun QBankPaperCard(st: SubTopicEntry, compact: Boolean, onClick: () -> U
                     Text(
                         "${bnDigits(st.totalQ)}টি প্রশ্ন" + if (st.doneQ > 0) " • ${st.progressPct}% সম্পন্ন" else "",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali
+                    )
+                    // ক্যাটাগরি তালিকায় আসল পদবী ছোট করে (বাকেট দেখানোর ভাগ, পদবী ডেটায় অপরিবর্তিত)
+                    if (postLabel.isNotBlank()) Text(
+                        postLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = NotoSansBengali, maxLines = 1
                     )
                 }
                 Text(
@@ -704,6 +717,54 @@ private fun QBankSortButton(
     }
 }
 
+/** ক্যাটাগরির পদবী-মেলানো আইকন + রঙ (মালিকের অনুমোদিত ডেমো, 2026-12-05) */
+private fun qbankCategoryVisual(category: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when (category) {
+    "বিসিএস"   -> Icons.Default.School to Color(0xFF7C3AED)
+    "ব্যাংক"   -> Icons.Default.AccountBalance to Color(0xFF0E7490)
+    "প্রাথমিক" -> Icons.Default.MenuBook to Color(0xFF15803D)
+    "নিবন্ধন"  -> Icons.Default.Badge to Color(0xFFB45309)
+    com.hanif.smartstudy.util.QBankCategory.COMPUTER -> Icons.Default.Computer to Color(0xFF2563EB)
+    com.hanif.smartstudy.util.QBankCategory.OFFICE   -> Icons.Default.Folder to Color(0xFFDB2777)
+    com.hanif.smartstudy.util.QBankCategory.ACCOUNTS -> Icons.Default.Calculate to Color(0xFF0891B2)
+    com.hanif.smartstudy.util.QBankCategory.SECURITY -> Icons.Default.Shield to Color(0xFF475569)
+    else       -> Icons.Default.MenuBook to Color(0xFF0E7490)
+}
+
+/** QBank হোমের ক্যাটাগরি কার্ড: মাঝখানে আইকন, মাঝখানে নাম, নিচে ছোট করে MCQ/লিখিত পত্রসংখ্যা */
+@Composable
+private fun QBankCategoryCard(category: String, mcqPapers: Int, writtenPapers: Int, onClick: () -> Unit) {
+    val (icon, color) = qbankCategoryVisual(category)
+    Card(
+        modifier  = Modifier.fillMaxWidth().clickable { onClick() },
+        shape     = RoundedCornerShape(16.dp),
+        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border    = BorderStroke(1.dp, color.copy(alpha = 0.20f))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(color),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = category, tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            Text(
+                category, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Text(
+                "MCQ ${bnDigits(mcqPapers)} · লিখিত ${bnDigits(writtenPapers)}",
+                fontSize = 10.sp, fontFamily = NotoSansBengali,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
 @Composable
 private fun ExamCategoryChipsRow(
     selected: String,
@@ -756,6 +817,9 @@ fun SubjectListScreen(
     // ── QBank পদবী-লিস্টে: বিসিএস/প্রাথমিক/নিবন্ধন চিপে কার্ড ট্যাপ করলে এটা কল হয়
     // (সরাসরি প্রশ্নপত্র)। null হলে বা "১৬-২০ গ্রেড" চিপে থাকলে সাধারণ onSubject ──
     onSubjectDirect : ((String) -> Unit)? = null,
+    // ── ক্যাটাগরি-ভেতরের প্রশ্নপত্র ট্যাপ: (পদবীর নাম, প্রশ্নপত্রের নাম) — ক্যাটাগরি তালিকায়
+    // একই নামের প্রশ্নপত্র একাধিক পদবীর আন্ডারে থাকতে পারে বলে পদবীসহ পাঠানো হয় ──
+    onQBankCategoryPaper : ((postName: String, paperName: String) -> Unit)? = null,
     onMockZone : () -> Unit,
     onModelTestZone : () -> Unit = {},
     // ── Admin: ইনলাইন ক্রম সাজানো ──
@@ -899,6 +963,27 @@ fun SubjectListScreen(
     fun globalIdx(displayIdx: Int): Int =
         subjects.indexOfFirst { it.name == displaySubjects.getOrNull(displayIdx)?.name }
 
+    // ── QBank ক্যাটাগরি-হোম (মালিকের অনুমোদিত ডিজাইন, 2026-12-05): পদবী-মোডে প্রথমে
+    // ৮ ক্যাটাগরির কার্ড; কার্ডে ট্যাপ করলে সেই ক্যাটাগরির সব প্রশ্নপত্র এক লিস্টে
+    // (প্রতিষ্ঠান+সাল, কার্ডে আসল পদবী ছোট করে), উপরে MCQ | Written বার + স্লাইড।
+    // অ্যাডমিন ক্রম-সাজানো মোডে আগের পদবী-লিস্টই থাকে। ──
+    val categoryHomeActive = showQBankFilterBar && !(isAdmin && isReorderMode) &&
+        (qbankFilterMode == QBankFilterMode.DESIGNATION || qbankFilterMode == QBankFilterMode.POST)
+    val categoryOpen = categoryHomeActive && com.hanif.smartstudy.util.QBankCategory.categoryOpen
+    val categoryPapers = if (categoryOpen) categorySubjects.flatMap { post ->
+        post.subTopics.filter { it.hasQuestions() && it.paperType >= 0 }.map { post to it }
+    }.sortedWith(
+        compareByDescending<Pair<SubjectEntry, SubTopicEntry>> {
+            com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+        }.thenBy { it.second.paperInst }.thenBy { it.first.name }
+    ) else emptyList()
+    val catMcqPapers = categoryPapers.count { it.second.paperType == 0 }
+    val catWrittenPapers = categoryPapers.count { it.second.paperType == 1 }
+    val catDefaultPart = if (catMcqPapers > 0 || catWrittenPapers == 0) 0 else 1
+    val catTabPart = com.hanif.smartstudy.util.QBankTypeScope.part ?: catDefaultPart
+    val catVisiblePapers = categoryPapers.filter { it.second.paperType == catTabPart }
+    val catSwipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+
     // ── Admin মেনু (ক্রম ঠিক করুন / Rename / Delete) — সবগুলোই বর্তমান sheet
     // (mode অনুযায়ী Quiz/QBank/Study) এর subject-এর ওপরই কাজ করে, অন্য sheet ছোঁয় না ──
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -920,7 +1005,20 @@ fun SubjectListScreen(
         modifier     = Modifier.fillMaxSize()
     ) {
     LazyColumn(
-        modifier            = Modifier.fillMaxSize(),
+        modifier            = Modifier.fillMaxSize().then(
+            if (categoryOpen) Modifier.pointerInput(catTabPart) {
+                // ক্যাটাগরির ভেতরে ডানে-বামে স্লাইড: বামে টানলে Written, ডানে টানলে MCQ
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onHorizontalDrag = { _, dx -> total += dx },
+                    onDragEnd = {
+                        if (total < -catSwipeThresholdPx && catTabPart == 0) com.hanif.smartstudy.util.QBankTypeScope.part = 1
+                        else if (total > catSwipeThresholdPx && catTabPart == 1) com.hanif.smartstudy.util.QBankTypeScope.part = 0
+                    }
+                )
+            } else Modifier
+        ),
         contentPadding      = PaddingValues(bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1029,15 +1127,88 @@ fun SubjectListScreen(
         // ── QBank পরীক্ষা-ক্যাটাগরি চিপ (বিসিএস/প্রাথমিক/নিবন্ধন) — filter bar-এর ঠিক ওপরে,
         // subject grid এর আগে। শুধু QBank মোডে (showQBankFilterBar=true), Quiz/Study
         // মোডে কিছুই render হয় না, আগের আচরণ অপরিবর্তিত। ──
-        if (showQBankFilterBar) {
+        if (categoryHomeActive && !categoryOpen) {
+            // ── QBank হোম: ৮ ক্যাটাগরির কার্ড (২ কলাম) — সংখ্যা আসল ডেটা থেকে ──
+            item {
+                LazyVerticalGrid(
+                    columns               = GridCells.Fixed(2),
+                    modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement   = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(com.hanif.smartstudy.util.QBankCategory.ALL) { _, cat ->
+                        val catPosts = subjects.filter { examCategoryMatches(it, cat) }
+                        QBankCategoryCard(
+                            category = cat,
+                            mcqPapers = catPosts.sumOf { qbankPaperCount(it, 0) },
+                            writtenPapers = catPosts.sumOf { qbankPaperCount(it, 1) },
+                            onClick = {
+                                com.hanif.smartstudy.util.QBankCategory.selected = cat
+                                com.hanif.smartstudy.util.QBankTypeScope.part = null
+                                com.hanif.smartstudy.util.QBankCategory.categoryOpen = true
+                            }
+                        )
+                    }
+                }
+            }
+        } else if (categoryOpen) {
+            // ── ক্যাটাগরির ভেতরে: ফেরার বাটন + ক্যাটাগরির নাম, তারপর MCQ | Written বার ──
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "‹ QBank", fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
+                        color = Color(0xFF0E7490),
+                        modifier = Modifier.clickable { com.hanif.smartstudy.util.QBankCategory.categoryOpen = false }
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        selectedExamCategory, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                        fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            item {
+                QBankTypeTabs(
+                    selected = catTabPart, mcqPapers = catMcqPapers, writtenPapers = catWrittenPapers,
+                    onSelect = { com.hanif.smartstudy.util.QBankTypeScope.part = it }
+                )
+            }
+            if (!isLoading && catVisiblePapers.isEmpty()) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("এই ধরনের প্রশ্নপত্র নেই", fontSize = 14.sp, fontFamily = NotoSansBengali,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                itemsIndexed(catVisiblePapers) { _, (post, paper) ->
+                    QBankPaperCard(
+                        paper, compact = false, postLabel = post.name,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        onClick = {
+                            com.hanif.smartstudy.util.QBankTypeScope.part = catTabPart
+                            val open = onQBankCategoryPaper
+                            if (open != null) open(post.name, paper.name) else onSubject(post.name)
+                        }
+                    )
+                }
+            }
+        } else if (showQBankFilterBar) {
             item {
                 ExamCategoryChipsRow(
                     selected = selectedExamCategory,
                     onSelect = {
                         com.hanif.smartstudy.util.QBankCategory.selected = it
-                        // ফিল্টার শুধু ১৬-২০ গ্রেডে; অন্য ক্যাটাগরিতে পদবী-মোড (যেখানে সরাসরি প্রশ্নপত্র খোলে)
-                        if (it != com.hanif.smartstudy.util.QBankCategory.GRADE &&
-                            qbankFilterMode != QBankFilterMode.DESIGNATION) {
+                        if (qbankFilterMode != QBankFilterMode.DESIGNATION &&
+                            qbankFilterMode != QBankFilterMode.INSTITUTION &&
+                            qbankFilterMode != QBankFilterMode.YEAR) {
                             onQBankFilterModeChange(QBankFilterMode.DESIGNATION)
                         }
                     }
@@ -1045,8 +1216,8 @@ fun SubjectListScreen(
             }
         }
 
-        // ── QBank-only ফিল্টার বার: পদবী/প্রতিষ্ঠান/সাল চিপ + সার্চ ──
-        if (showQBankFilterBar && selectedExamCategory == com.hanif.smartstudy.util.QBankCategory.GRADE) {
+        // ── QBank-only ফিল্টার বার: পদবী/প্রতিষ্ঠান/সাল চিপ + সার্চ (ক্যাটাগরির ভেতরে নয়) ──
+        if (showQBankFilterBar && !categoryOpen) {
             item {
                 QBankFilterBar(
                     filterMode        = qbankFilterMode,
@@ -1079,8 +1250,8 @@ fun SubjectListScreen(
             }
         }
 
-        // Empty state
-        if (!isLoading && displaySubjects.isEmpty()) {
+        // Empty state (ক্যাটাগরি-হোমে কার্ড গ্রিডই থাকে, এই বার্তা নয়)
+        if (!isLoading && displaySubjects.isEmpty() && !categoryHomeActive) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -1117,7 +1288,7 @@ fun SubjectListScreen(
         // দুই কলাম শুধু তখনই যখন তালিকায় MCQ-ও আছে আর লিখিতও আছে; একটাই ধরন থাকলে আগের মতো একক গ্রিড (কলাম-ভাগ অকারণ)
         val qbankHasMcq     = mode == StudyMode.QBANK && displaySubjects.any { qbankTypeCount(it, 0) > 0 }
         val qbankHasWritten = mode == StudyMode.QBANK && displaySubjects.any { qbankTypeCount(it, 1) > 0 }
-        if (mode == StudyMode.QBANK && !(isAdmin && isReorderMode)) {
+        if (mode == StudyMode.QBANK && !(isAdmin && isReorderMode) && !categoryHomeActive) {
             // ── MCQ | লিখিত দুই কলাম: বাম কলামে শুধু MCQ-সহ কার্ড (MCQ সংখ্যা), ডান কলামে শুধু লিখিত-সহ কার্ড (লিখিত সংখ্যা) ──
             // কোন কলাম থেকে ট্যাপ হলো সেটা QBankTypeScope-এ রেখে ভেতরে ঢোকা হয়; ভেতরের স্ক্রিন সেই ধরনই দেখায়।
             // অ্যাডমিন রি-অর্ডার মোডে আগের এক-গ্রিডই থাকে (ক্রম বদলানোর জন্য)।

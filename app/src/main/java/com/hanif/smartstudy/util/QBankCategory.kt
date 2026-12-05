@@ -11,7 +11,18 @@ import androidx.compose.runtime.setValue
  */
 object QBankCategory {
     const val GRADE = "১৬-২০ গ্রেড"
-    private val GENERAL_ALL = listOf("বিসিএস", "প্রাথমিক", "নিবন্ধন", "ব্যাংক", GRADE)
+    // ── Job বাকেট (মালিকের অনুমোদিত ডিজাইন, 2026-12-05): আসল পদবী ডেটায় অপরিবর্তিত থাকে,
+    // বাকেট শুধু দেখানোর ভাগ — পদবীর নাম দেখে বসে (bucketEvidence দেখো) ──
+    const val COMPUTER = "কম্পিউটার অপারেটর"
+    const val OFFICE   = "অফিস সহায়ক"
+    const val ACCOUNTS = "হিসাব সহকারি"
+    const val SECURITY = "নিরাপত্তা প্রহরী"
+    val JOB_ALL = listOf(COMPUTER, OFFICE, ACCOUNTS, SECURITY)
+    private val GENERAL_ALL = listOf("বিসিএস", "ব্যাংক", "প্রাথমিক", "নিবন্ধন", COMPUTER, OFFICE, ACCOUNTS, SECURITY)
+
+    /** ক্যাটাগরি কার্ড খুলে ভেতরে (প্রশ্নপত্রের তালিকায়) আছি কিনা — প্রশ্নপত্র থেকে back করলেও
+     *  ক্যাটাগরির তালিকাতেই ফিরতে হয় বলে object-এ থাকে (selected-এর মতোই) */
+    var categoryOpen by mutableStateOf(false)
 
     // ── 🩺 Nursing Admission ইউজারদের জন্য আলাদা ৩টা ক্যাটাগরি ──
     const val MIDWIFE = "Midwife"
@@ -49,7 +60,11 @@ object QBankCategory {
             BSC_NURSING     -> n.contains("bsc") || n.contains("b.sc") || n.contains("b sc") || name.contains("বিএসসি")
             DIPLOMA_NURSING -> n.contains("diploma") || name.contains("ডিপ্লোমা")
             "বিসিএস"   -> n.contains("bcs") || name.contains("বিসিএস")
-            "প্রাথমিক" -> n.contains("primary") || name.contains("প্রাথমিক")
+            // প্রাইমারি ক্যাটাগরি = শুধু প্রাইমারি শিক্ষকের প্রশ্ন (মালিকের নিয়ম, 2026-12-05):
+            // "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়"-এর অফিস-পদ এখানে ঢুকবে না — শিক্ষক শব্দ লাগবে
+            "প্রাথমিক" -> name.contains("সহকারী শিক্ষক") || name.contains("প্রাথমিক শিক্ষক") ||
+                          n.contains("primary teacher") ||
+                          (name.contains("শিক্ষক") && name.contains("প্রাথমিক"))
             // শিক্ষক নিবন্ধন (NTRCA): কলেজ পর্যায় / স্কুল পর্যায় নামেও আসে
             "নিবন্ধন"  -> n.contains("ntrca") || n.contains("registration") || name.contains("নিবন্ধন") ||
                           name.contains("কলেজ পর্যায়") || name.contains("স্কুল পর্যায়")
@@ -66,6 +81,34 @@ object QBankCategory {
      * আগে নেস্টেড নামে "ব্যাংক" থাকলেই বিসিএসের কার্ডও "ব্যাংক" চিপে চলে আসত।
      * নিজের নামে কিছু না মিললে (যেমন "সিনিয়র অফিসার") নেস্টেড নাম (প্রতিষ্ঠান) দেখে আগের মতোই মেলানো হয়।
      */
+    /**
+     * একটা পদবীর নাম থেকে Job বাকেটের প্রমাণ (কীওয়ার্ড মিললে বাকেট, না মিললে null)।
+     * নিয়ম (মালিক, 2026-12-05): কম্পিউটার+হিসাব দুটোই নামে থাকলে কম্পিউটার অপারেটর;
+     * হিসাব/ক্যাশিয়ার থাকলে হিসাব সহকারি; নিরাপত্তা প্রহরী আলাদা; ২০ গ্রেডের পরিচিত
+     * পদ (অফিস সহায়ক/পরিচ্ছন্নতাকর্মী/মালি/ওয়ার্ড বয়/বার্তা বাহক) অফিস সহায়ক বাকেটে।
+     */
+    fun bucketEvidence(postName: String): String? {
+        val n = postName.trim().lowercase()
+        val security = postName.contains("নিরাপত্তা প্রহরী") || postName.contains("নিরাপত্তা কর্মী") ||
+            n.contains("security guard")
+        if (security) return SECURITY
+        val computerish = postName.contains("কম্পিউটার") || postName.contains("মুদ্রাক্ষরিক") ||
+            postName.contains("সাঁটলিপিকার") || postName.contains("সাঁট-মুদ্রাক্ষরিক") ||
+            postName.contains("ডেটা এন্ট্রি") || postName.contains("টাইপিস্ট") || postName.contains("স্টেনো") ||
+            n.contains("computer") || n.contains("typist") || n.contains("stenographer") || n.contains("data entry")
+        val accountsish = postName.contains("হিসাব") || postName.contains("ক্যাশিয়ার") ||
+            n.contains("account") || n.contains("cashier")
+        if (computerish && accountsish) return COMPUTER
+        if (accountsish) return ACCOUNTS
+        val office20 = postName.contains("অফিস সহায়ক") || postName.contains("পরিচ্ছন্নতা") ||
+            postName.contains("মালি") || postName.contains("ওয়ার্ড বয়") || postName.contains("বার্তা বাহক") ||
+            n.contains("office support")
+        if (office20) return OFFICE
+        if (computerish || postName.contains("অফিস সহকারী") || postName.contains("অফিস সহকারি") ||
+            n.contains("office assistant")) return COMPUTER
+        return null
+    }
+
     fun matches(names: List<String>, category: String): Boolean {
         fun hit(cat: String) = names.any { nameMatches(it, cat) }
         // নার্সিং ক্যাটাগরি: কার্ডের নিজের নাম আগে, না মিললে নেস্টেড নাম
@@ -75,19 +118,24 @@ object QBankCategory {
             return if (ownCat != null) ownCat == category else hit(category)
         }
         val ownName = names.firstOrNull().orEmpty()
-        val ownCategory = NAMED.firstOrNull { nameMatches(ownName, it) }
+        val officerish = ownName.contains("অফিসার") || ownName.lowercase().contains("officer")
+        // নিজের নামে নামযুক্ত ক্যাটাগরি মিললে সেটাই চূড়ান্ত — তবে "ব্যাংক" শব্দ শুধু প্রতিষ্ঠান-ঘেঁষা
+        // নামে থাকলেই ব্যাংক অফিসার নয়: বাকেট-প্রমাণ থাকা ১৬ গ্রেডের পদ ব্যাংক বাকেটে যাবে না
+        var ownCategory = NAMED.firstOrNull { nameMatches(ownName, it) }
+        if (ownCategory == "ব্যাংক" && !officerish && bucketEvidence(ownName) != null) ownCategory = null
+        if (ownCategory != null) return category == ownCategory
+        // বাকেট-প্রমাণ (নিজের নামে বা নেস্টেড পদবীর নামে) থাকলে Job বাকেটই চূড়ান্ত
+        val evidence = names.mapNotNull { bucketEvidence(it) }.toSet()
+        if (evidence.isNotEmpty()) return category in evidence
+        // প্রমাণ না থাকলে নেস্টেড নামে নামযুক্ত ক্যাটাগরি (যেমন "সিনিয়র অফিসার" + ব্যাংক প্রতিষ্ঠান)
+        val nestedCategory = NAMED.firstOrNull { cat -> names.drop(1).any { nameMatches(it, cat) } }
+        if (nestedCategory != null) return category == nestedCategory
+        // কোনো প্রমাণই নেই: অজানা ১৬-১৯ গ্রেডের অফিস পদ ধরে কম্পিউটার অপারেটর বাকেট (catch-all)
         return when (category) {
-            in NAMED -> if (ownCategory != null) ownCategory == category else hit(category)
-            // ── FIX: আগে GRADE = "কোনো নামযুক্ত ক্যাটাগরিতেই মেলেনি"। ফলে একটা বড় পদবীর (যেমন "অফিস সহকারী কাম
-            // কম্পিউটার অপারেটর", ১১ প্রতিষ্ঠান) শুধু একটা প্রতিষ্ঠানের নামে "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়"
-            // থাকলেই পুরো পদবী "প্রাথমিক" চিপে চলে যেত, "১৬-২০ গ্রেড"-এ আর আসত না (৬২৩টা লিখিত প্রশ্নসহ গায়েব)।
-            // এখন: কার্ডের নিজের নামে কোনো নামযুক্ত ক্যাটাগরি না মিললে এবং অন্তত একটা নেস্টেড নাম (প্রতিষ্ঠান)
-            // কোনো নামযুক্ত ক্যাটাগরিতেই না পড়লে (বা নেস্টেড নামই না থাকলে) কার্ডটা GRADE-এও আসে।
-            // বিসিএস/প্রাথমিক/নিবন্ধন/ব্যাংক চিপের নিয়ম আগের মতোই — তাই আগের কোনো কার্ড কোনো চিপ থেকে সরে না,
-            // শুধু GRADE-এ আরও কিছু যোগ হতে পারে (GRADE-এর আগের সব কার্ড এখনও থাকে)। ──
-            GRADE    -> ownCategory == null && names.drop(1).let { nested ->
-                nested.isEmpty() || nested.any { n -> NAMED.none { nameMatches(n, it) } }
-            }
+            COMPUTER -> true
+            GRADE    -> true
+            in NAMED -> false
+            in JOB_ALL -> false
             else     -> true
         }
     }
