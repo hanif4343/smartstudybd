@@ -35,7 +35,6 @@ import com.hanif.smartstudy.ui.shared.ReportDialog
 import com.hanif.smartstudy.util.TtsManager
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -347,42 +346,42 @@ private fun QBankExamPaperScreenImpl(
     val paperYear = remember(questions) { questions.firstOrNull { it.year.isNotBlank() }?.year.orEmpty() }
 
     Column(Modifier.fillMaxSize().background(PaperBg)) {
-        // ── হেডার: পদবী (মূল শিরোনাম) + প্রতিষ্ঠান (pill) + সাল (চিপ) + মোট প্রশ্ন —
-        // অ্যাপের QBank থিম-গ্র্যাডিয়েন্ট (#0891B2 → #0E7490), নিচে পাতলা সোনালি লাইন।
-        // লিস্ট ও শিট — দুই ভিউতেই একই হেডার। ──
+        // ── হেডার: মাঝখানে পেপারের হেডিং — প্রতিষ্ঠান, তার নিচে পদ, তার নিচে সাল + মোট প্রশ্ন
+        // (ছাপা কাগজ + ডেমো অনুযায়ী); "টেস্ট দিন" বাটন হেডারে নেই — নিচের বারে গেছে।
+        // অ্যাপের QBank থিম-গ্র্যাডিয়েন্ট (#0891B2 → #0E7490), নিচে পাতলা সোনালি লাইন। ──
         Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(HeaderTop, HeaderBottom)))
-                .padding(start = 4.dp, end = 18.dp, top = 4.dp, bottom = 8.dp)
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.Filled.ArrowBack, contentDescription = "ব্যাক", tint = HeaderCream)
                 }
-                // ── ওপরে পদবী (মূল শিরোনাম); পদবী না থাকলে প্রতিষ্ঠানই শিরোনাম ──
-                Column(Modifier.weight(1f)) {
+                // ── মাঝখানে হেডিং (ব্যাক বাটনের বিপরীতে ডানে সমান ফাঁকা, যাতে সত্যিই মাঝখানে বসে) ──
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val showBoth = showInstitution && institutionName.isNotBlank() && postName.isNotBlank()
                     Text(
-                        text = postName.ifBlank { institutionName },
-                        color = HeaderCream, fontSize = 19.sp, fontWeight = FontWeight.Bold
+                        text = if (showBoth) institutionName else postName.ifBlank { institutionName },
+                        color = HeaderCream, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                     )
-                    // ── তার নিচে সুন্দর করে প্রতিষ্ঠান (pill) ──
-                    if (postName.isNotBlank() && institutionName.isNotBlank()) {
-                        Spacer(Modifier.height(5.dp))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .border(1.dp, Color(0xFFFFE9A8).copy(alpha = 0.55f), RoundedCornerShape(50))
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "🏛 $institutionName",
-                                color = Color(0xFFFFE9A8), fontSize = 12.sp, fontWeight = FontWeight.Medium
-                            )
-                        }
+                    if (showBoth) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = postName,
+                            color = Color(0xFFFFE9A8), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
                         Text(text = "প্রশ্নব্যাংক · ${questions.size} প্রশ্ন", color = HeaderSub, fontSize = 12.sp)
                         if (paperYear.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
@@ -401,30 +400,12 @@ private fun QBankExamPaperScreenImpl(
                         }
                     }
                 }
-                // ── পত্রের টেস্ট বাটন: হেডারের কোণায় (আগে নিচে ভাসমান ছিল) ──
-                if (onPaperTest != null) {
-                    Button(
-                        onClick = onPaperTest,
-                        enabled = !paperTestLoading,
-                        shape = RoundedCornerShape(50.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.20f),
-                            disabledContainerColor = Color.White.copy(alpha = 0.10f),
-                            contentColor = Color.White,
-                            disabledContentColor = Color.White.copy(alpha = 0.6f)
-                        )
-                    ) {
-                        Text(
-                            if (paperTestLoading) (paperTestProgress ?: "প্রশ্ন তৈরি হচ্ছে...") else "▶ টেস্ট দিন",
-                            fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White
-                        )
-                    }
-                }
+                Spacer(Modifier.width(48.dp))
             }
             if (!paperTestError.isNullOrBlank()) {
                 Text(paperTestError, color = Color(0xFFFFCDD2), fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp))
             }
             Divider(color = GoldAccent, thickness = 1.dp, modifier = Modifier.padding(top = 8.dp))
         }
@@ -536,6 +517,28 @@ private fun QBankExamPaperScreenImpl(
             item { Spacer(Modifier.height(24.dp)) }
         }
         }  // else (কার্ড-ভিউ)
+
+        // ── নিচের বার: শুধু একটা বড় মাঝখানের "▶ টেস্ট দিন" বাটন — চাপ দিলে লিখিত
+        // প্রশ্ন MCQ আকারে টেস্ট শুরু হয়; এই বারে প্রশ্ন সংখ্যা বা টাইমার নেই ──
+        if (onPaperTest != null) {
+            Column(Modifier.fillMaxWidth().background(PaperBg)) {
+                Divider(color = GoldAccent, thickness = 1.dp)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(HeaderTop, HeaderBottom)))
+                        .clickable(enabled = !paperTestLoading) { onPaperTest() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (paperTestLoading) (paperTestProgress ?: "প্রশ্ন তৈরি হচ্ছে...") else "▶ টেস্ট দিন",
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White
+                    )
+                }
+            }
+        }
     }
 
     reportTarget?.let { q ->
@@ -574,8 +577,8 @@ private fun ExamSerialCard(
         resolvePaperLayout(heading, first.formatStyle, first.optionA.isNotBlank(), isEnglish)
     }
     // ── নম্বর-কলাম সব জায়গায় এক প্রস্থ (36.dp) — প্রশ্নের লেখা এক লাইনে শুরু হয়;
-    // সেপারেটর সব জায়গায় "।"; ইংরেজিতে ল্যাটিন নম্বর ──
-    val serialText = (if (isEnglish) paperEn(serialNo) else paperBn(serialNo)) + "।"
+    // সেপারেটর: বাংলা "।", ইংরেজি "." (শূন্য ছাড়া — "6.") ──
+    val serialText = if (isEnglish) paperEn(serialNo, 1) + "." else paperBn(serialNo) + "।"
 
     if (isAdmin && serial.size > 1) {
         Text(
@@ -661,7 +664,7 @@ private fun ExamSerialCard(
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                                 Text(
-                                    text = (labels.getOrNull(idx) ?: "${idx + 1}") + ")",
+                                    text = (labels.getOrNull(idx) ?: "${idx + 1}") + if (isEnglish) "." else ")",
                                     fontWeight = FontWeight.Bold, color = Color(0xFF8A6D1D),
                                     modifier = Modifier.width(36.dp)
                                 )
@@ -708,7 +711,7 @@ private fun ExamSerialCard(
                             // ── অনুচ্ছেদ/প্যারাগ্রাফে সাব-নম্বর দেখানো হয় না ──
                             if (!isParagraph) {
                                 Text(
-                                    text = (labels.getOrNull(idx) ?: "${idx + 1}") + ")",
+                                    text = (labels.getOrNull(idx) ?: "${idx + 1}") + if (isEnglish) "." else ")",
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF8A6D1D),
                                     modifier = Modifier.width(36.dp)
@@ -780,14 +783,9 @@ private fun PaperBanner(top: String, mid: String, count: Int, year: String) {
     val solutionStyle = !LocalPaperHideAnswers.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (top.isNotBlank()) {
-            if (solutionStyle) {
-                Box(Modifier.fillMaxWidth().background(Color.Black).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    Text(text = top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
-                }
-            } else {
-                Text(text = top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextMain,
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            }
+            // ── কালো ব্যান্ড বাদ (মালিকের নির্দেশ) — সবসময় মাঝখানে সাধারণ শিরোনাম ──
+            Text(text = top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextMain,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         if (mid.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -1020,8 +1018,9 @@ private fun buildSheetEntries(questions: List<QuestionItem>): List<SheetEntry> {
     val out = ArrayList<SheetEntry>()
     val present = questions.map { subjectLabelOf(it) }.toSet()
     val order = WRITTEN_SUBJECT_ORDER.filter { it in present } + (if ("অন্যান্য" in present) listOf("অন্যান্য") else emptyList())
+    // ── পুরো পেপারে একটাই ধারাবাহিক গোনা — বিষয় বদলালে নতুন করে শুরু নয় (মালিকের নিয়ম) ──
+    var no = 0
     for (label in order) {
-        var no = 0   // বইয়ের মতো প্রতি বিষয়ে নম্বর ১ থেকে নতুন করে
         val qs = questions.filter { subjectLabelOf(it) == label }
         out.add(SheetEntry(0, emptyList(), label, label, qs.size))          // বিষয়ের শিরোনাম
         val groups = qs.filter { it.isGrouped() }.groupBy { it.groupId }
@@ -1056,54 +1055,6 @@ private fun SheetText(
     modifier = modifier, fontSize = fontSize, fontWeight = fontWeight, color = color, lineHeight = lineHeight,
     textAlign = textAlign, textDecoration = textDecoration
 )
-
-/**
- * সাদা পাতার শীর্ষ — দুই ডকুমেন্টে দুই রকম:
- *  • শুধু প্রশ্ন (solutionStyle = false): ছাপা প্রশ্নপত্র — মাঝখানে প্রতিষ্ঠান, নিচে পদ,
- *    বামে "লিখিত পরীক্ষা" ডানে প্রশ্ন-সংখ্যা, তারপর মোটা রেখা।
- *  • উত্তরসহ (solutionStyle = true): জব-সল্যুশন বইয়ের পৃষ্ঠা — কালো ব্যান্ডে প্রতিষ্ঠানের
- *    নাম (সাদা লেখা), নিচে আন্ডারলাইনে পদের নাম।
- */
-@Composable
-private fun SheetTitleBlock(institutionName: String, postName: String, showInstitution: Boolean, total: Int, solutionStyle: Boolean, modifier: Modifier = Modifier) {
-    val both = showInstitution && institutionName.isNotBlank() && postName.isNotBlank()
-    val top = if (both) institutionName else postName.ifBlank { institutionName }
-    val mid = if (both) postName else ""
-    Column(
-        modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (solutionStyle) {
-            Box(
-                Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 8.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
-            }
-            if (mid.isNotBlank()) {
-                Spacer(Modifier.height(7.dp))
-                Text("পদের নাম: $mid", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
-                    textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline)
-            }
-            Spacer(Modifier.height(5.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text("প্রশ্ন: ${paperBn(total, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
-            }
-        } else {
-            Text(top, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SheetInk, textAlign = TextAlign.Center)
-            if (mid.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(mid, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SheetInk, textAlign = TextAlign.Center)
-            }
-            Spacer(Modifier.height(7.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text("প্রশ্ন: ${paperBn(total, 1)}টি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SheetInk)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Divider(color = SheetInk, thickness = 1.2.dp)
-    }
-}
 
 /**
  * শিটের বিন্যাস — দুটো ক্রম:
@@ -1275,7 +1226,6 @@ private fun PaperSheetView(
     // বইয়ের মতো বিষয়ের শিরোনাম কলামের ভেতরেই বসে (পুরো প্রস্থ জুড়ে নয়)
     val fullWidth = remember(entries) { entries.map { false } }
     val rowOrder = com.hanif.smartstudy.util.QBankPaperViewStore.rowOrder
-    var titleH by remember { mutableStateOf(0) }
 
     BoxWithConstraints(modifier.fillMaxWidth().background(PaperBg)) {
         // শুধু-প্রশ্ন মোড: মূল প্রশ্নপত্রের মতো সহজ এক কলাম (দুই কলাম নয়)
@@ -1288,9 +1238,8 @@ private fun PaperSheetView(
             ) {
                 Box(Modifier.weight(1f).fillMaxWidth()                ) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                        SheetTitleBlock(institutionName, postName, showInstitution, questions.size,
-                            solutionStyle = !hide,
-                            modifier = Modifier.onSizeChanged { titleH = it.height })
+                        // ── কাগজের ভেতরের ডুপ্লিকেট টাইটেল বার (কালো ব্যান্ড) বাদ — হেডিং এখন
+                        // উপরের অ্যাপ-হেডারেই মাঝখানে (প্রতিষ্ঠান, পদ, সাল) ──
                         if (!hide) {
                             // উত্তরসহ মোড: এক কলামে উপর থেকে নিচে স্ক্রল — দুই কলামের পাতা-ফিটিংয়ে লেখা ওভারল্যাপ হচ্ছিল
                             Column(
@@ -1336,7 +1285,8 @@ private fun SheetEntryView(
     if (e.headLabel != null) {
         // সল্যুশন-বইয়ের মতো: মাঝখানে বোল্ড আন্ডারলাইন বিষয়ের নাম (দাগ/সংখ্যা নয়)
         Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp), contentAlignment = Alignment.Center) {
-            Text(e.headLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
+            // ── ছাপা কাগজের মতো: ইংরেজি অংশের ডিভাইডার "ইংরেজি অংশ" ──
+            Text(if (e.headLabel == "ইংরেজি") "ইংরেজি অংশ" else e.headLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SheetInk,
                 textDecoration = TextDecoration.Underline)
         }
     } else {
@@ -1362,7 +1312,8 @@ private fun SheetEntryBody(
         val isParagraph = paperNormHeading(heading).contains("paragraph") || heading.contains("অনুচ্ছেদ")
         // হেডিং — একবারই
         Row(verticalAlignment = Alignment.Top) {
-            Text("${if (isEnglishSubject) paperEn(e.no, 1) else paperBn(e.no, 1)}।", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SheetInk,
+            // ── ধারাবাহিক গোনা: বাংলা "০১।", ইংরেজি বাংলা-শেষের পরের নম্বর থেকে "6." ──
+            Text(if (isEnglishSubject) paperEn(e.no, 1) + "." else paperBn(e.no) + "।", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SheetInk,
                 modifier = Modifier.width(36.dp))
             SheetText(
                 text = paperHeadingBase(heading), fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -1380,7 +1331,7 @@ private fun SheetEntryBody(
                         modifier = Modifier.padding(top = 6.dp))
                 }
                 if (!hide) {
-                    val answerLine = "উ. " + items.joinToString("   ") { "${it.question.trim()} ${it.answer.trim()}" }
+                    val answerLine = "Answer: " + items.joinToString("   ") { "${it.question.trim()} ${it.answer.trim()}" }
                     SheetText(text = answerLine, fontSize = 12.sp, lineHeight = 17.sp, color = SheetInk,
                         modifier = Modifier.padding(top = 6.dp))
                 }
@@ -1410,12 +1361,13 @@ private fun SheetEntryBody(
             }
             // ── pair / stack / mcq / fill / plain: ক. খ. গ. উপ-প্রশ্ন (অনুচ্ছেদে সাব-নম্বর নেই) ──
             else -> items.forEachIndexed { i, q ->
-                SheetSub(if (isParagraph) "" else "${sheetLabel(i, isEnglishSubject)}।", q, layout, math, hide, onBookmark, onSpeak, onReportTap)
+                // ── সাব-লেবেল: বাংলা "ক)", ইংরেজি "a." ──
+                SheetSub(if (isParagraph) "" else "${sheetLabel(i, isEnglishSubject)}${if (isEnglishSubject) "." else ")"}", q, layout, math, hide, onBookmark, onSpeak, onReportTap)
             }
         }
     } else {
         // একক প্রশ্ন: "২০।  প্রশ্ন … উ. উত্তর"
-        SheetSub("${if (isEnglishSubject) paperEn(e.no, 1) else paperBn(e.no, 1)}।", first, PaperLayout("plain"), math, hide, onBookmark, onSpeak, onReportTap)
+        SheetSub(if (isEnglishSubject) paperEn(e.no, 1) + "." else paperBn(e.no) + "।", first, PaperLayout("plain"), math, hide, onBookmark, onSpeak, onReportTap)
     }
 }
 
@@ -1512,7 +1464,16 @@ private fun SheetSub(
                         paperOptionsLine(q)?.let { SheetText(text = "অপশন: $it", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft) }
                     }
                     if (!hide && q.answer.isNotBlank()) {
-                        SheetText(text = "উ. ${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk,
+                        // ── ছাপা নিয়ম: বাক্য/অনুবাদ → "➔", verb/preposition/পূরণ → "Answer:";
+                        // অনুচ্ছেদের মডেল-উত্তরে আগের "উ."-ই থাকে ──
+                        val ansLabel = when {
+                            layout.kind == "mcq" || layout.kind == "fill" -> "Answer: "
+                            layout.kind == "stack" && label.isNotBlank() -> "➔ "
+                            else -> "উ. "
+                        }
+                        SheetText(text = "$ansLabel${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk,
+                            // ── হ্যাংগিং ইনডেন্ট: উত্তর-লাইন প্রশ্নের লেখার চেয়ে একটু ভেতরে ──
+                            modifier = Modifier.padding(start = 8.dp),
                             // ── শূন্যস্থানে নিচের উত্তর-লাইন আন্ডারলাইন ──
                             textDecoration = if (layout.kind == "fill") TextDecoration.Underline else null)
                     }
