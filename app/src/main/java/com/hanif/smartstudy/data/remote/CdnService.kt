@@ -207,6 +207,26 @@ object CdnService {
             }
         }
 
+    /** Muse-বানানো প্রকাশিত derived MCQ (`derived-mcqs/<paperKey>.json`) — না থাকলে null */
+    suspend fun fetchDerivedMcqs(paperKey: String, version: Int): List<com.hanif.smartstudy.data.remote.DerivedMcq>? =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured()) return@withContext null
+            try {
+                val resp = client.newCall(requestBuilder("/derived-mcqs/$paperKey.json?v=$version").get().build()).execute()
+                val body = resp.body?.string() ?: ""
+                resp.close()
+                if (!resp.isSuccessful || body.isBlank()) return@withContext null
+                val arr = JsonParser.parseString(body).asJsonArray
+                arr.mapNotNull { el ->
+                    try { if (el.isJsonObject) gson.fromJson(el, com.hanif.smartstudy.data.remote.DerivedMcq::class.java) else null }
+                    catch (e: Exception) { null }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "fetchDerivedMcqs<$paperKey> error: ${e.message}")
+                null
+            }
+        }
+
     suspend inline fun <reified T> fetchTopicJson(sheetPath: String, topicId: String, hash: String): List<T>? =
         withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext null

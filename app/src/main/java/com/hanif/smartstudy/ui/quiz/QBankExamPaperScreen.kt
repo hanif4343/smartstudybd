@@ -236,7 +236,8 @@ fun QBankExamPaperScreen(
     hideAnswers     : Boolean = false,
     onPaperTest     : (() -> Unit)? = null,
     paperTestLoading: Boolean = false,
-    paperTestError  : String? = null
+    paperTestError  : String? = null,
+    paperTestProgress: String? = null
 ) {
     var hidden by remember(hideAnswers) { mutableStateOf(hideAnswers) }
     // ── সাধারণ QBank পেপারে: ইউজারের "শুধু প্রশ্ন | উত্তরসহ" টগল (স্থায়ী পছন্দ) ──
@@ -254,6 +255,7 @@ fun QBankExamPaperScreen(
             QBankExamPaperScreenImpl(
                 institutionName = institutionName, postName = postName, showInstitution = showInstitution,
                 onPaperTest = onPaperTest, paperTestLoading = paperTestLoading, paperTestError = paperTestError,
+                paperTestProgress = paperTestProgress,
                 questions = questions, isAdmin = isAdmin, onBack = onBack, onBookmark = onBookmark, onReport = onReport,
                 showAnswerModeToggle = false
             )
@@ -286,7 +288,8 @@ private fun QBankExamPaperScreenImpl(
     showAnswerModeToggle : Boolean = false,   // true হলে হেডারের নিচে "শুধু প্রশ্ন | উত্তরসহ" বার
     onPaperTest     : (() -> Unit)? = null,
     paperTestLoading: Boolean = false,
-    paperTestError  : String? = null
+    paperTestError  : String? = null,
+    paperTestProgress: String? = null
 ) {
     // ── FIX: এখন subjectId-কে সরাসরি (Room reference-নাম না) ৪-বাকেট কনসোলিডেশন
     // ম্যাপ দিয়ে রেজল্ভ করা হয় — written অংশে সবসময় ঠিক ৪টা সাবজেক্ট-ট্যাবই দেখাবে
@@ -394,7 +397,7 @@ private fun QBankExamPaperScreenImpl(
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        if (paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন",
+                        if (paperTestLoading) (paperTestProgress ?: "প্রশ্ন তৈরি হচ্ছে...") else "▶ টেস্ট দিন",
                         fontWeight = FontWeight.Bold
                     )
                 }

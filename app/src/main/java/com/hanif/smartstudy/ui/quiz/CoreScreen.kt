@@ -422,7 +422,8 @@ fun CoreScreen(
                 onReport        = { idx, issue -> viewModel.reportQuestion(idx, issue) },
                 onPaperTest     = { viewModel.startPaperTest() },
                 paperTestLoading = state.paperTestLoading,
-                paperTestError  = state.paperTestError
+                paperTestError  = state.paperTestError,
+                paperTestProgress = state.paperTestProgress
             )
             }
             if (qbankTwoPart) {

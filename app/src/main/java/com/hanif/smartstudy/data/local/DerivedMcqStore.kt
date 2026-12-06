@@ -19,7 +19,7 @@ class DerivedMcqStore(private val context: Context) {
     companion object {
         private val KEY = stringPreferencesKey("derived_mcq_json")
         // v2: পুরনো ভুল skip গুলো বাতিল — নতুন নিয়মে আবার চেষ্টা হবে
-        private val SKIP_KEY = stringPreferencesKey("derived_mcq_skipped_json_v2")
+        private val SKIP_KEY = stringPreferencesKey("derived_mcq_skipped_json_v3")
     }
 
     suspend fun getAll(): Map<String, DerivedMcq> {

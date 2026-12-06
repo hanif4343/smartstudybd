@@ -833,7 +833,8 @@ fun QuestionListScreen(
                     onPaperTest = if (mode == StudyMode.QBANK && vmState.activeQBankMt == null) {
                         { viewModel.startPaperTest() }
                     } else null,
-                    paperTestLoading = vmState.paperTestLoading
+                    paperTestLoading = vmState.paperTestLoading,
+                    paperTestProgress = vmState.paperTestProgress
                 )
             },
             snackbarHost = { SnackbarHost(moveSnackbarHostState) }
@@ -2384,6 +2385,7 @@ private fun QuestionTopBar(
     onToggleQbankPaper      : (() -> Unit)? = null,
     onPaperTest             : (() -> Unit)? = null,
     paperTestLoading        : Boolean = false,
+    paperTestProgress       : String? = null,
     qbankPaperEnabled       : Boolean = false,
     qbankPaperExpanded      : Boolean = false,
     qbankPaperCount         : Int = 0,
@@ -2475,7 +2477,7 @@ private fun QuestionTopBar(
                         }
                         if (mode == StudyMode.QBANK && onPaperTest != null) {
                             DropdownMenuItem(
-                                text = { Text(if (paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                text = { Text(if (paperTestLoading) (paperTestProgress ?: "প্রশ্ন তৈরি হচ্ছে...") else "▶ টেস্ট দিন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
                                 onClick = { adminMenuOpen = false; onPaperTest() }
                             )
                         }

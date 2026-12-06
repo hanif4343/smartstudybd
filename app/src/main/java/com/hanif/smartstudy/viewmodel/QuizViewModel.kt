@@ -70,6 +70,7 @@ data class QuizUiState(
     val qbmtError            : String?            = null,
     val activeQBankMt        : com.hanif.smartstudy.util.QBankModelTestEngine.Active? = null,
     val paperTestLoading     : Boolean            = false,
+    val paperTestProgress    : String?            = null,
     val paperTestReturn      : List<QuestionItem> = emptyList(),
     val paperTestError       : String?            = null,
     val isModelTestZone      : Boolean            = false,   // Model Test list (test 1,2,3...) দেখানো হচ্ছে
@@ -1646,36 +1647,59 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * Written প্রশ্নগুলোর জন্য যাচাই-পাস করা derived MCQ আইটেম।
      * generateMissing=false হলে শুধু ক্যাশ থেকে আসে (পেজিনেশনে AI ডাকা হয় না)।
      */
-    private suspend fun derivedItemsFor(written: List<QuestionItem>, generateMissing: Boolean, limit: Int = 12): List<QuestionItem> {
+    private suspend fun derivedItemsFor(
+        written: List<QuestionItem>,
+        generateMissing: Boolean,
+        limit: Int = 12,
+        attempts: Int = 1,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): List<QuestionItem> {
         if (written.isEmpty()) return emptyList()
         val cached = derivedMcqStore.getAll().toMutableMap()
-        val skipped = derivedMcqStore.getSkipped()
+        val skipped = derivedMcqStore.getSkipped().toMutableSet()
+        fun resolvedCount() = written.count { it.id in cached || it.id in skipped }
+        onProgress?.invoke(resolvedCount(), written.size)
         val keys = session.getAiApiKeys()
-        if (generateMissing && keys.hasAnyKey()) {
-            val missing = written.filter { it.id !in cached && it.id !in skipped }.take(limit)
-            val made = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
-            val newSkipped = mutableListOf<String>()
-            missing.chunked(4).forEach { chunk ->
-                kotlinx.coroutines.coroutineScope {
-                    chunk.map { q ->
-                        async(Dispatchers.IO) {
-                            q.id to com.hanif.smartstudy.data.remote.DerivedMcqService.generateResult(q, keys)
-                        }
-                    }.forEach { d ->
-                        val (qid, result) = d.await()
-                        when (result) {
-                            is com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Ok -> made.add(result.mcq)
-                            com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Skip -> newSkipped.add(qid)
-                            com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Retry -> Unit
+        if (generateMissing) {
+            var round = 0
+            while (round < attempts) {
+                val missingAll = written.filter { it.id !in cached && it.id !in skipped }
+                // API key না থাকলেও কারক নিয়মে লোকালি বানানো যায়
+                val missing = (if (keys.hasAnyKey()) missingAll
+                    else missingAll.filter { it.groupHeading.contains("কারক") }).take(limit)
+                if (missing.isEmpty()) break
+                val chunks = missing.chunked(2)
+                chunks.forEachIndexed { chunkIdx, chunk ->
+                    val chunkMade = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
+                    val chunkSkipped = mutableListOf<String>()
+                    coroutineScope {
+                        chunk.map { q ->
+                            async(Dispatchers.IO) {
+                                q.id to com.hanif.smartstudy.data.remote.DerivedMcqService.generateResult(q, keys)
+                            }
+                        }.forEach { d ->
+                            val (qid, result) = d.await()
+                            when (result) {
+                                is com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Ok -> chunkMade.add(result.mcq)
+                                com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Skip -> chunkSkipped.add(qid)
+                                com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Retry -> Unit
+                            }
                         }
                     }
+                    if (chunkMade.isNotEmpty()) {
+                        derivedMcqStore.putAll(chunkMade)
+                        chunkMade.forEach { cached[it.sourceQuestionId] = it }
+                    }
+                    if (chunkSkipped.isNotEmpty()) {
+                        derivedMcqStore.putSkipped(chunkSkipped)
+                        skipped.addAll(chunkSkipped)
+                    }
+                    onProgress?.invoke(resolvedCount(), written.size)
+                    if (chunkIdx < chunks.lastIndex) delay(250)
                 }
+                round++
+                if (round < attempts && written.any { it.id !in cached && it.id !in skipped }) delay(1200)
             }
-            if (made.isNotEmpty()) {
-                derivedMcqStore.putAll(made)
-                made.forEach { cached[it.sourceQuestionId] = it }
-            }
-            if (newSkipped.isNotEmpty()) derivedMcqStore.putSkipped(newSkipped)
         }
         return written.mapNotNull { q -> cached[q.id]?.let { d ->
             com.hanif.smartstudy.data.remote.DerivedMcqService.toQuestionItem(q, d)
@@ -1691,7 +1715,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.paperTestLoading) return
         val paper = _state.value.questions
         if (paper.isEmpty()) return
-        _state.update { it.copy(paperTestLoading = true, paperTestError = null) }
+        _state.update { it.copy(paperTestLoading = true, paperTestError = null, paperTestProgress = "প্রশ্ন তৈরি হচ্ছে...") }
         viewModelScope.launch {
             try {
                 val realMcqs = paper.filter { q ->
@@ -1701,13 +1725,29 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 val written = paper.filter {
                     com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it)
                 }
-                val derived = derivedItemsFor(written, generateMissing = true, limit = Int.MAX_VALUE)
+                // Muse-বানানো প্রকাশিত derived MCQ থাকলে আগে সেগুলো — AI ডাকার দরকার পড়ে না
+                val remote = repo.fetchDerivedMcqsForPaper(paper.map { it.id })
+                if (remote.isNotEmpty()) {
+                    val byId = paper.associateBy { it.id }
+                    val clean = remote.mapNotNull { d ->
+                        byId[d.sourceQuestionId]?.let { q ->
+                            com.hanif.smartstudy.data.remote.DerivedMcqService.sanitizeRemote(q, d)
+                        }
+                    }
+                    if (clean.isNotEmpty()) derivedMcqStore.putAll(clean)
+                }
+                val derived = derivedItemsFor(
+                    written, generateMissing = true, limit = Int.MAX_VALUE, attempts = 3,
+                    onProgress = { done, total ->
+                        _state.update { it.copy(paperTestProgress = "প্রশ্ন তৈরি হচ্ছে... $done/$total") }
+                    }
+                )
                 val testQs = mergeDerived(realMcqs, derived).map {
                     it.copy(answerState = AnswerState.Unanswered)
                 }
                 if (testQs.isEmpty()) {
                     _state.update {
-                        it.copy(paperTestLoading = false,
+                        it.copy(paperTestLoading = false, paperTestProgress = null,
                             paperTestError = "এই পত্রের টেস্টের প্রশ্ন তৈরি করা যায়নি — API সেট আছে কিনা দেখুন")
                     }
                     return@launch
@@ -1716,7 +1756,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         paperTestReturn = paper,
-                        paperTestLoading = false, paperTestError = null,
+                        paperTestLoading = false, paperTestError = null, paperTestProgress = null,
                         isQBankMtZone = false, mode = StudyMode.QBANK,
                         questions = testQs, totalQuestions = testQs.size, currentPage = 0,
                         isQuizActive = true, showResult = false, result = null, answeredCount = 0,
@@ -1732,7 +1772,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 Log.w("QuizVM", "startPaperTest failed: ${e.message}")
                 _state.update {
-                    it.copy(paperTestLoading = false,
+                    it.copy(paperTestLoading = false, paperTestProgress = null,
                         paperTestError = "টেস্ট তৈরি করা যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন")
                 }
             }

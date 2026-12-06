@@ -59,7 +59,7 @@ object TechniqueAiClient {
             .addHeader("Authorization", "Bearer $apiKey").addHeader("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(JSON_MT)).build()
         http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
+            if (!resp.isSuccessful) { Log.w(TAG, "AI HTTP ${resp.code}"); return null }
             val txt = resp.body?.string() ?: return null
             return JSONObject(txt).optJSONArray("choices")?.optJSONObject(0)
                 ?.optJSONObject("message")?.optString("content")?.trim()
@@ -75,7 +75,7 @@ object TechniqueAiClient {
         val req = Request.Builder().url(url).addHeader("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(JSON_MT)).build()
         http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
+            if (!resp.isSuccessful) { Log.w(TAG, "AI HTTP ${resp.code}"); return null }
             val txt = resp.body?.string() ?: return null
             return JSONObject(txt).optJSONArray("candidates")?.optJSONObject(0)
                 ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")?.trim()

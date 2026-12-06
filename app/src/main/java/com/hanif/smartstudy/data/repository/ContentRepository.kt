@@ -983,6 +983,19 @@ class ContentRepository(private val context: Context) {
         }
     }
 
+    /** পত্রের প্রকাশিত derived MCQ (Muse-বানানো) — না থাকলে খালি লিস্ট */
+    suspend fun fetchDerivedMcqsForPaper(ids: List<String>): List<com.hanif.smartstudy.data.remote.DerivedMcq> {
+        if (ids.isEmpty()) return emptyList()
+        return try {
+            val version = getCachedManifest()?.version ?: 0
+            com.hanif.smartstudy.data.remote.CdnService.fetchDerivedMcqs(qbankPaperKey(ids), version)
+                ?: emptyList()
+        } catch (e: Exception) {
+            Log.w("ContentRepository", "fetchDerivedMcqsForPaper failed: ${e.message}")
+            emptyList()
+        }
+    }
+
     /** প্রশ্নপত্রের তালিকা দেখানোর সময় ব্যাকগ্রাউন্ডে CDN পত্র এনে রাখা — ট্যাপ করলেই যেন খুলে যায় (GAS নয়, শুধু CDN) */
     suspend fun prefetchQBankPaper(ids: List<String>): Unit = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext

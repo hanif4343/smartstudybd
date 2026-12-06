@@ -7,11 +7,12 @@ import org.json.JSONObject
 import java.text.Normalizer
 
 /**
- * Written সাব-প্রশ্ন থেকে Model Test-এর জন্য MCQ বানানো।
+ * Written সাব-প্রশ্ন থেকে টেস্টের জন্য MCQ বানানো।
  *
  * AI (Groq → Mistral → Cerebras → Gemini, TechniqueAiClient) স্মার্ট প্রশ্ন গঠন +
- * কাছাকাছি-ভুল অপশন সাজায়; কিন্তু AI-র আউটপুট সরাসরি টেস্টে যায় না —
- * validate() পাস করলেই DerivedMcq হয়। যাচাই ব্যর্থ হলে null (প্রশ্ন বাদ)।
+ * প্রাসঙ্গিক ভুল অপশন সাজায়; কিন্তু সঠিক উত্তর AI বসায় না — অ্যাপ নিজে DB-র
+ * আসল উত্তর বসায়, তাই AI উত্তর বদলে দিলে যাচাই ফেল হওয়ার পথ বন্ধ।
+ * যাচাই পাস করলেই DerivedMcq হয়; ব্যর্থ হলে কারণসহ একবার মেরামতের চেষ্টা হয়।
  */
 data class DerivedMcq(
     val sourceQuestionId: String,
@@ -22,37 +23,60 @@ data class DerivedMcq(
 
 object DerivedMcqService {
 
-    private val NON_CONVERTIBLE = listOf(
-        "প্যারাগ্রাফ", "paragraph", "রচনা", "ভাব সম্প্রসারণ", "ভাব-সম্প্রসারণ", "সারমর্ম",
-        "পত্র লিখন", "অনুচ্ছেদ", "বাক্য রচনা", "বাক্য গঠন", "সমাধান করুন", "প্রমাণ কর"
+    private val NON_CONVERTIBLE_LONG = listOf(
+        "প্যারাগ্রাফ", "paragraph", "write a paragraph", "write paragraph",
+        "ভাব সম্প্রসারণ", "ভাব-সম্প্রসারণ", "ভাবসম্প্রসারণ", "সারমর্ম",
+        "পত্র লিখন", "অনুচ্ছেদ", "প্রমাণ কর", "essay"
     )
 
-    /**
-     * MCQ-র সঠিক অপশন হিসেবে ব্যবহারযোগ্য উত্তর-অংশ।
-     * বাগধারা: "(অর্থ): বাক্য" → অর্থ; phrases: "অর্থ — বাক্য" → অর্থ।
-     */
-    fun effectiveAnswer(q: QuestionItem): String {
-        val a = q.answer.trim()
+    /** উত্তরের প্রথম অর্থবহ অংশ — বাগধারার বাক্য/উদাহরণ অংশ বাদ */
+    private fun answerSegment(q: QuestionItem): String {
+        var a = q.answer.trim()
         if (a.startsWith("(")) {
             val end = a.indexOf(')')
             if (end > 1) return a.substring(1, end).trim()
         }
-        val dash = a.indexOf(" — ")
-        if (dash > 0) return a.substring(0, dash).trim()
+        var cut = a.length
+        for (marker in listOf("\n", "বাক্য:", "বাক্য :", "উদাহরণ:", " — ", " – ")) {
+            val idx = a.indexOf(marker)
+            if (idx > 0) cut = minOf(cut, idx)
+        }
+        a = a.substring(0, cut).trim().trim(':', '：')
         return a
     }
+
+    /** "শুধু / মাত্র" জাতীয় বিকল্প উত্তর — প্রতিটা আলাদা বিকল্প */
+    private fun answerAlternatives(segment: String): List<String> {
+        val parts = segment.split(Regex("\\s+/\\s+")).map { it.trim() }.filter { it.isNotBlank() }
+        return if (parts.size > 1 && parts.all { it.length <= 40 }) parts else listOf(segment)
+    }
+
+    /** MCQ-র সঠিক অপশন হিসেবে ব্যবহারযোগ্য উত্তর */
+    fun effectiveAnswer(q: QuestionItem): String =
+        answerAlternatives(answerSegment(q)).firstOrNull()?.trim().orEmpty()
+
+    private fun allAnswerAlternatives(q: QuestionItem): List<String> =
+        answerAlternatives(answerSegment(q))
 
     /** AI ডাকার আগেই বাদ: লম্বা উত্তর/রচনামূলক প্রশ্ন MCQ হয় না */
     fun isConvertibleCandidate(q: QuestionItem): Boolean {
         if (!q.isWritten()) return false
         if (q.question.isBlank() || q.answer.isBlank()) return false
         if (effectiveAnswer(q).length > 120) return false
-        val text = (q.groupHeading + " " + q.question).lowercase()
-        if (NON_CONVERTIBLE.any { text.contains(it.lowercase()) }) return false
+        val h = q.groupHeading.lowercase()
+        val text = (h + " " + q.question).lowercase()
+        // অর্থসহ বাক্য/বাগধারা: বাক্য অংশ বাদ দিয়ে অর্থটা MCQ হয়
+        val meaningConvertible = h.contains("বাগধারা") || h.contains("অর্থসহ") ||
+            h.contains("phrase") || h.contains("phrases")
+        if (!meaningConvertible &&
+            (h.contains("বাক্য রচনা") || h.contains("বাক্য গঠন") ||
+                h.contains("make sentence") || h.contains("make sentences"))
+        ) return false
+        if (NON_CONVERTIBLE_LONG.any { text.contains(it.lowercase()) }) return false
         return true
     }
 
-    /** Ok = তৈরি হয়েছে; Skip = স্থায়ীভাবে হবে না (আবার AI ডাকার দরকার নেই); Retry = সাময়িক ব্যর্থতা */
+    /** Ok = তৈরি হয়েছে; Skip = স্থায়ীভাবে হবে না; Retry = সাময়িক ব্যর্থতা */
     sealed interface DeriveResult {
         data class Ok(val mcq: DerivedMcq) : DeriveResult
         data object Skip : DeriveResult
@@ -64,13 +88,20 @@ object DerivedMcqService {
 
     suspend fun generateResult(q: QuestionItem, keys: AiApiKeys): DeriveResult {
         if (!isConvertibleCandidate(q)) return DeriveResult.Skip
+        // কারক: নিয়ম নির্দিষ্ট — AI ছাড়াই নির্ভরযোগ্যভাবে বানানো যায়
+        karakFallback(q)?.let { return DeriveResult.Ok(it) }
         if (!keys.hasAnyKey()) return DeriveResult.Retry
-        val raw = TechniqueAiClient.ask(keys, buildPrompt(q), maxTokens = 500) ?: return DeriveResult.Retry
-        if (raw.contains("\"convertible\"") && raw.contains("false") && !raw.contains("\"options\"")) {
-            return DeriveResult.Skip
-        }
-        // যাচাই ব্যর্থ = সাময়িক (AI পরের বার ঠিক করতে পারে) — স্থায়ী Skip নয়
-        return validate(q, raw)?.let { DeriveResult.Ok(it) } ?: DeriveResult.Retry
+        val raw = TechniqueAiClient.ask(keys, buildPrompt(q), maxTokens = 1600)
+            ?: return DeriveResult.Retry
+        val first = validateDetailed(q, raw)
+        first.mcq?.let { return DeriveResult.Ok(it) }
+        if (first.skip) return DeriveResult.Skip
+        // যাচাই ব্যর্থ হলে কারণ জানিয়ে একবার মেরামতের চেষ্টা
+        val raw2 = TechniqueAiClient.ask(keys, buildRepairPrompt(q, raw, first.reason), maxTokens = 1600)
+            ?: return DeriveResult.Retry
+        val second = validateDetailed(q, raw2)
+        second.mcq?.let { return DeriveResult.Ok(it) }
+        return if (second.skip) DeriveResult.Skip else DeriveResult.Retry
     }
 
     private fun buildPrompt(q: QuestionItem): String = """
@@ -84,13 +115,29 @@ Written সাব-প্রশ্ন: ${q.question}
 
 নিয়ম:
 1. প্রশ্নটা পূর্ণ আকারে গঠন করো — heading + সাব-প্রশ্ন মিলিয়ে। যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না।
-2. ঠিক ৪টা অপশন দাও। সঠিক অপশনটা হুবহু উপরের "সঠিক উত্তর" হতে হবে।
-3. বাকি ৩টা ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
+2. শুধু ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
+3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
 4. প্রশ্নটা MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) convertible=false দাও।
 5. বিষয়ভিত্তিক অপশন-নিয়ম (ভুল অপশন বানান-কাছাকাছি নয়, প্রাসঙ্গিক হবে — যেন সহজে আন্দাজে ধরা না যায়):
 ${subjectSkill(q)}
 6. শুধু JSON দাও, অন্য কিছু নয়:
-{"convertible":true,"question":"...","options":["...","...","...","..."],"correctIndex":0}
+{"convertible":true,"question":"...","distractors":["...","...","..."]}
+""".trimIndent()
+
+    private fun buildRepairPrompt(q: QuestionItem, previousRaw: String, reason: String): String = """
+আগের উত্তরটা যাচাইয়ে ব্যর্থ হয়েছে। কারণ: $reason
+
+আগের উত্তর:
+$previousRaw
+
+নিচের Written সাব-প্রশ্নের জন্য আবার ঠিক করে দাও।
+গ্রুপ নির্দেশ (heading): ${q.groupHeading}
+Written সাব-প্রশ্ন: ${q.question}
+সঠিক উত্তর: ${effectiveAnswer(q)}
+${subjectSkill(q)}
+
+শুধু JSON দাও, অন্য কিছু নয়। ঠিক ৩টা ভুল অপশন দাও; সঠিক উত্তরটা ভুল অপশনের মধ্যে দেবে না:
+{"convertible":true,"question":"...","distractors":["...","...","..."]}
 """.trimIndent()
 
     private val SAMAS_NAMES = listOf(
@@ -98,10 +145,11 @@ ${subjectSkill(q)}
         "মধ্যপদলোপী বহুব্রীহি", "মধ্যপদলোপী কর্মধারয়", "উপপদ তৎপুরুষ", "নঞ তৎপুরুষ",
         "উপমান কর্মধারয়", "উপমিত কর্মধারয়", "রূপক কর্মধারয়", "ষষ্ঠী তৎপুরুষ", "অলুক তৎপুরুষ"
     )
-    private val KARAK_NAMES = listOf("কর্তৃকারক", "কর্তা কারক", "কর্মকারক", "কর্ম কারক", "করণকারক", "করণ কারক",
-        "সম্প্রদান", "অপাদান", "অধিকরণ", "সম্বন্ধ")
-    private val BIVOKTI_NAMES = listOf("শূন্য", "১মা", "প্রথমা", "২য়া", "দ্বিতীয়া", "৩য়া", "তৃতীয়া", "৪র্থী", "চতুর্থী",
-        "৫মী", "পঞ্চমী", "৬ষ্ঠী", "ষষ্ঠী", "৭মী", "সপ্তমী")
+    private val KARAK_STEMS = listOf("কর্তৃ", "কর্ম", "করণ", "সম্প্রদান", "অপাদান", "অধিকরণ", "সম্বন্ধ")
+    private val BIVOKTI_STEMS = listOf(
+        "শূন্য", "১মা", "প্রথমা", "২য়া", "দ্বিতীয়া", "৩য়া", "তৃতীয়া", "৪র্থী", "চতুর্থী",
+        "৫মী", "পঞ্চমী", "৬ষ্ঠী", "ষষ্ঠী", "৭মী", "সপ্তমী"
+    )
 
     /** বিষয়/ধরন অনুযায়ী অপশন বানানোর দক্ষতা — আসল পরীক্ষার MCQ ধাঁচ অনুসরণ করে */
     private fun subjectSkill(q: QuestionItem): String {
@@ -109,11 +157,11 @@ ${subjectSkill(q)}
         val subj = q.subject
         return when {
             h.contains("সমাস") ->
-                "সমাস: অপশন হবে আসল সমাসের নাম থেকে — দ্বন্দ্ব, কর্মধারয়, তৎপুরুষ, বহুব্রীহি, দ্বিগু, অব্যয়ীভাব (ও এদের প্রকার)। বানানো নাম (ত্রিগু, একগু, সাধারণ সমাস ইত্যাদি) একদম নয়। সঠিক উত্তরে ব্যাসবাক্য থাকলে অপশনগুলোতেও একই ধাঁচে ব্যাসবাক্য + (সমাসের নাম) রাখবে, ভুল অপশনে প্রাসঙ্গিক অন্য সমাসের নাম বসাবে।"
+                "সমাস: অপশন হবে আসল সমাসের নাম থেকে — দ্বন্দ্ব, কর্মধারয়, তৎপুরুষ, বহুব্রীহি, দ্বিগু, অব্যয়ীভাব (ও এদের প্রকার)। বানানো নাম (ত্রিগু, একগু, সাধারণ সমাস ইত্যাদি) একদম নয়। সঠিক উত্তরে ব্যাসবাক্য থাকলে ভুল অপশনেও একই ধাঁচে ব্যাসবাক্য + (সমাসের নাম) রাখবে, ভুল অপশনে প্রাসঙ্গিক অন্য সমাসের নাম বসাবে।"
             h.contains("কারক") ->
-                "কারক: অপশন হবে আসল কারক (কর্তৃ/কর্ম/করণ/সম্প্রদান/অপাদান/অধিকরণ/সম্বন্ধ) ও আসল বিভক্তি (শূন্য, ১মা–৭মী) দিয়ে। ভুল অপশনে হয় কারক বদলাবে নয় বিভক্তি বদলাবে — যেমন সঠিক 'কর্তৃকারকে শূন্য' হলে ভুল হবে 'কর্মকারকে শূন্য', 'করণে শূন্য', 'কর্তৃকারকে ৭মী'। 'একবচন/দ্বিবচন বিভক্তি' জাতীয় বানানো পরিভাষা নয়।"
-            h.contains("বাগধারা") ->
-                "বাগধারা: প্রশ্ন হবে '‘X’ বাগধারার অর্থ কোনটি?' সঠিক অপশন = দেওয়া অর্থ। ভুল অপশন: একটা আক্ষরিক অর্থ (শব্দ ধরে বোঝা অর্থ), একটা কাছাকাছি অর্থ, একটা বিপরীত/অন্য অর্থ — সবই অর্থ-বাক্যাংশ আকারে।"
+                "কারক: অপশন হবে আসল কারক ও আসল বিভক্তি দিয়ে — যেমন 'কর্মে শূন্য', 'করণে ৭মী', 'কর্তৃকারকে শূন্য'। ভুল অপশনে হয় কারক বদলাবে নয় বিভক্তি বদলাবে। 'একবচন/দ্বিবচন বিভক্তি' জাতীয় বানানো পরিভাষা নয়।"
+            h.contains("বাগধারা") || h.contains("অর্থসহ") ->
+                "বাগধারা: প্রশ্ন হবে '‘X’ বাগধারার অর্থ কোনটি?' ভুল অপশন: একটা আক্ষরিক অর্থ (শব্দ ধরে বোঝা অর্থ), একটা কাছাকাছি অর্থ, একটা বিপরীত/অন্য অর্থ — সবই অর্থ-বাক্যাংশ আকারে।"
             h.contains("বিপরীত") ->
                 "বিপরীত শব্দ: ভুল অপশন হবে মূল শব্দের সমার্থক/কাছাকাছি অর্থের শব্দ বা একই শ্রেণির অন্য শব্দ — যেন অর্থ না জানলে আন্দাজে ধরা না যায়।"
             h.contains("সন্ধি") ->
@@ -127,7 +175,7 @@ ${subjectSkill(q)}
             h.contains("verb", true) ->
                 "Right form of verb: অপশন হবে একই verb-এর বিভিন্ন রূপ (take, takes, took, taking, taken, will take) — tense/structure অনুযায়ী প্রাসঙ্গিক রূপগুলো।"
             h.contains("Translate", true) ->
-                "Translate: সঠিক বাক্যের পাশাপাশি ভুল বাক্যগুলোতে মাত্র একটা করে বদল থাকবে — tense, preposition, article বা শব্দের ক্রমে — যেন মনোযোগ না দিলে ধরা না যায়।"
+                "Translate: ভুল বাক্যগুলোতে সঠিক বাক্যের তুলনায় মাত্র একটা করে বদল থাকবে — tense, preposition, article বা শব্দের ক্রমে — যেন মনোযোগ না দিলে ধরা না যায়।"
             h.contains("phrases", true) || h.contains("phrase", true) ->
                 "Phrases: প্রশ্ন হবে phrase-টির অর্থ কোনটি; ভুল অপশন হবে কাছাকাছি অর্থের phrase-অর্থ, আক্ষরিক অর্থসহ।"
             subj.contains("পাটিগণিত") || subj.contains("বীজগণিত") || subj.contains("জ্যামিতি") || subj.contains("গণিত") ->
@@ -141,46 +189,166 @@ ${subjectSkill(q)}
         }
     }
 
-    private fun norm(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFC).lowercase()
-            .replace(Regex("[\\s]+"), " ")
-            .replace(Regex("\\s*\\+\\s*"), "+")
-            .trim().trim('.', '।', ',', ';', ':')
-
-    /** যাচাই: JSON ঠিক আছে কিনা, অপশন ৪টা আলাদা কিনা, সঠিক অপশন আসল উত্তরের সাথে মেলে কিনা, প্রশ্ন পূর্ণ কিনা */
-    fun validate(q: QuestionItem, raw: String): DerivedMcq? {
-        val jsonText = raw.substringAfter('{', "").let { if (it.isBlank()) raw else "{$it" }
-            .substringBeforeLast('}') + "}"
-        val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        if (!obj.optBoolean("convertible", false)) return null
-        val question = obj.optString("question").trim()
-        if (question.length < 8) return null
-        val arr = obj.optJSONArray("options") ?: return null
-        if (arr.length() != 4) return null
-        val options = (0 until 4).map { arr.optString(it).trim() }
-        if (options.any { it.isBlank() || it.length > 130 }) return null
-        if (options.map { norm(it) }.distinct().size != 4) return null
-        val correctIndex = obj.optInt("correctIndex", -1)
-        if (correctIndex !in 0..3) return null
-        if (norm(options[correctIndex]) != norm(effectiveAnswer(q))) return null
-        // বানানো পরিভাষা ঠেকানো: সমাস/কারকে অপশনের নাম আসল তালিকা থেকে হতে হবে
-        if (q.groupHeading.contains("সমাস")) {
-            if (options.any { opt -> SAMAS_NAMES.none { opt.contains(it) } }) return null
-        }
-        if (q.groupHeading.contains("কারক")) {
-            if (options.any { opt ->
-                KARAK_NAMES.none { opt.contains(it) } || BIVOKTI_NAMES.none { opt.contains(it) }
-            }) return null
-        }
-        // প্রশ্নে মূল সাব-প্রশ্নের অন্তত একটা মূল শব্দ থাকতে হবে (fill-blank হলে শূন্যস্থান)
-        val coreWords = q.question.split(Regex("[\\s,;:.।]+")).filter { it.length >= 3 }
-        val hasCore = question.contains("___") || question.contains("_") ||
-            coreWords.any { question.contains(it) }
-        if (!hasCore) return null
-        return DerivedMcq(q.id, question, options, correctIndex)
+    /** তুলনার জন্য শক্ত normalization: বাংলা সংখ্যা, যতিচিহ্ন, ফাঁকা — সব এক আকারে */
+    private fun norm(s: String): String {
+        var t = Normalizer.normalize(s, Normalizer.Form.NFC).lowercase()
+        t = t.map { ch -> if (ch in '০'..'৯') ('0' + (ch - '০')) else ch }.joinToString("")
+        t = t.replace(Regex("(?<=\\d),(?=\\d)"), "")
+        t = t.replace(Regex("\\s*\\+\\s*"), "+")
+        t = t.replace(Regex("\\s*/\\s*"), "/")
+        t = t.replace(Regex("[^\\p{L}\\p{M}\\p{N}+./-]"), " ")
+        return t.replace(Regex("\\s+"), "")
     }
 
-    /** DerivedMcq → Model Test ইঞ্জিনে ব্যবহারযোগ্য MCQ QuestionItem */
+    private fun shuffledOptions(q: QuestionItem, correct: String, distractors: List<String>): List<String> =
+        (distractors + correct).sortedBy { (q.id + "|" + it).hashCode() }
+
+    private fun targetWords(q: QuestionItem): List<String> {
+        val underlined = Regex("<u>(.*?)</u>", RegexOption.IGNORE_CASE).findAll(q.question)
+            .map { it.groupValues[1].replace(Regex("<[^>]+>"), "").trim() }
+            .filter { it.isNotBlank() }.toList()
+        if (underlined.isNotEmpty()) return underlined
+        val highlighted = Regex("_+([^_]+)_+").findAll(q.question)
+            .map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.toList()
+        if (highlighted.isNotEmpty()) return highlighted
+        val clean = q.question.replace(Regex("<[^>]+>"), " ")
+            .replace("_", " ").replace("*", " ")
+        return clean.split(Regex("[\\s,;:.।!?()\\[\\]{}'\"‘’“”]+"))
+            .filter { it.length >= 3 }
+    }
+
+    private data class Validation(val mcq: DerivedMcq?, val reason: String, val skip: Boolean = false)
+
+    private fun validateDetailed(q: QuestionItem, raw: String): Validation {
+        val jsonText = TechniqueAiClient.extractJson(raw)
+            ?: return Validation(null, "JSON পাওয়া যায়নি")
+        val obj = runCatching { JSONObject(jsonText) }.getOrNull()
+            ?: return Validation(null, "JSON পড়া যায়নি")
+        if (!obj.optBoolean("convertible", false)) {
+            return Validation(null, "convertible=false", skip = true)
+        }
+        val question = obj.optString("question").trim()
+        if (question.length < 8) return Validation(null, "প্রশ্ন খুব ছোট")
+        val correct = effectiveAnswer(q)
+        val alternatives = allAnswerAlternatives(q).map { norm(it) }.toSet()
+        val arr = obj.optJSONArray("distractors")
+        val distractors: List<String> = if (arr != null) {
+            (0 until arr.length()).map { arr.optString(it).trim() }
+        } else {
+            // পুরনো ধাঁচের options এলে সঠিকটা বাদ দিয়ে বাকিগুলো নেওয়া হয়
+            val opts = obj.optJSONArray("options")
+                ?: return Validation(null, "distractors নেই")
+            (0 until opts.length()).map { opts.optString(it).trim() }
+                .filter { norm(it) !in alternatives }
+        }
+        if (distractors.size != 3) return Validation(null, "ঠিক ৩টা ভুল অপশন নেই")
+        if (distractors.any { it.isBlank() || it.length > 130 }) {
+            return Validation(null, "ভুল অপশন ফাঁকা বা বেশি লম্বা")
+        }
+        if (distractors.map { norm(it) }.distinct().size != 3) {
+            return Validation(null, "ভুল অপশনগুলো আলাদা নয়")
+        }
+        if (distractors.any { norm(it) in alternatives }) {
+            return Validation(null, "ভুল অপশনের মধ্যে সঠিক উত্তর ঢুকে গেছে")
+        }
+        if (q.groupHeading.contains("সমাস")) {
+            if (distractors.any { opt -> SAMAS_NAMES.none { opt.contains(it) } }) {
+                return Validation(null, "সমাসের অপশনে আসল সমাসের নাম নেই")
+            }
+        }
+        if (q.groupHeading.contains("কারক")) {
+            if (distractors.any { opt ->
+                    KARAK_STEMS.none { opt.contains(it) } || BIVOKTI_STEMS.none { opt.contains(it) }
+                }
+            ) return Validation(null, "কারকের অপশনে আসল কারক/বিভক্তি নেই")
+        }
+        val targets = targetWords(q)
+        val hasCore = question.contains("___") ||
+            targets.any { norm(question).contains(norm(it)) }
+        if (targets.isNotEmpty() && !hasCore) {
+            return Validation(null, "প্রশ্নে মূল সাব-প্রশ্নের শব্দ নেই")
+        }
+        val options = shuffledOptions(q, correct, distractors)
+        return Validation(DerivedMcq(q.id, question, options, options.indexOf(correct)), "")
+    }
+
+    /** যাচাই: পাস করলে DerivedMcq, না হলে null */
+    fun validate(q: QuestionItem, raw: String): DerivedMcq? = validateDetailed(q, raw).mcq
+
+    /** প্রকাশিত (Muse-বানানো) derived MCQ যাচাই করে নিরাপদ আকারে ফেরত দেয় */
+    fun sanitizeRemote(q: QuestionItem, d: DerivedMcq): DerivedMcq? {
+        if (d.sourceQuestionId != q.id) return null
+        if (d.question.length < 8 || d.options.size != 4) return null
+        if (d.correctIndex !in 0..3) return null
+        val options = d.options.map { it.trim() }
+        if (options.any { it.isBlank() || it.length > 130 }) return null
+        if (options.map { norm(it) }.distinct().size != 4) return null
+        val alternatives = allAnswerAlternatives(q).map { norm(it) }.toSet()
+        if (norm(options[d.correctIndex]) !in alternatives) return null
+        val distractors = options.filterIndexed { i, _ -> i != d.correctIndex }
+        if (distractors.any { norm(it) in alternatives }) return null
+        if (q.groupHeading.contains("সমাস") &&
+            distractors.any { opt -> SAMAS_NAMES.none { opt.contains(it) } }
+        ) return null
+        if (q.groupHeading.contains("কারক") &&
+            distractors.any { opt ->
+                KARAK_STEMS.none { opt.contains(it) } || BIVOKTI_STEMS.none { opt.contains(it) }
+            }
+        ) return null
+        val correct = effectiveAnswer(q)
+        val fixed = options.toMutableList().also { it[d.correctIndex] = correct }
+        return DerivedMcq(q.id, d.question.trim(), fixed, d.correctIndex)
+    }
+
+    /** কারক: লক্ষ্য-শব্দ ও সঠিক উত্তর থেকে নিয়মমাফিক MCQ — AI ছাড়াই */
+    private fun karakFallback(q: QuestionItem): DerivedMcq? {
+        if (!q.groupHeading.contains("কারক")) return null
+        val target = Regex("<u>(.*?)</u>", RegexOption.IGNORE_CASE).find(q.question)
+            ?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.trim()
+            ?: Regex("_+([^_]+)_+").find(q.question)?.groupValues?.get(1)?.trim()
+            ?: return null
+        val sentence = q.question.replace(Regex("<[^>]+>"), "")
+            .replace(Regex("_+"), "").trim()
+        val ans = effectiveAnswer(q)
+        val karaks = listOf(
+            "কর্তৃকারকে" to listOf("কর্তৃকারক", "কর্তৃকারকে", "কর্তা"),
+            "কর্মে" to listOf("কর্মকারক", "কর্মে", "কর্ম"),
+            "করণে" to listOf("করণকারক", "করণে", "করণ"),
+            "সম্প্রদানে" to listOf("সম্প্রদান"),
+            "অপাদানে" to listOf("অপাদান"),
+            "অধিকরণে" to listOf("অধিকরণ"),
+            "সম্বন্ধে" to listOf("সম্বন্ধ")
+        )
+        val bivoktis = listOf(
+            "শূন্য" to listOf("শূন্য"),
+            "১মা" to listOf("১মা", "প্রথমা"),
+            "২য়া" to listOf("২য়া", "দ্বিতীয়া"),
+            "৩য়া" to listOf("৩য়া", "তৃতীয়া"),
+            "৪র্থী" to listOf("৪র্থী", "চতুর্থী"),
+            "৫মী" to listOf("৫মী", "পঞ্চমী"),
+            "৬ষ্ঠী" to listOf("৬ষ্ঠী", "ষষ্ঠী"),
+            "৭মী" to listOf("৭মী", "সপ্তমী")
+        )
+        val karak = karaks.firstOrNull { (_, forms) -> forms.any { ans.contains(it) } }?.first
+            ?: return null
+        val biv = bivoktis.firstOrNull { (_, forms) -> forms.any { ans.contains(it) } }?.first
+            ?: return null
+        val karakNames = karaks.map { it.first }
+        val bivNames = bivoktis.map { it.first }
+        val ki = karakNames.indexOf(karak)
+        val bi = bivNames.indexOf(biv)
+        val correct = "$karak $biv"
+        val distractors = listOf(
+            "${karakNames[(ki + 1) % karakNames.size]} $biv",
+            "${karakNames[(ki + 2) % karakNames.size]} $biv",
+            "$karak ${bivNames[(bi + 1) % bivNames.size]}"
+        )
+        val question = "‘$sentence’ বাক্যে ‘$target’ কোন কারকে কোন বিভক্তি?"
+        val options = shuffledOptions(q, correct, distractors)
+        return DerivedMcq(q.id, question, options, options.indexOf(correct))
+    }
+
+    /** DerivedMcq → টেস্টে ব্যবহারযোগ্য MCQ QuestionItem */
     fun toQuestionItem(q: QuestionItem, d: DerivedMcq): QuestionItem = q.copy(
         id = "DMQ-" + q.id,
         question = d.question,
