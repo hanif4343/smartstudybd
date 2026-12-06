@@ -70,6 +70,7 @@ data class QuizUiState(
     val qbmtError            : String?            = null,
     val activeQBankMt        : com.hanif.smartstudy.util.QBankModelTestEngine.Active? = null,
     val paperTestLoading     : Boolean            = false,
+    val paperTestReturn      : List<QuestionItem> = emptyList(),
     val paperTestError       : String?            = null,
     val isModelTestZone      : Boolean            = false,   // Model Test list (test 1,2,3...) দেখানো হচ্ছে
     val modelTestSubject     : String             = "",
@@ -1267,9 +1268,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // ── QBank Model Test: চলমান টেস্ট/রেজাল্ট থেকে back → আবার সেটআপ স্ক্রিনে (প্ল্যান আগের মতোই) ──
             _state.value.activeQBankMt != null -> {
                 timerJob?.cancel()
-                _state.update {
-                    it.copy(showResult = false, isQuizActive = false, result = null, questions = emptyList(),
-                            navPath = NavPath(), timerSec = 0, activeQBankMt = null, isQBankMtZone = true)
+                val paperReturn = _state.value.paperTestReturn
+                if (_state.value.activeQBankMt?.category == "PAPER" && paperReturn.isNotEmpty()) {
+                    // পত্রের টেস্ট থেকে back → মূল পত্রেই ফেরত
+                    _state.update {
+                        it.copy(showResult = false, isQuizActive = false, result = null,
+                                questions = paperReturn, totalQuestions = paperReturn.size,
+                                timerSec = 0, activeQBankMt = null, paperTestReturn = emptyList())
+                    }
+                } else {
+                    _state.update {
+                        it.copy(showResult = false, isQuizActive = false, result = null, questions = emptyList(),
+                                navPath = NavPath(), timerSec = 0, activeQBankMt = null, isQBankMtZone = true)
+                    }
                 }
             }
             // QBank Model Test সেটআপ স্ক্রিন → বন্ধ, QBank লিস্টে ফিরে যাও
@@ -1704,6 +1715,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 val title = "পত্রের টেস্ট (${testQs.size} প্রশ্ন)"
                 _state.update {
                     it.copy(
+                        paperTestReturn = paper,
                         paperTestLoading = false, paperTestError = null,
                         isQBankMtZone = false, mode = StudyMode.QBANK,
                         questions = testQs, totalQuestions = testQs.size, currentPage = 0,

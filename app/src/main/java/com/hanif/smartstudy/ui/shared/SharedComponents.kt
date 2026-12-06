@@ -847,6 +847,7 @@ fun QuestionCard(
             // ইউজার চাইলে "AI ব্যাখ্যা দেখুন" বাটন চাপবে। DB-তে ব্যাখ্যা না থাকলে অটো দেখায়। ──
             val dbExplanationVisible = displayExplanation.isNotBlank() &&
                 (item.explanationIsPublic || currentUser?.isAdmin() == true)
+            val cardContext = androidx.compose.ui.platform.LocalContext.current
             LaunchedEffect(item.id, item.answerState, aiRequested, aiAttempt) {
                 val requestFn = onRequestAiExplanation
                 val allowed = !dbExplanationVisible || aiRequested
@@ -855,6 +856,14 @@ fun QuestionCard(
                     isLoadingAiExplanation = true
                     aiExplanationFailed = false
                     val subjectTopic = "${item.subject} - ${item.subTopic}".trim(' ', '-')
+                    // ── ক্যাশ: আগে তৈরি ব্যাখ্যা থাকলে লোডিং ছাড়াই সাথে সাথে ──
+                    val cachedExp = com.hanif.smartstudy.util.AiExplanationCache.get(
+                        cardContext, item.sourceKey())
+                    if (!cachedExp.isNullOrBlank()) {
+                        aiExplanation = cachedExp
+                        isLoadingAiExplanation = false
+                        return@LaunchedEffect
+                    }
                     val result = runCatching {
                         requestFn(
                             item.question, item.answer, subjectTopic,
@@ -866,6 +875,8 @@ fun QuestionCard(
                         aiExplanationFailed = true
                     } else {
                         aiExplanation = result
+                        com.hanif.smartstudy.util.AiExplanationCache.save(
+                            cardContext, item.sourceKey(), result)
                         // ── Admin দেখলেই AI ব্যাখ্যা অটো DB-তে সেভ (শুধু যখন DB-তে আগে ব্যাখ্যা নেই —
                         // বিদ্যমান ব্যাখ্যা কখনো নিজে থেকে ওভাররাইট হয় না)। ভুল হলে নিচে ✏️ এডিট বাটন ──
                         if (isAdminUser && onAdminEdit != null && item.explanation.isBlank() && !aiSavedToDb) {
@@ -1096,12 +1107,20 @@ fun QuestionCard(
                                 .border(1.dp, Indigo600.copy(alpha = 0.18f), aiShape)
                                 .padding(14.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            var expExpanded by remember(item.id) { mutableStateOf(false) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { expExpanded = !expExpanded }
+                            ) {
                                 Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("ব্যাখ্যা", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                                    color = Indigo600, fontFamily = NotoSansBengali)
+                                    color = Indigo600, fontFamily = NotoSansBengali,
+                                    modifier = Modifier.weight(1f))
+                                Text(if (expExpanded) "▾" else "▸", fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold, color = Indigo600)
                             }
+                            if (expExpanded) {
                             Spacer(Modifier.height(8.dp))
                             Box(Modifier.fillMaxWidth().height(1.dp).background(Indigo600.copy(alpha = 0.15f)))
                             Spacer(Modifier.height(10.dp))
@@ -1114,6 +1133,7 @@ fun QuestionCard(
                             Text("ব্যাখ্যা — ভুল থাকতে পারে, মূল বইয়ের সাথে মিলিয়ে নিন",
                                 fontSize = 10.sp, fontFamily = NotoSansBengali,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                            }
 
                             // ── Admin-only: DB-তে সেভ (এক ক্লিক) / এডিট করে সেভ ──
                             if (isAdminUser && onAdminEdit != null) {

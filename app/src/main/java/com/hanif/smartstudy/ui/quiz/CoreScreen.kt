@@ -513,43 +513,12 @@ fun CoreScreen(
             )
             }
             }
-            val listWithTest: @Composable () -> Unit = {
-                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-                    if (mode == StudyMode.QBANK) {
-                        androidx.compose.foundation.layout.Column(
-                            androidx.compose.ui.Modifier.fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            androidx.compose.material3.Button(
-                                onClick = { viewModel.startPaperTest() },
-                                enabled = !state.paperTestLoading,
-                                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                            ) {
-                                androidx.compose.material3.Text(
-                                    if (state.paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন",
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                )
-                            }
-                            if (!state.paperTestError.isNullOrBlank()) {
-                                androidx.compose.material3.Text(
-                                    state.paperTestError!!,
-                                    color = androidx.compose.ui.graphics.Color(0xFFDC2626),
-                                    fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
-                                    modifier = androidx.compose.ui.Modifier.padding(top = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { listContent() }
-                }
-            }
             if (qbankTwoPart) {
                 androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                     QBankTwoPartBar(qbankPart, qbankMcqN, qbankWrittenN) { qbankPart = it }
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { listWithTest() }
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { listContent() }
                 }
-            } else listWithTest()
+            } else listContent()
         }
 
         // ── SubTopic List (depth 1) — Phase 6: এখন লেজি (Topics reference-টেবিল

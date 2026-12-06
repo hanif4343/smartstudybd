@@ -829,7 +829,11 @@ fun QuestionListScreen(
                     onGoLastMove = if (onAdminMoveQuestions != null) { { goToLastMove() } } else null,
                     lastMoveLabel = { lastMoveLabel() },
                     onGoLastTechnique = { goToLastTechnique() },
-                    lastTechniqueLabel = { lastTechniqueLabel() }
+                    lastTechniqueLabel = { lastTechniqueLabel() },
+                    onPaperTest = if (mode == StudyMode.QBANK && vmState.activeQBankMt == null) {
+                        { viewModel.startPaperTest() }
+                    } else null,
+                    paperTestLoading = vmState.paperTestLoading
                 )
             },
             snackbarHost = { SnackbarHost(moveSnackbarHostState) }
@@ -2378,6 +2382,8 @@ private fun QuestionTopBar(
     onToggleAdminControls   : (() -> Unit)? = null,
     // ── QBank "মূল প্রশ্নপত্র" হেডার-বাটন ──
     onToggleQbankPaper      : (() -> Unit)? = null,
+    onPaperTest             : (() -> Unit)? = null,
+    paperTestLoading        : Boolean = false,
     qbankPaperEnabled       : Boolean = false,
     qbankPaperExpanded      : Boolean = false,
     qbankPaperCount         : Int = 0,
@@ -2440,19 +2446,12 @@ private fun QuestionTopBar(
             }
         },
         actions = {
-            // ── QBank: "মূল প্রশ্নপত্র" বাটন — হেডারের ডান পাশে ──
-            if (mode == StudyMode.QBANK && onToggleQbankPaper != null) {
-                QuestionPaperHeaderButton(
-                    enabled  = qbankPaperEnabled,
-                    expanded = qbankPaperExpanded,
-                    onClick  = onToggleQbankPaper,
-                    modifier = Modifier.padding(end = 8.dp),
-                    count    = qbankPaperCount
-                )
-            }
+            // ── QBank: "মূল প্রশ্নপত্র" ও "টেস্ট দিন" তিন-লাইন মেনুর ভেতরে (হেডারে জায়গা বাঁচাতে) ──
             // ── Admin action বাটনগুলো (🔧 Admin Tools / রিভিউ / সিলেক্ট-মোড / লাস্ট মুভ-টেকনিক)
             // হেডারের ডান পাশে আলাদা আইকন হিসেবে নয় — তিন-লাইন মেনুর ভেতরে (মালিকের নির্দেশ, 2026-12-05) ──
-            val hasAdminMenuActions = (isAdmin && onToggleAdminControls != null) ||
+            val hasAdminMenuActions = (mode == StudyMode.QBANK && onToggleQbankPaper != null) ||
+                (mode == StudyMode.QBANK && onPaperTest != null) ||
+                (isAdmin && onToggleAdminControls != null) ||
                 (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) ||
                 (isAdmin && onToggleSelectMode != null) ||
                 (isAdmin && onGoLastMove != null) || onGoLastTechnique != null
@@ -2468,6 +2467,18 @@ private fun QuestionTopBar(
                         )
                     }
                     DropdownMenu(expanded = adminMenuOpen, onDismissRequest = { adminMenuOpen = false }) {
+                        if (mode == StudyMode.QBANK && onToggleQbankPaper != null) {
+                            DropdownMenuItem(
+                                text = { Text("🖼 মূল প্রশ্নপত্র", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onToggleQbankPaper() }
+                            )
+                        }
+                        if (mode == StudyMode.QBANK && onPaperTest != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onPaperTest() }
+                            )
+                        }
                         if (isAdmin && onToggleAdminControls != null) {
                             DropdownMenuItem(
                                 text = { Text(if (isAdminControlsExpanded) "🔧 Admin Tools: চালু" else "🔧 Admin Tools: বন্ধ", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },

@@ -385,12 +385,13 @@ private fun QBankExamPaperScreenImpl(
 
         // ── পত্রের টেস্ট বাটন: এই পত্রের প্রশ্ন দিয়েই MCQ টেস্ট ──
         if (onPaperTest != null) {
-            Column(Modifier.fillMaxWidth().background(PaperBg).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().background(PaperBg).padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.End) {
                 Button(
                     onClick = onPaperTest,
                     enabled = !paperTestLoading,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(50.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
                 ) {
                     Text(
                         if (paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন",

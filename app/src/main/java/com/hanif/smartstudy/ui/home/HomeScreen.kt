@@ -760,7 +760,10 @@ private fun HomeWeakSubjects(
     onPractice: () -> Unit,
     onStats: () -> Unit
 ) {
-    val weak = subjects.filter { it.attempted > 0 }
+    val weak = subjects.filter {
+            it.attempted > 0 && it.name.isNotBlank() &&
+                it.name != "অজানা" && !it.name.equals("Unidentified", ignoreCase = true)
+        }
         .sortedWith(compareBy<HomeSubjectProgress> { it.accuracyPct }.thenBy { it.progressPct }.thenByDescending { it.attempted })
         .take(3)
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
