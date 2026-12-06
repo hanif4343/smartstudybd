@@ -107,6 +107,13 @@ private const val BN_DIGITS = "০১২৩৪৫৬৭৮৯"
 internal fun paperBn(n: Int, width: Int = 2): String =
     n.toString().padStart(width, '0').map { if (it in '0'..'9') BN_DIGITS[it - '0'] else it }.joinToString("")
 
+/** 1 → "01", 12 → "12" (ইংরেজি সাবজেক্টের ল্যাটিন ক্রমিক নম্বর — paperBn-এর জোড়া) */
+internal fun paperEn(n: Int, width: Int = 2): String =
+    n.toString().padStart(width, '0')
+
+/** ইংরেজি সাবজেক্টের উপ-নম্বর: a, b, c … (বাংলা ক, খ, গ-এর জোড়া) */
+internal val EN_SUB_LABELS = listOf("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+
 internal fun paperOptionsLine(q: QuestionItem): String? {
     val opts = listOf(q.optionA, q.optionB, q.optionC, q.optionD).map { it.trim() }.filter { it.isNotEmpty() }
     return if (opts.isEmpty()) null else opts.joinToString("/")

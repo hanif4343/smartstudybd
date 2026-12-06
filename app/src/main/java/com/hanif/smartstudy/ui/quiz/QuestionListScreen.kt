@@ -312,6 +312,10 @@ fun QuestionListScreen(
     val qbankTypeTab = forceTypeTab ?: qbankTypeTabState
     val qbankMcqCount = remember(allQuestions) { allQuestions.count { !it.isWritten() } }
     val qbankWrittenCount = remember(allQuestions) { allQuestions.count { it.isWritten() } }
+    // ── "টেস্ট দিন" শুধু লিখিত পেপারে — MCQ ট্যাবে নয়; লিখিত-শুধু পেপারেও চলে ──
+    val showingWritten = qbankTypeTab == 1 || (qbankMcqCount == 0 && qbankWrittenCount > 0)
+    // ── পেপারের সাল — MCQ হেডারে "পদবী · সাল" দেখাতে (লেবেলে সাল না থাকলে ব্যাকআপ) ──
+    val qbankYear = remember(allQuestions) { allQuestions.firstOrNull { it.year.isNotBlank() }?.year.orEmpty() }
     val qbankSplit = mode == StudyMode.QBANK && qbankMcqCount > 0 && qbankWrittenCount > 0
     @Suppress("NAME_SHADOWING")
     val questions = if (qbankSplit) {
@@ -830,9 +834,10 @@ fun QuestionListScreen(
                     lastMoveLabel = { lastMoveLabel() },
                     onGoLastTechnique = { goToLastTechnique() },
                     lastTechniqueLabel = { lastTechniqueLabel() },
-                    onPaperTest = if (mode == StudyMode.QBANK && vmState.activeQBankMt == null) {
+                    onPaperTest = if (mode == StudyMode.QBANK && vmState.activeQBankMt == null && showingWritten) {
                         { viewModel.startPaperTest() }
                     } else null,
+                    qbankYear = qbankYear,
                     paperTestLoading = vmState.paperTestLoading,
                     paperTestProgress = vmState.paperTestProgress
                 )
@@ -841,19 +846,8 @@ fun QuestionListScreen(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
 
-                // Timer bar — ঘড়ি আইকনের বদলে "X/Y উত্তর" (Quiz/QBank মোডে)
-                if (mode != StudyMode.STUDY && totalTime > 0) {
-                    TimerBar(
-                        timerSec = timerSec, totalSec = totalTime,
-                        leadingContent = {
-                            Text(
-                                "$answered/${questions.size} উত্তর",
-                                fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                color = Color(0xFF059669), fontFamily = NotoSansBengali
-                            )
-                        }
-                    )
-                }
+                // ── টাইমার-বার উপরে আর নেই — "X/Y উত্তর" + টাইমার এখন নিচে
+                // সাবমিট বারের দুই পাশে (উপরে জায়গা বাঁচে) ──
 
                 // ── Quiz: প্রতি ১০ প্রশ্নে sticky top banner ──
                 if (mode != StudyMode.STUDY) {
@@ -1282,14 +1276,23 @@ fun QuestionListScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(24.dp))
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(barBrush)
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                ) {
+                Column(Modifier.fillMaxWidth()) {
+                    // ── ৫dp সময়-প্রগ্রেস বার — সাবমিট বারের ঠিক ওপরে ──
+                    if (mode != StudyMode.STUDY && totalTime > 0) {
+                        TimerBar(
+                            timerSec = timerSec, totalSec = totalTime,
+                            showTopRow = false,
+                            modifier = Modifier.padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .shadow(8.dp, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(barBrush)
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    ) {
                     // ── Quiz/QBank: Prev | Submit | Next সারি — উপরের পেজ-নম্বর টেক্সট
                     // সরিয়ে দেওয়া হলো (ইউজারের অনুরোধে, অপ্রয়োজনীয়)। মাত্র ১টা পেজ
                     // থাকলে Prev/Next দুটোই disabled থাকবে, ব্যাকগ্রাউন্ড ও টেক্সট দুটোই
@@ -1297,28 +1300,39 @@ fun QuestionListScreen(
                     if (mode != StudyMode.STUDY) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (mode == StudyMode.QBANK) Arrangement.Center else Arrangement.SpaceBetween,
+                            horizontalArrangement = if (mode == StudyMode.QBANK && totalTime <= 0) Arrangement.Center else Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // ── Prev ── (QBank-এ পেজিনেশন নেই, তাই Prev/Next লুকানো)
-                            val prevEnabled = safeCurrentPage > 0
-                            if (mode != StudyMode.QBANK) Button(
-                                onClick = { viewModel.goToPage(safeCurrentPage - 1) },
-                                enabled = prevEnabled,
-                                shape   = RoundedCornerShape(16.dp),
-                                colors  = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White.copy(alpha = 0.16f),
-                                    disabledContainerColor = Color.White.copy(alpha = 0.06f)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
+                            // ── QBank: বামে "N/M উত্তর" (আগে উপরের টাইমার-বারে ছিল) ──
+                            if (mode == StudyMode.QBANK && totalTime > 0) {
                                 Text(
-                                    "← Prev",
-                                    fontSize   = 11.sp,
+                                    "$answered/${questions.size} উত্তর",
+                                    fontSize   = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color      = Color.White.copy(alpha = if (prevEnabled) 1f else 0.35f),
+                                    color      = Color.White,
                                     fontFamily = NotoSansBengali
                                 )
+                            } else if (mode != StudyMode.QBANK) {
+                                // ── Prev ── (QBank-এ পেজিনেশন নেই, তাই Prev/Next লুকানো)
+                                val prevEnabled = safeCurrentPage > 0
+                                Button(
+                                    onClick = { viewModel.goToPage(safeCurrentPage - 1) },
+                                    enabled = prevEnabled,
+                                    shape   = RoundedCornerShape(16.dp),
+                                    colors  = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White.copy(alpha = 0.16f),
+                                        disabledContainerColor = Color.White.copy(alpha = 0.06f)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "← Prev",
+                                        fontSize   = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color      = Color.White.copy(alpha = if (prevEnabled) 1f else 0.35f),
+                                        fontFamily = NotoSansBengali
+                                    )
+                                }
                             }
 
                             // ── সবসময়-অ্যাক্টিভ Submit — যেকোনো পেজ থেকেই সাবমিট করা
@@ -1341,26 +1355,43 @@ fun QuestionListScreen(
                                 )
                             }
 
-                            // ── Next — শেষ পেজে disabled (হাইড না করে dim, বাটন
-                            // এদিক-ওদিক লাফায় না) ──
-                            val nextEnabled = !isLastPage
-                            if (mode != StudyMode.QBANK) Button(
-                                onClick = { viewModel.goToPage(safeCurrentPage + 1) },
-                                enabled = nextEnabled,
-                                shape   = RoundedCornerShape(16.dp),
-                                colors  = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White.copy(alpha = 0.16f),
-                                    disabledContainerColor = Color.White.copy(alpha = 0.06f)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
+                            // ── QBank: ডানে টাইমার (আগে উপরের টাইমার-বারে ছিল) ──
+                            if (mode == StudyMode.QBANK && totalTime > 0) {
+                                val timerPct = if (totalTime > 0) timerSec.toFloat() / totalTime else 0f
+                                val timerColor = when {
+                                    timerPct > 0.5f -> GreenOk
+                                    timerPct > 0.2f -> AmberWarn
+                                    else -> RedWrong
+                                }
                                 Text(
-                                    "Next →",
-                                    fontSize   = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color      = Color.White.copy(alpha = if (nextEnabled) 1f else 0.35f),
+                                    "%d:%02d".format(timerSec / 60, timerSec % 60),
+                                    fontSize   = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color      = timerColor,
                                     fontFamily = NotoSansBengali
                                 )
+                            } else if (mode != StudyMode.QBANK) {
+                                // ── Next — শেষ পেজে disabled (হাইড না করে dim, বাটন
+                                // এদিক-ওদিক লাফায় না) ──
+                                val nextEnabled = !isLastPage
+                                Button(
+                                    onClick = { viewModel.goToPage(safeCurrentPage + 1) },
+                                    enabled = nextEnabled,
+                                    shape   = RoundedCornerShape(16.dp),
+                                    colors  = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White.copy(alpha = 0.16f),
+                                        disabledContainerColor = Color.White.copy(alpha = 0.06f)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "Next →",
+                                        fontSize   = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color      = Color.White.copy(alpha = if (nextEnabled) 1f else 0.35f),
+                                        fontFamily = NotoSansBengali
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -1453,6 +1484,7 @@ fun QuestionListScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -2347,6 +2379,17 @@ private fun ResultStat(label: String, value: String, color: Color) {
     }
 }
 
+// ── QBank পেপার-লেবেল ("প্রতিষ্ঠান - সাল") ভেঙে প্রতিষ্ঠান + সাল আলাদা করা —
+// সাল আলাদা চিপ/টেক্সটে দেখাবে বলে লম্বা প্রতিষ্ঠানের নামে সাল আর কাটা পড়বে না।
+// লেবেলের শেষে " - ২০২৪" (বাংলা/ল্যাটিন ৪ অঙ্ক) থাকলেই ভাঙা হয়, নাহলে পুরোটাই প্রতিষ্ঠান। ──
+private fun splitPaperLabel(label: String): Pair<String, String> {
+    val idx = label.lastIndexOf(" - ")
+    if (idx <= 0) return label to ""
+    val tail = label.substring(idx + 3).trim()
+    val isYear = tail.length == 4 && tail.all { it in '0'..'9' || it in '০'..'৯' }
+    return if (isYear) label.substring(0, idx).trim() to tail else label to ""
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuestionTopBar(
@@ -2360,6 +2403,8 @@ private fun QuestionTopBar(
     qbankTitle       : String? = null,
     qbankPaperLabel  : String? = null,
     qbankInstitution : String? = null,
+    // ── পেপারের সাল — লেবেলে সাল না থাকলে হেডারের "পদবী · সাল" লাইনের ব্যাকআপ ──
+    qbankYear        : String? = null,
     // QBank লোডিংয়ের সময় হেডারের কাটা শিরোনাম দেখানো হবে না — মাঝখানে
     // "প্রতিষ্ঠান - সাল / পদবী" হেডার আসে (কনটেন্ট অংশে)
     qbankLoading     : Boolean = false,
@@ -2403,30 +2448,38 @@ private fun QuestionTopBar(
             if (mode == StudyMode.QBANK && qbankLoading) {
                 // লোডিংয়ের সময় শিরোনাম ফাঁকা — মাঝখানের হেডার কনটেন্টে দেখায়
             } else if (mode == StudyMode.QBANK && (!qbankTitle.isNullOrBlank() || !qbankPaperLabel.isNullOrBlank())) {
-                // ── QBank প্রশ্নপত্র হেডার (লোডিং হেডারের মতো, মালিকের নির্দেশ 2026-12-05):
-                // মাঝখানে প্রতিষ্ঠান - সাল, নিচে পদবী, তার নিচে লাইন ──
+                // ── QBank প্রশ্নপত্র হেডার — উপরে প্রতিষ্ঠানের নাম (২ লাইন পর্যন্ত),
+                // নিচে "পদবী · সাল" (সাল আলাদা, যাতে না কাটে), তার নিচে সোনালি লাইন।
+                // হেডারের ব্যাকগ্রাউন্ড teal (নিচে TopAppBar-এর containerColor দেখো)। ──
                 val paperLine = qbankPaperLabel?.takeIf { it.isNotBlank() }
                     ?: qbankInstitution?.takeIf { it.isNotBlank() }
                     ?: subTopic.ifBlank { subject }
                 val postLine = qbankTitle?.takeIf { it.isNotBlank() } ?: subject
+                val (institutionPart, labelYear) = remember(paperLine) { splitPaperLabel(paperLine) }
+                val yearText = labelYear.ifBlank { qbankYear.orEmpty() }
+                val secondLine = if (postLine.isNotBlank() && postLine != paperLine) {
+                    postLine + if (yearText.isNotBlank()) " · $yearText" else ""
+                } else if (yearText.isNotBlank()) {
+                    yearText
+                } else ""
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(paperLine, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                    Text(institutionPart, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Color.White, fontFamily = NotoSansBengali,
                         textAlign = TextAlign.Center,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (postLine.isNotBlank() && postLine != paperLine) {
-                        Text(postLine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
+                    if (secondLine.isNotBlank()) {
+                        Text(secondLine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFCFEBF0), fontFamily = NotoSansBengali,
                             textAlign = TextAlign.Center,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.height(3.dp))
                     Box(Modifier.width(140.dp).height(2.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant))
-                    // উত্তর-সংখ্যা শুধু নিচের টাইমার-বারে একবারই দেখানো হয়
+                        .background(Color(0xFFC9A24B)))
+                    // উত্তর-সংখ্যা সাবমিট বারের দুই পাশে একবারই দেখানো হয়
                 }
             } else
             Column {
@@ -2444,7 +2497,10 @@ private fun QuestionTopBar(
         },
         navigationIcon = {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, null)
+                Icon(
+                    Icons.Default.ArrowBack, null,
+                    tint = if (mode == StudyMode.QBANK) Color.White else MaterialTheme.colorScheme.onSurface
+                )
             }
         },
         actions = {
@@ -2464,7 +2520,10 @@ private fun QuestionTopBar(
                         Icon(
                             Icons.Default.Menu,
                             contentDescription = "Admin মেনু",
-                            tint = if (adminMenuOpen || isAdminControlsExpanded || isSelectMode || isReviewMode)
+                            tint = if (mode == StudyMode.QBANK) {
+                                if (adminMenuOpen || isAdminControlsExpanded || isSelectMode || isReviewMode)
+                                    Color(0xFFFFE9A8) else Color.White
+                            } else if (adminMenuOpen || isAdminControlsExpanded || isSelectMode || isReviewMode)
                                 Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -2545,7 +2604,9 @@ private fun QuestionTopBar(
                     Icon(
                         if (studyRevealMode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                         contentDescription = if (studyRevealMode) "শুধু প্রশ্ন মোড: চালু" else "শুধু প্রশ্ন মোড: বন্ধ",
-                        tint = if (studyRevealMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (mode == StudyMode.QBANK) {
+                            if (studyRevealMode) Color(0xFFFFE9A8) else Color.White
+                        } else if (studyRevealMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -2558,11 +2619,17 @@ private fun QuestionTopBar(
                     Icon(
                         Icons.Default.Keyboard,
                         contentDescription = if (studyRecallMode) "টাইপ করে উত্তর মেলানো মোড: চালু" else "টাইপ করে উত্তর মেলানো মোড: বন্ধ",
-                        tint = if (studyRecallMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (mode == StudyMode.QBANK) {
+                            if (studyRecallMode) Color(0xFFFFE9A8) else Color.White
+                        } else if (studyRecallMode) Indigo600 else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+        // ── QBank-এ হেডার teal (লিখিত পেপারের গ্র্যাডিয়েন্টের HeaderTop রঙ);
+        // TopAppBar-এ গ্র্যাডিয়েন্ট বসে না বলে solid teal। ──
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = if (mode == StudyMode.QBANK) Color(0xFF0891B2) else MaterialTheme.colorScheme.surface
+        )
     )
 }

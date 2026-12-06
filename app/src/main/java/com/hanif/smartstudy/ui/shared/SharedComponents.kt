@@ -163,6 +163,9 @@ fun TimerBar(
     timerSec  : Int,
     totalSec  : Int,
     modifier  : Modifier = Modifier,
+    // ── showTopRow = false হলে উপরের "N/M উত্তর + টাইমার" সারি বাদ — শুধু
+    // ৫dp সময়-প্রগ্রেস বার দেখায় (সাবমিট বারের ওপরে বসানোর জন্য) ──
+    showTopRow : Boolean = true,
     // ── ডিফল্ট আচরণ অপরিবর্তিত (⏱ আইকন) — কোনো caller override না করলে আগের
     // মতোই দেখাবে। QuestionListScreen.kt-এ এটাকে "২/২২ উত্তর" টেক্সট দিয়ে
     // replace করা হয়েছে, ঘড়ি আইকন সরিয়ে ──
@@ -179,19 +182,21 @@ fun TimerBar(
     val s = timerSec % 60
 
     Column(modifier = modifier) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            leadingContent()
-            Text(
-                text       = "%d:%02d".format(m, s),
-                fontSize   = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color      = color,
-                fontFamily = NotoSansBengali
-            )
+        if (showTopRow) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leadingContent()
+                Text(
+                    text       = "%d:%02d".format(m, s),
+                    fontSize   = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color      = color,
+                    fontFamily = NotoSansBengali
+                )
+            }
         }
         Box(
             Modifier.fillMaxWidth().height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)
@@ -334,17 +339,22 @@ fun QuestionCard(
     LaunchedEffect(showEditMenu) {
         if (showEditMenu) { kotlinx.coroutines.delay(120); runCatching { editMenuFirstFocus.requestFocus() } }
     }
-    // ── UX ফিচার: AI ব্যাখ্যা — অপশন সিলেক্ট করার সাথে সাথেই অটো-লোড হয় (নিচে
-    // LaunchedEffect দেখো), item.id বদলালে (পরের প্রশ্নে গেলে) রিসেট হয়ে যায়।
+    // ── UX ফিচার: AI ব্যাখ্যা — কখনো অটো-লোড হয় না। "ব্যাখ্যা দেখুন" বাটন
+    // চাপলেই আসে — DB-তে ব্যাখ্যা থাকলে DB-রটা, না থাকলে AI (নিচে LaunchedEffect
+    // দেখো); item.id বদলালে (পরের প্রশ্নে গেলে) রিসেট হয়ে যায়।
     // scope = coroutineScope, যেহেতু suspend ফাংশন কল করতে হবে LaunchedEffect-এর
     // ভেতরে ──
     var aiExplanation by remember(item.id) { mutableStateOf<String?>(null) }
     var isLoadingAiExplanation by remember(item.id) { mutableStateOf(false) }
     var aiExplanationFailed by remember(item.id) { mutableStateOf(false) }
-    // DB-তে ব্যাখ্যা থাকলে AI অটো আসে না; ইউজার "AI ব্যাখ্যা দেখুন" চাপলে aiRequested=true।
+    // DB-তে ব্যাখ্যা থাকুক বা না থাকুক, AI শুধু "ব্যাখ্যা দেখুন" চাপলেই আসে —
+    // aiRequested=true হয় শুধু বাটন চাপলে (DB-ব্যাখ্যা না থাকলে)।
     // retry চাপলে aiAttempt বাড়ে (LaunchedEffect আবার চলে)।
     var aiRequested by remember(item.id) { mutableStateOf(false) }
     var aiAttempt   by remember(item.id) { mutableStateOf(0) }
+    // ── "ব্যাখ্যা দেখুন" বাটন চাপা হয়েছে কি না — চাপলেই DB-ব্যাখ্যা (থাকলে)
+    // দেখায়, না থাকলে AI লোড করে ──
+    var explanationRequested by remember(item.id) { mutableStateOf(false) }
     // ── Admin: AI ব্যাখ্যা এক ক্লিকে (বা হালকা এডিট করে) ডাটাবেজে (Sheet) সেভ — অটো নয়,
     // শুধু Admin ক্লিক করলেই। একবার সেভ হলে সেটা সাধারণ DB ব্যাখ্যা হয়ে যায় (সবাই দেখে),
     // তখন আর AI কল লাগে না ──
@@ -442,11 +452,11 @@ fun QuestionCard(
                             )
                         }
                     }
-                    // ── "AI" ব্যাজ বাটন সরানো হলো — user রিকোয়েস্ট অনুযায়ী, এখন এটার
-                    // বদলে অপশন সিলেক্ট করার সাথে সাথেই AI ব্যাখ্যা অটো-লোড হবে (নিচে,
-                    // aiExplanation state + LaunchedEffect দেখো) — কোনো ম্যানুয়াল বাটন
-                    // চাপা লাগবে না। onAskAi প্যারামিটার/voice-AI চ্যাট ফিচার অক্ষত
-                    // রইল (অন্য কোথাও লাগলে), শুধু এই per-card badge-টাই সরানো হলো। ──
+                    // ── "AI" ব্যাজ বাটন সরানো হলো — এখন ব্যাখ্যা শুধু নিচের একটাই
+                    // "ব্যাখ্যা দেখুন" বাটনে আসে (DB থাকলে DB-রটা, না থাকলে চাপলে AI —
+                    // নিচে aiExplanation state + LaunchedEffect দেখো)। onAskAi প্যারামিটার/
+                    // voice-AI চ্যাট ফিচার অক্ষত রইল (অন্য কোথাও লাগলে), শুধু এই per-card
+                    // badge-টাই সরানো হলো। ──
                     // ── 🔍 এক ক্লিকে গুগল সার্চ (বুকমার্কের আগে) — পুরো প্রশ্ন সার্চ হয়।
                     // অংশ সিলেক্ট করে সার্চ আগের মতোই চলে (সিলেকশন-টুলবার) ──
                     val searchCtx = androidx.compose.ui.platform.LocalContext.current
@@ -508,10 +518,12 @@ fun QuestionCard(
             // studyNoQ তে explanation-ই প্রশ্ন, সেটায় link থাকতে পারে
             // ── UX ফিক্স ("#নাম্বার আলাদা লাইনে জায়গা নষ্ট করছে"): নাম্বার এখন
             // প্রশ্নের টেক্সটের সাথেই একই লাইনে ইনলাইন বসে ("১. প্রশ্নের টেক্সট...",
-            // বাংলা সংখ্যা + ডট) — আলাদা ব্যাজ-রো সম্পূর্ণ বাদ, এক লাইন জায়গা বাঁচে। ──
+            // বাংলা সংখ্যা + ডট; ইংরেজি সাবজেক্টে ল্যাটিন সংখ্যা "1.") — আলাদা ব্যাজ-রো সম্পূর্ণ বাদ, এক লাইন জায়গা বাঁচে। ──
             Row(modifier = Modifier.fillMaxWidth()) {
+                val isEnglishSubject = item.subject.contains("English", ignoreCase = true) ||
+                    item.subject.trim() == "ইংরেজি"
                 Text(
-                    text       = "${toBengaliNumber(index + 1)}.",
+                    text       = if (isEnglishSubject) "${index + 1}." else "${toBengaliNumber(index + 1)}.",
                     fontSize   = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color      = Indigo600,
@@ -839,18 +851,18 @@ fun QuestionCard(
                 StudyMode.STUDY -> true
                 else -> item.answerState !is AnswerState.Unanswered
             }
-            // ── UX ফিচার: MCQ-তে অপশন সিলেক্ট করলেই (আগে ম্যানুয়াল "AI" বাটন লাগত)
-            // AI ব্যাখ্যা অটো-লোড হয় — শুধু MCQ-এর জন্যই (Study mode-এ showAnswerBox
-            // সবসময় true, প্রতিটা কার্ডে না চেয়েই AI কল হয়ে যেত, তাই এখানে item.isMcq()
-            // চেক করে সেটা এড়ানো হলো — user স্পষ্ট বলেছেন "press any options" মানে) ──
-            // ── নিয়ম: DB-তে (দেখার অনুমতি আছে এমন) ব্যাখ্যা থাকলে AI অটো আনা হয় না —
-            // ইউজার চাইলে "AI ব্যাখ্যা দেখুন" বাটন চাপবে। DB-তে ব্যাখ্যা না থাকলে অটো দেখায়। ──
+            // ── UX ফিচার: MCQ-তে AI ব্যাখ্যা শুধু "ব্যাখ্যা দেখুন" বাটন চাপলেই আসে —
+            // অপশন সিলেক্ট করলেই আর অটো-লোড হয় না (মালিকের নির্দেশ)। শুধু MCQ-এর
+            // জন্যই (Study mode-এ showAnswerBox সবসময় true, প্রতিটা কার্ডে না চেয়েই
+            // AI কল হয়ে যেত, তাই এখানে item.isMcq() চেক আছে) ──
+            // ── নিয়ম: AI ব্যাখ্যা কখনো অটো আসে না — "ব্যাখ্যা দেখুন" বাটন চাপলেই
+            // আসে। DB-তে ব্যাখ্যা থাকলে বাটনে DB-রটাই দেখায়, AI কল হয় না। ──
             val dbExplanationVisible = displayExplanation.isNotBlank() &&
                 (item.explanationIsPublic || currentUser?.isAdmin() == true)
             val cardContext = androidx.compose.ui.platform.LocalContext.current
             LaunchedEffect(item.id, item.answerState, aiRequested, aiAttempt) {
                 val requestFn = onRequestAiExplanation
-                val allowed = !dbExplanationVisible || aiRequested
+                val allowed = aiRequested
                 if (allowed && item.isMcq() && item.answerState !is AnswerState.Unanswered &&
                     requestFn != null && aiExplanation == null && !isLoadingAiExplanation) {
                     isLoadingAiExplanation = true
@@ -1022,8 +1034,11 @@ fun QuestionCard(
 
             // explanation — studyNoQ তে empty, নাহলে দেখাও।
             // Private ব্যাখ্যা শুধু Admin দেখতে পাবে — সাধারণ ইউজারের কাছে হাইড থাকবে।
+            // ── MCQ-তে উপরের বাক্সটা দেখানো হয় না — MCQ-র ব্যাখ্যা শুধু নিচের একটাই
+            // "ব্যাখ্যা দেখুন" বাটনে (DB থাকলে DB-রটা, না থাকলে AI)। MCQ নয় এমন
+            // প্রশ্নে (Study QA ইত্যাদি) আগের মতোই এই বাক্সেই দেখায়। ──
             val canSeeExplanation = item.explanationIsPublic || currentUser?.isAdmin() == true
-            if (showAnswerBox && canSeeExplanation && displayExplanation.isNotBlank()) {
+            if (showAnswerBox && canSeeExplanation && displayExplanation.isNotBlank() && !item.isMcq()) {
                 Spacer(Modifier.height(6.dp))
                 ExplanationBox(
                     text    = displayExplanation,
@@ -1045,9 +1060,9 @@ fun QuestionCard(
                 }
             }
 
-            // ── UX ফিচার: AI ব্যাখ্যা — MCQ-তে অপশন সিলেক্ট করার সাথে সাথে অটো-লোড
-            // হয় (উপরের LaunchedEffect), admin-এর static ব্যাখ্যার নিচে আলাদা বক্সে
-            // দেখা যায় (দুটো গুলিয়ে না যায়, তাই "🤖 AI ব্যাখ্যা" লেবেল দেওয়া) ──
+            // ── ব্যাখ্যা — MCQ-তে একটাই "ব্যাখ্যা দেখুন" বাটন: চাপলে DB-তে ব্যাখ্যা
+            // থাকলে সেটাই দেখায়, না থাকলে AI লোড করে (উপরের LaunchedEffect)।
+            // AI ব্যাখ্যা আলাদা বক্সে "🤖 AI ব্যাখ্যা" লেবেলসহ দেখা যায়। ──
             // ✍ হাতে লেখা সমাধান (টাচপেন) — লেখা থাকলে সবাই দেখে; অ্যাডমিন এখান থেকেই লেখে/এডিট করে
             if (showAnswerBox && canSeeExplanation) {
                 com.hanif.smartstudy.ui.ink.InkSection(item.id, "explanation", isAdminUser)
@@ -1057,10 +1072,14 @@ fun QuestionCard(
                 Spacer(Modifier.height(8.dp))
                 val aiShape = RoundedCornerShape(14.dp)
                 when {
-                    // DB-তে ব্যাখ্যা আছে + ইউজার এখনো চায়নি → ছোট বাটন (অটো AI কল হয় না)
-                    dbExplanationVisible && !aiRequested && aiExplanation == null -> {
+                    // ইউজার এখনো "ব্যাখ্যা দেখুন" চাপেনি → বাটন (DB থাকলে DB-রটা,
+                    // না থাকলে AI — দুটোই শুধু চাপের পর আসে, আগে নয়)
+                    !explanationRequested && aiExplanation == null && !isLoadingAiExplanation -> {
                         OutlinedButton(
-                            onClick  = { aiRequested = true },
+                            onClick  = {
+                                explanationRequested = true
+                                if (!dbExplanationVisible) aiRequested = true
+                            },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                             shape    = aiShape,
                             border   = BorderStroke(1.dp, Indigo600.copy(alpha = 0.45f))
@@ -1083,7 +1102,7 @@ fun QuestionCard(
                                 color = Indigo600, fontWeight = FontWeight.Medium)
                         }
                     }
-                    // সেভ হয়ে গেছে এবং DB-ব্যাখ্যা এখন উপরের ExplanationBox-এ দেখা যাচ্ছে —
+                    // সেভ হয়ে গেছে এবং DB-ব্যাখ্যা এখন "ব্যাখ্যা দেখুন" চাপলে দেখা যায় —
                     // একই লেখা দুইবার না দেখিয়ে শুধু ছোট স্ট্যাটাস ──
                     aiSavedToDb && dbExplanationVisible -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1096,6 +1115,27 @@ fun QuestionCard(
                                     Text("✏️ এডিট", fontFamily = NotoSansBengali, fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold, color = Indigo600)
                                 }
+                            }
+                        }
+                    }
+                    // ── "ব্যাখ্যা দেখুন" চাপা হয়েছে + DB-তে ব্যাখ্যা আছে → DB-র ব্যাখ্যাই দেখাও ──
+                    explanationRequested && dbExplanationVisible -> {
+                        ExplanationBox(
+                            text    = displayExplanation,
+                            onEdit  = if (isAdminUser) ({ activeEditField = "explanation" }) else null,
+                            isAdmin = isAdminUser,
+                            reader  = reader
+                        )
+                        if (!item.explanationIsPublic) {
+                            Spacer(Modifier.height(2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Lock, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(11.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "Private — শুধু আপনি (Admin) দেখছেন",
+                                    fontSize = 9.sp, fontFamily = NotoSansBengali,
+                                    fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B)
+                                )
                             }
                         }
                     }
@@ -2433,27 +2473,8 @@ fun UserTechniqueSection(
                 Spacer(Modifier.width(1.dp))
             }
 
-            // ── ম্যানুয়াল রিফ্রেশ — cache "চিরকালের জন্য" হওয়ায় অন্য কারো নতুন পাবলিক
-            // টেকনিক অটোমেটিক আসবে না; কেউ যদি নতুন কিছু আছে বলে সন্দেহ করে, এই আইকনে
-            // চেপে শুধু এই প্রশ্নটার cache মুছে জোর করে আবার Firebase থেকে আনতে পারবে
-            // (এটাও একটা মাত্র request, আর ইউজার-ইনিশিয়েটেড — অটোমেটিক/ডেইলি না) ──
-            var isRefreshing by remember(questionId) { mutableStateOf(false) }
-            IconButton(
-                onClick = {
-                    if (!isRefreshing) scope.launch {
-                        isRefreshing = true
-                        techniques = loadAll(forceRefresh = true)
-                        isRefreshing = false
-                    }
-                },
-                modifier = Modifier.size(22.dp)
-            ) {
-                Icon(
-                    Icons.Default.Refresh, contentDescription = "নতুন টেকনিক আছে কিনা দেখুন",
-                    tint = OrangeTech.copy(alpha = if (isRefreshing) 0.4f else 0.8f),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
+            // ── ম্যানুয়াল রিফ্রেশ (কমলা ↻) তুলে দেওয়া হয়েছে — ব্যাখ্যার পাশে আর
+            // রিট্রাই আইকন থাকে না (মালিকের নির্দেশ)। ──
 
             // ── "টেকনিক যোগ করুন" টেক্সট বাটনের জায়গায় ছোট "+" আইকন —
             // ট্যাপ করলে পপআপে ব্যাখ্যা/টেকনিক দুইটাই যোগ করার সুযোগ থাকে ──

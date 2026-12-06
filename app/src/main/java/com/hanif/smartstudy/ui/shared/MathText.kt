@@ -12,6 +12,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -301,6 +302,8 @@ fun MathText(
     fontWeight: FontWeight? = null,
     color: Color = Color.Unspecified,
     lineHeight: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign = TextAlign.Start,
+    textDecoration: TextDecoration? = null,
     selectable: Boolean = false
 ) {
     val annotated = remember(text) { buildMathAnnotated(text) }
@@ -314,7 +317,9 @@ fun MathText(
             fontWeight = fontWeight,
             color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
             fontFamily = NotoSansBengali,
-            lineHeight = lh
+            lineHeight = lh,
+            textAlign = textAlign,
+            textDecoration = textDecoration
         )
     }
     if (selectable) SelectionContainer { body() } else body()

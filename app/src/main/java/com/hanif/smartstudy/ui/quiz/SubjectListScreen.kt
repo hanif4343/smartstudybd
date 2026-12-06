@@ -444,18 +444,26 @@ private fun QuizSubjectCard(
                 }
             }
             Text(
-                subject.name, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                subject.name, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                lineHeight = 13.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp)
+                lineHeight = 16.sp, modifier = Modifier.fillMaxWidth()
             )
-            LinearProgressIndicator(
-                progress = { progressFrac },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
-                color = GreenOk,
-                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-            )
+            // ── প্রগ্রেস বার (হাতে বানানো Box) — LinearProgressIndicator-এর ডান প্রান্তের
+            // সবুজ ডট (stop indicator) এখানে চাই না; রেজোলভড material3 1.3.0-এ
+            // drawStopIndicator প্যারামিটার নেই (কম্পাইলে যাচাই করা), তাই ট্র্যাক + ভরাট
+            // দুটো Box দিয়ে একই দেখতে বার — ভরাট শুধু বাম থেকে, ডট নেই। ──
+            Box(
+                Modifier.fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(progressFrac.coerceIn(0f, 1f)).fillMaxHeight()
+                        .background(GreenOk)
+                )
+            }
         }
     }
 }
@@ -1605,18 +1613,18 @@ fun SubjectListScreen(
                         items(gridItems) { subject ->
                             when {
                                 subject == null -> OwnSubjectAddCard(
-                                    modifier = Modifier.aspectRatio(0.80f),
+                                    modifier = Modifier,
                                     ownPick  = ownPick,
                                     onPick   = { onOwnPickChange?.invoke(it) }
                                 )
                                 subject === ownPickEntry && pickedOpt != null -> OwnPickCard(
-                                    Modifier.aspectRatio(0.80f), pickedOpt,
+                                    Modifier, pickedOpt,
                                     onReset = { onOwnPickChange?.invoke(null) }
                                 ) { onOwnPickOpen?.invoke() }
                                 else -> QuizSubjectCard(
                                     subject = subject,
                                     onClick = { onSubject(subject.name) },
-                                    modifier = Modifier.aspectRatio(0.80f),
+                                    modifier = Modifier,
                                     emojiOverride = emojiOverrides["$refType:${subject.subjectId}"],
                                     isAdmin = isAdmin,
                                     onEmojiClick = {
