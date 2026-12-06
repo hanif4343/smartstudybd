@@ -1147,20 +1147,17 @@ fun QuestionCard(
                                 .border(1.dp, Indigo600.copy(alpha = 0.18f), aiShape)
                                 .padding(14.dp)
                         ) {
-                            var expExpanded by remember(item.id) { mutableStateOf(false) }
+                            // ── AI ব্যাখ্যা সরাসরি খোলা দেখায় — মাঝে এক্সটেন্ড টগল নেই ──
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { expExpanded = !expExpanded }
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("ব্যাখ্যা", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                                     color = Indigo600, fontFamily = NotoSansBengali,
                                     modifier = Modifier.weight(1f))
-                                Text(if (expExpanded) "▾" else "▸", fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold, color = Indigo600)
                             }
-                            if (expExpanded) {
                             Spacer(Modifier.height(8.dp))
                             Box(Modifier.fillMaxWidth().height(1.dp).background(Indigo600.copy(alpha = 0.15f)))
                             Spacer(Modifier.height(10.dp))
@@ -1173,9 +1170,8 @@ fun QuestionCard(
                             Text("ব্যাখ্যা — ভুল থাকতে পারে, মূল বইয়ের সাথে মিলিয়ে নিন",
                                 fontSize = 10.sp, fontFamily = NotoSansBengali,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-                            }
 
-                            // ── Admin-only: DB-তে সেভ (এক ক্লিক) / এডিট করে সেভ ──
+                            // ── Admin-only: DB-তে সেভ (এক ক্লিক) / এডिट করে সেভ ──
                             if (isAdminUser && onAdminEdit != null) {
                                 Spacer(Modifier.height(10.dp))
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(Indigo600.copy(alpha = 0.15f)))

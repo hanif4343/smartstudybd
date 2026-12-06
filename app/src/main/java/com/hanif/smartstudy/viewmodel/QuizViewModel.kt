@@ -1668,7 +1668,15 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 val missing = (if (keys.hasAnyKey()) missingAll
                     else missingAll.filter { it.groupHeading.contains("কারক") }).take(limit)
                 if (missing.isEmpty()) break
-                val chunks = missing.chunked(2)
+                // ── ব্যাচ-জেনারেশন (১ কলে ১০টা) — একক কলের চেয়ে অনেক দ্রুত; না-হওয়া অল্প কয়টা একক কলে ──
+                val batch = com.hanif.smartstudy.data.remote.DerivedMcqService.generateBatch(missing, keys)
+                if (batch.ok.isNotEmpty()) {
+                    derivedMcqStore.putAll(batch.ok)
+                    batch.ok.forEach { cached[it.sourceQuestionId] = it }
+                    onProgress?.invoke(resolvedCount(), written.size)
+                }
+                val singles = batch.failed.filter { it.id !in cached && it.id !in skipped }
+                val chunks = singles.chunked(2)
                 chunks.forEachIndexed { chunkIdx, chunk ->
                     val chunkMade = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
                     val chunkSkipped = mutableListOf<String>()
@@ -1737,7 +1745,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     if (clean.isNotEmpty()) derivedMcqStore.putAll(clean)
                 }
                 val derived = derivedItemsFor(
-                    written, generateMissing = true, limit = Int.MAX_VALUE, attempts = 3,
+                    written, generateMissing = true, limit = Int.MAX_VALUE, attempts = 1,
                     onProgress = { done, total ->
                         _state.update { it.copy(paperTestProgress = "প্রশ্ন তৈরি হচ্ছে... $done/$total") }
                     }

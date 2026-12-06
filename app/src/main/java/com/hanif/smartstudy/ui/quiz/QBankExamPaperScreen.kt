@@ -148,7 +148,6 @@ private val LocalPaperHideAnswers = androidx.compose.runtime.compositionLocalOf 
 /** "শুধু প্রশ্ন" মোড (ইউজারের টগল) — ছাপা প্রশ্নপত্রের মতো: উত্তরের ফাঁকা দাগ/ড্যাশও দেখায় না।
  *  (লিখিত মডেল টেস্টের লুকানো-উত্তর মোডে এটা false — সেখানে "＿＿＿" ফাঁকা আগের মতোই থাকে) */
 private val LocalPaperQuestionsOnly = androidx.compose.runtime.compositionLocalOf { false }
-private val TechPanel    = Color(0xFFEAF1E4)
 
 // ── FIX ("সাবজেক্ট ঠিকমতো Define না থাকা" সমস্যা): written প্রশ্নে subject_id
 // এখনো ৯টা QBank সাবজেক্টের (English Grammar, English Literature, আন্তর্জাতিক,
@@ -228,6 +227,7 @@ fun QBankExamPaperScreen(
     postName        : String,
     showInstitution : Boolean = true,
     questions       : List<QuestionItem>,
+    totalCount      : Int? = null,        // হেডারে মোট প্রশ্ন সংখ্যা (না দিলে questions.size)
     isAdmin         : Boolean = false,
     onBack          : () -> Unit,
     onBookmark      : (String) -> Unit,
@@ -255,7 +255,7 @@ fun QBankExamPaperScreen(
                 institutionName = institutionName, postName = postName, showInstitution = showInstitution,
                 onPaperTest = onPaperTest, paperTestLoading = paperTestLoading, paperTestError = paperTestError,
                 paperTestProgress = paperTestProgress,
-                questions = questions, isAdmin = isAdmin, onBack = onBack, onBookmark = onBookmark, onReport = onReport,
+                questions = questions, totalCount = totalCount, isAdmin = isAdmin, onBack = onBack, onBookmark = onBookmark, onReport = onReport,
                 showAnswerModeToggle = false
             )
             if (hideAnswers) {
@@ -278,8 +278,9 @@ fun QBankExamPaperScreen(
 private fun QBankExamPaperScreenImpl(
     institutionName : String,
     postName        : String,
-    showInstitution : Boolean = true,   // false হলে (বিসিএস/প্রাথমিক/নিবন্ধন/ব্যাংক) শুধু পদবী
+    showInstitution : Boolean = true,   // false হলে শুধু পদবী (প্রতিষ্ঠান লুকানো)
     questions       : List<QuestionItem>,
+    totalCount      : Int? = null,        // হেডারে মোট প্রশ্ন সংখ্যা (না দিলে questions.size)
     isAdmin         : Boolean = false,
     onBack          : () -> Unit,
     onBookmark      : (String) -> Unit,
@@ -372,7 +373,7 @@ private fun QBankExamPaperScreenImpl(
                     if (showBoth) {
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = postName,
+                            text = "পদবী: $postName",
                             color = Color(0xFFFFE9A8), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                         )
@@ -382,7 +383,7 @@ private fun QBankExamPaperScreenImpl(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text(text = "প্রশ্নব্যাংক · ${questions.size} প্রশ্ন", color = HeaderSub, fontSize = 12.sp)
+                        Text(text = "প্রশ্নব্যাংক · ${totalCount ?: questions.size} প্রশ্ন", color = HeaderSub, fontSize = 12.sp)
                         if (paperYear.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
                             Box(
@@ -827,8 +828,6 @@ private fun ExamQAItem(
 ) {
     val hide = LocalPaperHideAnswers.current
     val showSolutionInline = inlineSolution && q.explanation.isNotBlank() && !LocalPaperHideAnswers.current
-    var detailOpen by remember(q.id) { mutableStateOf(false) }
-    var detailKind by remember(q.id) { mutableStateOf(if (showSolutionInline) "technique" else "explain") } // "explain" | "technique"
     var bookmarked by remember(q.id, q.isBookmarked) { mutableStateOf(q.isBookmarked) }
 
     Column {
@@ -886,27 +885,12 @@ private fun ExamQAItem(
         }
 
         Spacer(Modifier.height(6.dp))
-        // ── ফুটার: বিস্তারিত টগল + আইকন রো ──
+        // ── ফুটার: শুধু আইকন রো (শুনুন/বুকমার্ক/রিপোর্ট) — "▾ বিস্তারিত" টগল বাদ (written-এ ব্যাখ্যা লাগবে না) ──
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (hide) Spacer(Modifier) else Box(
-                Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (detailOpen) HeaderBg else Color(0xFFFDF6E3))
-                    .border(1.dp, if (detailOpen) HeaderBg else GoldAccent, RoundedCornerShape(7.dp))
-                    .clickable { detailOpen = !detailOpen }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = (if (detailOpen) "▴ " else "▾ ") + "বিস্তারিত",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (detailOpen) HeaderCream else Color(0xFF7A5F16)
-                )
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ExamIconButton(emoji = "🔊") { onSpeak(if (hide) q.question else (q.question + ". উত্তর: " + q.answer), q.id) }
                 ExamIconButton(emoji = if (bookmarked) "★" else "☆", active = bookmarked) {
@@ -916,57 +900,6 @@ private fun ExamQAItem(
                 ExamIconButton(emoji = "⚑") { onReportTap(q) }
             }
         }
-
-        if (detailOpen && !hide) {
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                if (!showSolutionInline) DetailTab("ব্যাখ্যা", detailKind == "explain") { detailKind = "explain" }
-                DetailTab("কৌশল", detailKind == "technique") { detailKind = "technique" }
-            }
-            Spacer(Modifier.height(4.dp))
-            val panelText = if (detailKind == "explain") q.explanation else q.technique
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(if (detailKind == "explain") ExplainPanel else TechPanel)
-                    .border(
-                        androidx.compose.foundation.BorderStroke(0.dp, Color.Transparent)
-                    )
-                    .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 10.dp)
-            ) {
-                if (panelText.isBlank()) {
-                    Text(
-                        text = "এখনো যোগ করা হয়নি।",
-                        fontSize = 12.5.sp,
-                        lineHeight = 20.sp,
-                        color = TextMuted,
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                    )
-                } else {
-                    com.hanif.smartstudy.ui.shared.MathText(text = panelText, fontSize = 12.5.sp, lineHeight = 20.sp, color = TextMain)
-                }
-            }
-            // ✍ হাতে লেখা (টাচপেন) — ব্যাখ্যা/কৌশল ট্যাব অনুযায়ী
-            com.hanif.smartstudy.ui.ink.InkSection(q.id, if (detailKind == "explain") "explanation" else "technique", isAdmin)
-        }
-    }
-}
-
-@Composable
-private fun DetailTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .background(if (selected) HeaderBg else Color.White)
-            .border(androidx.compose.foundation.BorderStroke(1.dp, DashedLine))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) HeaderCream else TextMuted
-        )
     }
 }
 
@@ -1429,7 +1362,7 @@ private fun SheetSub(
 ) {
     val sep = layout.sep.ifBlank { "=" }
     val inlineThird = layout.thirdPre == "("                       // সমাস: "প্রশ্ন = উত্তর (ব্যাখ্যা)"
-    val oneLine = layout.kind == "pair" && (!layout.highlight || inlineThird)
+    val oneLine = layout.kind == "pair"  // কারকও এক লাইনে — highlight-এর জন্য দুই লাইনে যেত (ডেমো-অনুমোদিত রূপ)
     val qOnly = LocalPaperQuestionsOnly.current
     val questionText = if (qOnly) paperQuestionOnlyText(q, layout.kind) else q.question
     val ans = if (hide) "＿＿＿" else q.answer

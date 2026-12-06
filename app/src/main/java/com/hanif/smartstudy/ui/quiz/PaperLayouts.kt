@@ -56,7 +56,7 @@ private val PAPER_NORM_TRAIL = Regex("[:：।\\s]+$")
 private val PAPER_NORM_SPACES = Regex("\\s+")
 
 internal fun paperNormHeading(s: String): String =
-    s.replace(PAPER_NORM_TRAIL, "").replace(PAPER_NORM_SPACES, " ").trim().lowercase()
+    s.replace(PAPER_NORM_TRAIL, "").replace(PAPER_NORM_SPACES, " ").replace(" করুন", " কর").trim().lowercase()
 
 private val PAPER_TPL_MAP: Map<String, PaperLayout> by lazy {
     PAPER_TPL_ROWS.associate { paperNormHeading(it.first) to it.second }
@@ -67,7 +67,11 @@ internal fun paperHeadingBase(heading: String): String =
     heading.lineSequence().firstOrNull()?.trim().orEmpty()
 
 internal fun resolvePaperLayout(heading: String, formatStyle: String, hasOptions: Boolean, english: Boolean): PaperLayout {
-    PAPER_TPL_MAP[paperNormHeading(paperHeadingBase(heading))]?.let { return it }
+    val norm = paperNormHeading(paperHeadingBase(heading))
+    PAPER_TPL_MAP[norm]?.let { return it }
+    // ── নরম ম্যাচ: শিরোনামের বাড়তি শব্দ/ক্রিয়ার রূপ উপেক্ষা — "সমাস"/"বাগধারা" থাকলেই pair ──
+    if (norm.contains("সমাস")) return PaperLayout("pair", sep = "=", thirdPre = "(", thirdSuf = ")", highlight = true)
+    if (norm.contains("বাগধারা")) return PaperLayout("pair", sep = "=", thirdPre = "বাক্য:")
     return when {
         formatStyle == "table" -> PaperLayout(
             "tbl",

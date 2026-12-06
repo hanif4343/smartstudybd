@@ -3,7 +3,12 @@ package com.hanif.smartstudy.data.remote
 import com.hanif.smartstudy.data.model.AiApiKeys
 import com.hanif.smartstudy.data.model.QuestionItem
 import com.hanif.smartstudy.util.TechniqueAiClient
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.text.Normalizer
 
 /**
@@ -219,11 +224,114 @@ ${subjectSkill(q)}
 
     private data class Validation(val mcq: DerivedMcq?, val reason: String, val skip: Boolean = false)
 
+    /** ব্যাচ-জেনারেশনের ফল — ok: বানানো MCQ, failed: না-হওয়া প্রশ্ন (একক কলে চেষ্টা হবে) */
+    data class BatchOutcome(val ok: List<DerivedMcq>, val failed: List<QuestionItem>)
+
+    private const val BATCH_SIZE = 10
+    private const val BATCH_MAX_TOKENS = 6000
+
+    /**
+     * ব্যাচ-জেনারেশন: ১ কলে ১০টা প্রশ্নের MCQ — লাইভ টেস্ট-তৈরি দ্রুত করার পথ।
+     * কারক নিয়মে লোকালি বানানো যায় (AI লাগে না) — সেগুলো আগেই আলাদা করা হয়।
+     * ব্যাচে সর্বোচ্চ ৩টা একসাথে চলে; কোনো ব্যাচের উত্তর ভাঙা হলে পুরো ব্যাচটাই failed।
+     */
+    suspend fun generateBatch(qs: List<QuestionItem>, keys: AiApiKeys): BatchOutcome {
+        val ok = mutableListOf<DerivedMcq>()
+        val failed = mutableListOf<QuestionItem>()
+        val rest = mutableListOf<QuestionItem>()
+        for (q in qs) {
+            if (!isConvertibleCandidate(q)) { failed.add(q); continue }
+            // কারক: নিয়ম নির্দিষ্ট — AI ছাড়াই নির্ভরযোগ্যভাবে বানানো যায়
+            val karak = karakFallback(q)
+            if (karak != null) { ok.add(karak); continue }
+            rest.add(q)
+        }
+        if (rest.isEmpty() || !keys.hasAnyKey()) {
+            failed.addAll(rest)
+            return BatchOutcome(ok, failed)
+        }
+        // ── ১ কলে ১০টা, সর্বোচ্চ ৩টা ব্যাচ একসাথে ──
+        val chunks = rest.chunked(BATCH_SIZE)
+        for (wave in chunks.chunked(3)) {
+            val waveResults = coroutineScope {
+                wave.map { chunk -> async(Dispatchers.IO) { generateBatchChunk(chunk, keys) } }.awaitAll()
+            }
+            for (r in waveResults) { ok.addAll(r.ok); failed.addAll(r.failed) }
+        }
+        return BatchOutcome(ok, failed)
+    }
+
+    /** একটা ব্যাচ-চাংক (১০টা প্রশ্ন) ১ কলে বানানো */
+    private suspend fun generateBatchChunk(chunk: List<QuestionItem>, keys: AiApiKeys): BatchOutcome {
+        val raw = TechniqueAiClient.ask(keys, buildBatchPrompt(chunk), maxTokens = BATCH_MAX_TOKENS)
+            ?: return BatchOutcome(emptyList(), chunk)
+        val parsed = parseBatchItems(chunk, raw) ?: return BatchOutcome(emptyList(), chunk)
+        val byId = parsed.associate { it.first.id to it.second }
+        val ok = mutableListOf<DerivedMcq>()
+        val failed = mutableListOf<QuestionItem>()
+        for (q in chunk) {
+            val obj = byId[q.id]
+            if (obj == null) { failed.add(q); continue }
+            val v = validateParsed(q, obj)
+            if (v.mcq != null) ok.add(v.mcq) else failed.add(q)
+        }
+        return BatchOutcome(ok, failed)
+    }
+
+    /** ব্যাচ-উত্তর থেকে [{index, question, distractors}] আলাদা করা — bare array বা {"items": [...]} দুটোই চলে */
+    private fun parseBatchItems(chunk: List<QuestionItem>, raw: String): List<Pair<QuestionItem, JSONObject>>? {
+        val jsonText = TechniqueAiClient.extractJson(raw) ?: return null
+        val arr = try {
+            val t = jsonText.trim()
+            if (t.startsWith("[")) JSONArray(t)
+            else {
+                val obj = JSONObject(t)
+                obj.optJSONArray("items") ?: obj.optJSONArray("questions") ?: obj.optJSONArray("mcqs")
+            }
+        } catch (e: Exception) { null } ?: return null
+        val out = mutableListOf<Pair<QuestionItem, JSONObject>>()
+        for (i in 0 until arr.length()) {
+            val el = arr.optJSONObject(i) ?: continue
+            val idx = el.optInt("index", -1)
+            val q = if (idx in chunk.indices) chunk[idx] else null
+            if (q != null) out.add(q to el)
+        }
+        return out.ifEmpty { null }
+    }
+
+    /** ব্যাচ-প্রম্পট — প্রতিটা প্রশ্নে index + বিষয় + নির্দেশ + সাব-প্রশ্ন + সঠিক উত্তর + নিয়ম */
+    private fun buildBatchPrompt(qs: List<QuestionItem>): String {
+        val items = qs.mapIndexed { i, q ->
+            """[$i] বিষয়: ${q.subject} | নির্দেশ: ${q.groupHeading}
+Written সাব-প্রশ্ন: ${q.question}
+সঠিক উত্তর: ${effectiveAnswer(q)}
+নিয়ম: ${subjectSkill(q)}"""
+        }.joinToString("\n\n")
+        return """
+তুমি বাংলাদেশের চাকরি-পরীক্ষার প্রশ্ন-বিশেষজ্ঞ। নিচের ${qs.size}টি Written সাব-প্রশ্নের প্রতিটার জন্য একটা করে MCQ বানাও।
+
+$items
+
+নিয়ম (প্রতিটা MCQ-র জন্য):
+1. প্রশ্নটা পূর্ণ আকারে গঠন করো — নির্দেশ (heading) + সাব-প্রশ্ন মিলিয়ে। প্রশ্নে মূল সাব-প্রশ্নের মূল শব্দগুলো থাকতেই হবে (যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে)। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না।
+2. প্রতিটায় ঠিক ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
+3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
+4. কোনো প্রশ্ন MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) সেই আইটেমে convertible=false দাও।
+5. শুধু JSON array দাও, অন্য কিছু নয়:
+[{"index":0,"convertible":true,"question":"...","distractors":["...","...","..."]}, ...]
+""".trimIndent()
+    }
+
     private fun validateDetailed(q: QuestionItem, raw: String): Validation {
         val jsonText = TechniqueAiClient.extractJson(raw)
             ?: return Validation(null, "JSON পাওয়া যায়নি")
         val obj = runCatching { JSONObject(jsonText) }.getOrNull()
             ?: return Validation(null, "JSON পড়া যায়নি")
+        return validateParsed(q, obj)
+    }
+
+    /** একটা পার্স-করা MCQ-JSON (single বা batch-এর একটা উপাদান) যাচাই — নিয়ম single-এর মতোই */
+    private fun validateParsed(q: QuestionItem, obj: JSONObject): Validation {
         if (!obj.optBoolean("convertible", false)) {
             return Validation(null, "convertible=false", skip = true)
         }
