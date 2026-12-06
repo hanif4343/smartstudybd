@@ -17,8 +17,9 @@ object QBankCategory {
     const val OFFICE   = "অফিস সহায়ক"
     const val ACCOUNTS = "হিসাব সহকারি"
     const val SECURITY = "নিরাপত্তা প্রহরী"
-    val JOB_ALL = listOf(COMPUTER, OFFICE, ACCOUNTS, SECURITY)
-    private val GENERAL_ALL = listOf("বিসিএস", "ব্যাংক", "প্রাথমিক", "নিবন্ধন", COMPUTER, OFFICE, ACCOUNTS, SECURITY)
+    const val DRIVER   = "গাড়ি চালক"
+    val JOB_ALL = listOf(COMPUTER, OFFICE, ACCOUNTS, SECURITY, DRIVER)
+    private val GENERAL_ALL = listOf("বিসিএস", "ব্যাংক", "প্রাথমিক", "নিবন্ধন", COMPUTER, OFFICE, ACCOUNTS, SECURITY, DRIVER)
 
     /** ক্যাটাগরি কার্ড খুলে ভেতরে (প্রশ্নপত্রের তালিকায়) আছি কিনা — প্রশ্নপত্র থেকে back করলেও
      *  ক্যাটাগরির তালিকাতেই ফিরতে হয় বলে object-এ থাকে (selected-এর মতোই) */
@@ -55,7 +56,11 @@ object QBankCategory {
 
     /** বাংলা বানানের রূপভেদ এক করা: য়-এর দুই রূপ (য় / য+়), সহকারি/সহকারী, অদৃশ্য অক্ষর */
     private fun norm(name: String): String = name.trim().lowercase()
-        .replace("\u09AF\u09BC", "\u09DF")
+        // য়/ড়/ঢ়-এর precomposed রূপকে decomposed রূপে এনে কোডের লিটারালের সাথে মেলাও
+        // (ডেটায় "সহায়ক" য় দিয়ে আসে, কোডে য+় — আগে মিল না খেয়ে অফিস সহায়ক ভুল বাকেটে যেত)
+        .replace("\u09DF", "\u09AF\u09BC")
+        .replace("\u09DC", "\u09A1\u09BC")
+        .replace("\u09DD", "\u09A2\u09BC")
         .replace("সহকারি", "সহকারী")
         .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
 
@@ -101,6 +106,8 @@ object QBankCategory {
         val security = n.contains("নিরাপত্তা প্রহরী") || n.contains("নিরাপত্তা কর্মী") ||
             n.contains("security guard")
         if (security) return SECURITY
+        // গাড়ি চালক আলাদা বাকেট (নিরাপত্তা প্রহরীর পরের কার্ড)
+        if (n.contains("ড্রাইভার") || n.contains("চালক") || n.contains("driver")) return DRIVER
         // ২০ গ্রেডের অফিস-সাপোর্ট পদ সবার আগে — হিসাবের কীওয়ার্ডের আগে
         val office20 = n.contains("অফিস সহায়ক") || n.contains("পরিচ্ছন্নতা") ||
             n.contains("মালি") || n.contains("ওয়ার্ড বয়") || n.contains("বার্তা বাহক") ||
@@ -114,8 +121,10 @@ object QBankCategory {
             n.contains("account") || n.contains("audit") || n.contains("cashier")
         if (computerish && accountsish) return COMPUTER
         if (accountsish) return ACCOUNTS
-        if (computerish || n.contains("অফিস সহকারী") ||
-            n.contains("office assistant")) return COMPUTER
+        if (computerish) return COMPUTER
+        // শুধু "অফিস সহকারী" (কম্পিউটার/হিসাব ছাড়া) অফিস সহায়কেই যাবে — আলাদা বাকেট নয়
+        // (মালিকের নির্দেশ, 2026-12-06); "অফিস সহকারী কাম কম্পিউটার..." উপরে COMPUTER-এ গেছে
+        if (n.contains("অফিস সহকারী") || n.contains("office assistant")) return OFFICE
         return null
     }
 

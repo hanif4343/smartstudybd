@@ -826,6 +826,7 @@ private fun qbankCategoryVisual(category: String): Pair<androidx.compose.ui.grap
     com.hanif.smartstudy.util.QBankCategory.OFFICE   -> Icons.Default.Folder to Color(0xFFDB2777)
     com.hanif.smartstudy.util.QBankCategory.ACCOUNTS -> Icons.Default.Calculate to Color(0xFF0891B2)
     com.hanif.smartstudy.util.QBankCategory.SECURITY -> Icons.Default.Shield to Color(0xFF475569)
+    com.hanif.smartstudy.util.QBankCategory.DRIVER   -> Icons.Default.DirectionsCar to Color(0xFF0F766E)
     else       -> Icons.Default.MenuBook to Color(0xFF0E7490)
 }
 
