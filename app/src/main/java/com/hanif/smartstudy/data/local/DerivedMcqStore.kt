@@ -18,6 +18,7 @@ class DerivedMcqStore(private val context: Context) {
 
     companion object {
         private val KEY = stringPreferencesKey("derived_mcq_json")
+        private val SKIP_KEY = stringPreferencesKey("derived_mcq_skipped_json")
     }
 
     suspend fun getAll(): Map<String, DerivedMcq> {
@@ -27,6 +28,22 @@ class DerivedMcqStore(private val context: Context) {
             val type = object : TypeToken<Map<String, DerivedMcq>>() {}.type
             gson.fromJson<Map<String, DerivedMcq>>(json, type) ?: emptyMap()
         } catch (e: Exception) { emptyMap() }
+    }
+
+    /** যেসব প্রশ্ন MCQ করা যাবে না বলে চিহ্নিত — এদের জন্য আর AI ডাকা হয় না */
+    suspend fun getSkipped(): Set<String> {
+        val json = context.dataStore.data.first()[SKIP_KEY]
+        if (json.isNullOrBlank()) return emptySet()
+        return try {
+            val type = object : TypeToken<List<String>>() {}.type
+            (gson.fromJson<List<String>>(json, type) ?: emptyList()).toSet()
+        } catch (e: Exception) { emptySet() }
+    }
+
+    suspend fun putSkipped(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val all = getSkipped() + ids
+        context.dataStore.edit { it[SKIP_KEY] = gson.toJson(all.toList()) }
     }
 
     suspend fun putAll(items: List<DerivedMcq>) {

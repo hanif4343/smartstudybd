@@ -233,7 +233,10 @@ fun QBankExamPaperScreen(
     onBack          : () -> Unit,
     onBookmark      : (String) -> Unit,
     onReport        : (globalIndex: Int, issue: String) -> Unit,
-    hideAnswers     : Boolean = false
+    hideAnswers     : Boolean = false,
+    onPaperTest     : (() -> Unit)? = null,
+    paperTestLoading: Boolean = false,
+    paperTestError  : String? = null
 ) {
     var hidden by remember(hideAnswers) { mutableStateOf(hideAnswers) }
     // ── সাধারণ QBank পেপারে: ইউজারের "শুধু প্রশ্ন | উত্তরসহ" টগল (স্থায়ী পছন্দ) ──
@@ -250,6 +253,7 @@ fun QBankExamPaperScreen(
         Box(Modifier.fillMaxSize()) {
             QBankExamPaperScreenImpl(
                 institutionName = institutionName, postName = postName, showInstitution = showInstitution,
+                onPaperTest = onPaperTest, paperTestLoading = paperTestLoading, paperTestError = paperTestError,
                 questions = questions, isAdmin = isAdmin, onBack = onBack, onBookmark = onBookmark, onReport = onReport,
                 showAnswerModeToggle = false
             )
@@ -279,7 +283,10 @@ private fun QBankExamPaperScreenImpl(
     onBack          : () -> Unit,
     onBookmark      : (String) -> Unit,
     onReport        : (globalIndex: Int, issue: String) -> Unit,
-    showAnswerModeToggle : Boolean = false   // true হলে হেডারের নিচে "শুধু প্রশ্ন | উত্তরসহ" বার
+    showAnswerModeToggle : Boolean = false,   // true হলে হেডারের নিচে "শুধু প্রশ্ন | উত্তরসহ" বার
+    onPaperTest     : (() -> Unit)? = null,
+    paperTestLoading: Boolean = false,
+    paperTestError  : String? = null
 ) {
     // ── FIX: এখন subjectId-কে সরাসরি (Room reference-নাম না) ৪-বাকেট কনসোলিডেশন
     // ম্যাপ দিয়ে রেজল্ভ করা হয় — written অংশে সবসময় ঠিক ৪টা সাবজেক্ট-ট্যাবই দেখাবে
@@ -373,6 +380,27 @@ private fun QBankExamPaperScreenImpl(
                     Text(text = "প্রশ্নব্যাংক · ${questions.size} প্রশ্ন", color = HeaderSub, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
+            }
+        }
+
+        // ── পত্রের টেস্ট বাটন: এই পত্রের প্রশ্ন দিয়েই MCQ টেস্ট ──
+        if (onPaperTest != null) {
+            Column(Modifier.fillMaxWidth().background(PaperBg).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Button(
+                    onClick = onPaperTest,
+                    enabled = !paperTestLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        if (paperTestLoading) "প্রশ্ন তৈরি হচ্ছে..." else "▶ টেস্ট দিন",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (!paperTestError.isNullOrBlank()) {
+                    Text(paperTestError, color = Color(0xFFDC2626), fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
 

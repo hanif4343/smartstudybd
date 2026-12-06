@@ -37,10 +37,22 @@ object DerivedMcqService {
         return true
     }
 
-    suspend fun generate(q: QuestionItem, keys: AiApiKeys): DerivedMcq? {
-        if (!isConvertibleCandidate(q) || !keys.hasAnyKey()) return null
-        val raw = TechniqueAiClient.ask(keys, buildPrompt(q), maxTokens = 500) ?: return null
-        return validate(q, raw)
+    /** Ok = তৈরি হয়েছে; Skip = স্থায়ীভাবে হবে না (আবার AI ডাকার দরকার নেই); Retry = সাময়িক ব্যর্থতা */
+    sealed interface DeriveResult {
+        data class Ok(val mcq: DerivedMcq) : DeriveResult
+        data object Skip : DeriveResult
+        data object Retry : DeriveResult
+    }
+
+    suspend fun generate(q: QuestionItem, keys: AiApiKeys): DerivedMcq? =
+        (generateResult(q, keys) as? DeriveResult.Ok)?.mcq
+
+    suspend fun generateResult(q: QuestionItem, keys: AiApiKeys): DeriveResult {
+        if (!isConvertibleCandidate(q)) return DeriveResult.Skip
+        if (!keys.hasAnyKey()) return DeriveResult.Retry
+        val raw = TechniqueAiClient.ask(keys, buildPrompt(q), maxTokens = 500) ?: return DeriveResult.Retry
+        // AI সাড়া দিয়েছে কিন্তু যাচাই পাস করেনি — একই প্রশ্নে বারবার ডাকলে একই ফল, তাই Skip
+        return validate(q, raw)?.let { DeriveResult.Ok(it) } ?: DeriveResult.Skip
     }
 
     private fun buildPrompt(q: QuestionItem): String = """

@@ -69,6 +69,8 @@ data class QuizUiState(
     val qbmtPlan             : com.hanif.smartstudy.util.QBankModelTestEngine.Plan? = null,
     val qbmtError            : String?            = null,
     val activeQBankMt        : com.hanif.smartstudy.util.QBankModelTestEngine.Active? = null,
+    val paperTestLoading     : Boolean            = false,
+    val paperTestError       : String?            = null,
     val isModelTestZone      : Boolean            = false,   // Model Test list (test 1,2,3...) দেখানো হচ্ছে
     val modelTestSubject     : String             = "",
     val modelTests           : List<ModelTestMeta> = emptyList(),
@@ -1633,30 +1635,96 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * Written প্রশ্নগুলোর জন্য যাচাই-পাস করা derived MCQ আইটেম।
      * generateMissing=false হলে শুধু ক্যাশ থেকে আসে (পেজিনেশনে AI ডাকা হয় না)।
      */
-    private suspend fun derivedItemsFor(written: List<QuestionItem>, generateMissing: Boolean): List<QuestionItem> {
+    private suspend fun derivedItemsFor(written: List<QuestionItem>, generateMissing: Boolean, limit: Int = 12): List<QuestionItem> {
         if (written.isEmpty()) return emptyList()
         val cached = derivedMcqStore.getAll().toMutableMap()
+        val skipped = derivedMcqStore.getSkipped()
         val keys = session.getAiApiKeys()
         if (generateMissing && keys.hasAnyKey()) {
-            val missing = written.filter { it.id !in cached }.take(12)
+            val missing = written.filter { it.id !in cached && it.id !in skipped }.take(limit)
             val made = mutableListOf<com.hanif.smartstudy.data.remote.DerivedMcq>()
+            val newSkipped = mutableListOf<String>()
             missing.chunked(4).forEach { chunk ->
                 kotlinx.coroutines.coroutineScope {
                     chunk.map { q ->
                         async(Dispatchers.IO) {
-                            com.hanif.smartstudy.data.remote.DerivedMcqService.generate(q, keys)
+                            q.id to com.hanif.smartstudy.data.remote.DerivedMcqService.generateResult(q, keys)
                         }
-                    }.forEach { d -> d.await()?.let { made.add(it) } }
+                    }.forEach { d ->
+                        val (qid, result) = d.await()
+                        when (result) {
+                            is com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Ok -> made.add(result.mcq)
+                            com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Skip -> newSkipped.add(qid)
+                            com.hanif.smartstudy.data.remote.DerivedMcqService.DeriveResult.Retry -> Unit
+                        }
+                    }
                 }
             }
             if (made.isNotEmpty()) {
                 derivedMcqStore.putAll(made)
                 made.forEach { cached[it.sourceQuestionId] = it }
             }
+            if (newSkipped.isNotEmpty()) derivedMcqStore.putSkipped(newSkipped)
         }
         return written.mapNotNull { q -> cached[q.id]?.let { d ->
             com.hanif.smartstudy.data.remote.DerivedMcqService.toQuestionItem(q, d)
         } }
+    }
+
+    /**
+     * পত্রের টেস্ট: বর্তমান পত্রের প্রশ্ন দিয়েই MCQ টেস্ট।
+     * MCQ পত্রে আসল MCQ; Written পত্রে derived MCQ — একবার তৈরি হলে সেভ থাকে,
+     * পরের বার AI ডাকা হয় না।
+     */
+    fun startPaperTest() {
+        if (_state.value.paperTestLoading) return
+        val paper = _state.value.questions
+        if (paper.isEmpty()) return
+        _state.update { it.copy(paperTestLoading = true, paperTestError = null) }
+        viewModelScope.launch {
+            try {
+                val realMcqs = paper.filter { q ->
+                    q.isMcq() && !q.isGrouped() &&
+                        listOf(q.optionA, q.optionB, q.optionC, q.optionD).count { it.isNotBlank() } >= 2
+                }
+                val written = paper.filter {
+                    com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it)
+                }
+                val derived = derivedItemsFor(written, generateMissing = true, limit = Int.MAX_VALUE)
+                val testQs = mergeDerived(realMcqs, derived).map {
+                    it.copy(answerState = AnswerState.Unanswered)
+                }
+                if (testQs.isEmpty()) {
+                    _state.update {
+                        it.copy(paperTestLoading = false,
+                            paperTestError = "এই পত্রের টেস্টের প্রশ্ন তৈরি করা যায়নি — API সেট আছে কিনা দেখুন")
+                    }
+                    return@launch
+                }
+                val title = "পত্রের টেস্ট (${testQs.size} প্রশ্ন)"
+                _state.update {
+                    it.copy(
+                        paperTestLoading = false, paperTestError = null,
+                        isQBankMtZone = false, mode = StudyMode.QBANK,
+                        questions = testQs, totalQuestions = testQs.size, currentPage = 0,
+                        isQuizActive = true, showResult = false, result = null, answeredCount = 0,
+                        activeQBankMt = com.hanif.smartstudy.util.QBankModelTestEngine.Active(
+                            category = "PAPER", requested = testQs.size, title = title,
+                            questionIds = testQs.map { q -> q.id }
+                        )
+                    )
+                }
+                startTimer(testQs.size)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("QuizVM", "startPaperTest failed: ${e.message}")
+                _state.update {
+                    it.copy(paperTestLoading = false,
+                        paperTestError = "টেস্ট তৈরি করা যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন")
+                }
+            }
+        }
     }
 
     /** Quiz টপিকের জন্য একই topicId-র QBank Written থেকে derived MCQ */
