@@ -16,3 +16,5 @@ app/src/main/res/font/
 # APK/AAB
 *.apk
 *.aab
+
+app/build/

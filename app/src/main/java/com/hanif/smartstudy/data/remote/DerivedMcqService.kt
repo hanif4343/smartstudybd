@@ -60,6 +60,20 @@ object DerivedMcqService {
     fun effectiveAnswer(q: QuestionItem): String =
         answerAlternatives(answerSegment(q)).firstOrNull()?.trim().orEmpty()
 
+    /** Fix 6: টেস্ট প্রশ্নে সাবজেক্ট নামের প্রিফিক্স ("বাংলা ব্যাকরণ | ...") থাকবে না —
+     * AI-এর তৈরি প্রশ্নের শুরুতে বিষয়/টপিকের নাম " | " দিয়ে জোড়া থাকলে সেটা কেটে ফেলো
+     * (পুরনো প্রকাশিত derived MCQ-তেও কাজ করে — sanitizeRemote/toQuestionItem-এও চলে) */
+    private fun stripSubjectPrefix(q: QuestionItem, question: String): String {
+        var t = question.trim()
+        for (prefix in listOf(q.subject, q.subTopic)) {
+            val pfx = prefix.trim()
+            if (pfx.isNotEmpty()) {
+                t = Regex("^" + Regex.escape(pfx) + "\\s*\\|\\s*").replace(t, "").trim()
+            }
+        }
+        return t
+    }
+
     private fun allAnswerAlternatives(q: QuestionItem): List<String> =
         answerAlternatives(answerSegment(q))
 
@@ -119,7 +133,7 @@ Written সাব-প্রশ্ন: ${q.question}
 সঠিক উত্তর: ${effectiveAnswer(q)}
 
 নিয়ম:
-1. প্রশ্নটা পূর্ণ আকারে গঠন করো — heading + সাব-প্রশ্ন মিলিয়ে। যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না।
+1. প্রশ্নটা পূর্ণ আকারে গঠন করো — heading + সাব-প্রশ্ন মিলিয়ে। যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না। প্রশ্নের শুরুতে বিষয়ের নাম প্রিফিক্স হিসেবে লিখবে না (যেমন "বাংলা ব্যাকরণ |" / "English Grammar |" লিখবে না) — শুধু প্রশ্নটাই লিখবে।
 2. শুধু ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
 3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
 4. প্রশ্নটা MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) convertible=false দাও।
@@ -313,7 +327,7 @@ Written সাব-প্রশ্ন: ${q.question}
 $items
 
 নিয়ম (প্রতিটা MCQ-র জন্য):
-1. প্রশ্নটা পূর্ণ আকারে গঠন করো — নির্দেশ (heading) + সাব-প্রশ্ন মিলিয়ে। প্রশ্নে মূল সাব-প্রশ্নের মূল শব্দগুলো থাকতেই হবে (যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে)। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না।
+1. প্রশ্নটা পূর্ণ আকারে গঠন করো — নির্দেশ (heading) + সাব-প্রশ্ন মিলিয়ে। প্রশ্নে মূল সাব-প্রশ্নের মূল শব্দগুলো থাকতেই হবে (যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে)। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না। প্রশ্নের শুরুতে বিষয়ের নাম প্রিফিক্স হিসেবে লিখবে না (যেমন "বাংলা ব্যাকরণ |" / "English Grammar |" লিখবে না) — শুধু প্রশ্নটাই লিখবে।
 2. প্রতিটায় ঠিক ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
 3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
 4. কোনো প্রশ্ন MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) সেই আইটেমে convertible=false দাও।
@@ -335,7 +349,7 @@ $items
         if (!obj.optBoolean("convertible", false)) {
             return Validation(null, "convertible=false", skip = true)
         }
-        val question = obj.optString("question").trim()
+        val question = stripSubjectPrefix(q, obj.optString("question"))
         if (question.length < 8) return Validation(null, "প্রশ্ন খুব ছোট")
         val correct = effectiveAnswer(q)
         val alternatives = allAnswerAlternatives(q).map { norm(it) }.toSet()
@@ -405,7 +419,7 @@ $items
         ) return null
         val correct = effectiveAnswer(q)
         val fixed = options.toMutableList().also { it[d.correctIndex] = correct }
-        return DerivedMcq(q.id, d.question.trim(), fixed, d.correctIndex)
+        return DerivedMcq(q.id, stripSubjectPrefix(q, d.question), fixed, d.correctIndex)
     }
 
     /** কারক: লক্ষ্য-শব্দ ও সঠিক উত্তর থেকে নিয়মমাফিক MCQ — AI ছাড়াই */
@@ -459,7 +473,7 @@ $items
     /** DerivedMcq → টেস্টে ব্যবহারযোগ্য MCQ QuestionItem */
     fun toQuestionItem(q: QuestionItem, d: DerivedMcq): QuestionItem = q.copy(
         id = "DMQ-" + q.id,
-        question = d.question,
+        question = stripSubjectPrefix(q, d.question),
         optionA = d.options[0], optionB = d.options[1],
         optionC = d.options[2], optionD = d.options[3],
         answer = d.options[d.correctIndex],

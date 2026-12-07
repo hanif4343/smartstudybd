@@ -353,6 +353,10 @@ interface QuestionDao {
     @Query("SELECT COUNT(*) FROM questions WHERE sheet = :sheet AND topicId = :topicId")
     suspend fun countByTopicId(sheet: String, topicId: String): Int
 
+    // ── Fix 2 ("ক্যাশে আছে" ব্যাজ): Room-এ প্রশ্ন আছে এমন সব topicId — অফলাইনেও খুলবে ──
+    @Query("SELECT DISTINCT topicId FROM questions WHERE topicId != ''")
+    suspend fun getCachedTopicIds(): List<String>
+
     // ── Global search — Room cache (offline/persistent) থেকে সব ফিল্ড মিলিয়ে খোঁজে।
     // ⚠️ Phase 6 ফিক্স: আগে এখানে audience-tag ফিল্টার ছিলই না — যেকোনো ইউজারের সার্চে
     // অন্য audience group-এর (ভিন্ন চাকরি/ক্লাসের) প্রশ্নও চলে আসতো, আর LIMIT 50-এর

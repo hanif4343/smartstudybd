@@ -637,6 +637,9 @@ class ContentRepository(private val context: Context) {
         else    -> emptyList()
     }.toSet()
     suspend fun getRoomTopicsForSubject(subjectId: String) = refDao.getTopicsForSubject(subjectId)
+
+    // ── Fix 2: Room-এ ক্যাশ হওয়া সব topicId ("ক্যাশে আছে" ব্যাজের জন্য) ──
+    suspend fun getCachedTopicIds(): Set<String> = withContext(Dispatchers.IO) { dao.getCachedTopicIds().toSet() }
     /** fbKey → isWritten (true = লিখিত, false = MCQ); Study টাইপ বাদ। Room-এ নেই এমন id এখানে থাকে না। */
     suspend fun getRoomQuestionTypeMap(sheet: String): Map<String, Boolean> = withContext(Dispatchers.IO) {
         dao.getAllTypes(sheet.uppercase())

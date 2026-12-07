@@ -1071,26 +1071,28 @@ fun QuestionCard(
             if (item.isMcq() && item.answerState !is AnswerState.Unanswered && onRequestAiExplanation != null) {
                 Spacer(Modifier.height(8.dp))
                 val aiShape = RoundedCornerShape(14.dp)
-                when {
-                    // ইউজার এখনো "ব্যাখ্যা দেখুন" চাপেনি → বাটন (DB থাকলে DB-রটা,
-                    // না থাকলে AI — দুটোই শুধু চাপের পর আসে, আগে নয়)
-                    !explanationRequested && aiExplanation == null && !isLoadingAiExplanation -> {
-                        OutlinedButton(
-                            onClick  = {
-                                explanationRequested = true
-                                if (!dbExplanationVisible) aiRequested = true
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                            shape    = aiShape,
-                            border   = BorderStroke(1.dp, Indigo600.copy(alpha = 0.45f))
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
-                                fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Indigo600)
+                // ── Fix 3: একটাই বাটন — "ব্যাখ্যা দেখুন" চাপলে খোলে, আবার চাপলে একই বাটনে
+                // "ব্যাখ্যা লুকান" হয়ে বন্ধ হয়; মাঝখানে দ্বিতীয় কোনো বাটন আসে না ──
+                val explanationOpen = explanationRequested && (dbExplanationVisible || aiExplanation != null || isLoadingAiExplanation)
+                OutlinedButton(
+                    onClick  = {
+                        if (explanationOpen) explanationRequested = false
+                        else {
+                            explanationRequested = true
+                            if (!dbExplanationVisible) aiRequested = true
                         }
-                    }
-                    isLoadingAiExplanation -> {
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    shape    = aiShape,
+                    border   = BorderStroke(1.dp, Indigo600.copy(alpha = 0.45f))
+                ) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (explanationOpen) "ব্যাখ্যা লুকান" else "ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Indigo600)
+                }
+                when {
+                    isLoadingAiExplanation && explanationRequested -> {
                         Row(
                             Modifier.fillMaxWidth().clip(aiShape)
                                 .background(Indigo600.copy(alpha = 0.06f)).padding(12.dp),
@@ -1120,11 +1122,14 @@ fun QuestionCard(
                     }
                     // ── "ব্যাখ্যা দেখুন" চাপা হয়েছে + DB-তে ব্যাখ্যা আছে → DB-র ব্যাখ্যাই দেখাও ──
                     explanationRequested && dbExplanationVisible -> {
+                        // ── Fix 3: forceOpen — DB-ব্যাখ্যা চাপলেই সরাসরি খোলা দেখাবে,
+                        // মাঝখানে "ব্যাখ্যা ⌄" কোলাপস-বাটন আর আসবে না ──
                         ExplanationBox(
-                            text    = displayExplanation,
-                            onEdit  = if (isAdminUser) ({ activeEditField = "explanation" }) else null,
-                            isAdmin = isAdminUser,
-                            reader  = reader
+                            text      = displayExplanation,
+                            onEdit    = if (isAdminUser) ({ activeEditField = "explanation" }) else null,
+                            isAdmin   = isAdminUser,
+                            reader    = reader,
+                            forceOpen = true
                         )
                         if (!item.explanationIsPublic) {
                             Spacer(Modifier.height(2.dp))
@@ -1139,7 +1144,7 @@ fun QuestionCard(
                             }
                         }
                     }
-                    aiExplanation != null -> {
+                    explanationRequested && aiExplanation != null -> {
                         val pretty = remember(aiExplanation) { formatAiExplanation(aiExplanation ?: "") }
                         Column(
                             Modifier.fillMaxWidth().clip(aiShape)
@@ -1219,7 +1224,7 @@ fun QuestionCard(
                             }
                         }
                     }
-                    aiExplanationFailed -> {
+                    explanationRequested && aiExplanationFailed -> {
                         // ── ব্যর্থ হলে এক লাইনে: নোট + Retry আইকন (টেকনিক সেকশন
                         // থাকলে এই লাইনটা সেখানকার + বাটনের সাথেই এক লাইনে বসে) ──
                         if (!(showAnswerBox || openTechniqueSignal)) {
@@ -2266,7 +2271,7 @@ fun AnswerBox(
 // ── ব্যাখ্যা বক্স — সাধারণ ইউজারের জন্য ডিফল্টভাবে বন্ধ/হাইড থাকে, বাটনে
 //    চাপলে খোলে। এডমিনের জন্য সবসময় খোলা থাকবে — বাটনের দরকার নেই। ──
 @Composable
-fun ExplanationBox(text: String, onEdit: (() -> Unit)? = null, isAdmin: Boolean = false, reader: StudyReaderSettings? = null) {
+fun ExplanationBox(text: String, onEdit: (() -> Unit)? = null, isAdmin: Boolean = false, reader: StudyReaderSettings? = null, forceOpen: Boolean = false) {
     // ── রঙ: নীল পটভূমি + গাঢ় লেখা (আগে ধূসর লেখা হালকা নীলে মিশে যেত); ডার্ক মোডে আলাদা প্যালেট ──
     val dark = LocalDarkMode.current.value
     val tint    = if (dark) Color(0xFF1B2740) else Color(0xFFEEF4FF)
@@ -2280,8 +2285,9 @@ fun ExplanationBox(text: String, onEdit: (() -> Unit)? = null, isAdmin: Boolean 
         accent        = accent,
         tint          = tint,
         onEdit        = onEdit,
-        collapsible   = !isAdmin,
-        startExpanded = isAdmin,
+        // ── Fix 3: forceOpen হলে কোলাপস-বাটন ছাড়াই সরাসরি খোলা দেখাবে ──
+        collapsible   = if (forceOpen) false else !isAdmin,
+        startExpanded = if (forceOpen) true else isAdmin,
         borderColor   = border,
         barColor      = accent,
         headingColor  = heading,
@@ -2881,7 +2887,7 @@ private fun AddTechniqueDialog(
     onDismiss : () -> Unit,
     onSave    : (text: String, isPublic: Boolean, type: String, tags: List<String>) -> Unit
 ) {
-    // TextFieldValue — সিলেকশন জানতে হয় (Ctrl+B/U/H দিয়ে সিলেক্ট করা অংশে ফরম্যাট বসাতে)
+    // TextFieldValue — সিলেকশন জানতে হয় (ছবি/ভিডিও লিংক বসানো + বাংলা ব্যাকস্পেসের জন্য)
     // ড্রাফট থাকলে সেখান থেকেই শুরু (লেখা, টাইপ, পাবলিক/প্রাইভেট সব)
     val startText = initialDraft?.text ?: (existing?.text ?: "")
     var tfv      by remember(existing) { mutableStateOf(TextFieldValue(startText, TextRange(startText.length))) }
@@ -2926,8 +2932,11 @@ private fun AddTechniqueDialog(
         onDispose {
             if (!finished && questionId.isNotBlank()) {
                 val d = liveDraft.value
-                if (hasDraftWorthy(d)) TechniqueDraftStore.putAsync(draftCtx, d)
-                else TechniqueDraftStore.deleteAsync(draftCtx, draftKey)
+                if (hasDraftWorthy(d)) {
+                    TechniqueDraftStore.putAsync(draftCtx, d)
+                    // ── Fix 4: বন্ধ করার সময় ড্রাফট থাকলে "ড্রাফটে রাখা হয়েছে" জানানো হয় ──
+                    onDraftSaved()
+                } else TechniqueDraftStore.deleteAsync(draftCtx, draftKey)
             }
         }
     }
@@ -2936,13 +2945,6 @@ private fun AddTechniqueDialog(
         finished = true
         TechniqueTagStore.remember(draftCtx, tgs)
         onSave(tfv.text.trim(), isPublic, type, tgs)
-    }
-    fun saveDraftAndClose() {
-        val d = liveDraft.value
-        if (d.text.isBlank() || questionId.isBlank()) return
-        finished = true
-        TechniqueDraftStore.putAsync(draftCtx, d)
-        onDraftSaved()
     }
 
     // ── ছবি আপলোড: গ্যালারি থেকে ছবি নিয়ে imgbb-তে আপলোড, তারপর লিংকটা টেক্সটের
@@ -2986,23 +2988,7 @@ private fun AddTechniqueDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            modifier  = Modifier.onPreviewKeyEvent { ev ->
-                // Ctrl+S = সেভ (এক্সটার্নাল কিবোর্ড)
-                if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed) {
-                    when (ev.key) {
-                        // Ctrl+Shift+S = ড্রাফট হিসেবে সেভ (ডায়ালগ বন্ধ হবে); Ctrl+S = আসল সেভ
-                        Key.S -> {
-                            if (ev.isShiftPressed) saveDraftAndClose()
-                            else if (tfv.text.trim().isNotBlank() && !isUploadingImage) doSave()
-                            true
-                        }
-                        Key.B -> { tfv = wrapSelection(tfv, "<b>", "</b>"); true }              // Bold
-                        Key.U -> { tfv = wrapSelection(tfv, "<u>", "</u>"); true }              // Underline
-                        Key.H -> { tfv = wrapSelection(tfv, "<mark>", "</mark>"); true }        // Highlight
-                        else -> false
-                    }
-                } else false
-            },
+            // ── Fix 4: Ctrl শর্টকাট বাদ — ফর্মটা এখন টাচ-বান্ধব, সহজ ──
             shape     = RoundedCornerShape(16.dp),
             colors    = CardDefaults.cardColors(containerColor = cardBg),
             elevation = CardDefaults.cardElevation(8.dp)
@@ -3048,44 +3034,21 @@ private fun AddTechniqueDialog(
 
                 Spacer(Modifier.height(12.dp))
 
-                // ── ফরম্যাট টুলবার (টাচ ইউজারের জন্য) — কিবোর্ডে Ctrl+B / Ctrl+U / Ctrl+H ──
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        Triple("B", "<b>", "</b>"),
-                        Triple("U", "<u>", "</u>"),
-                        Triple("H", "<mark>", "</mark>")
-                    ).forEach { (label, o, c) ->
-                        Box(
-                            Modifier.clip(RoundedCornerShape(8.dp))
-                                .background(if (label == "H") Color(0x66FACC15) else subBg)
-                                .border(1.dp, subBorder, RoundedCornerShape(8.dp))
-                                .clickable { tfv = wrapSelection(tfv, o, c); runCatching { textFocus.requestFocus() } }
-                                .padding(horizontal = 14.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(label, fontSize = 13.sp, color = onCardBg,
-                                fontWeight = if (label == "B") FontWeight.ExtraBold else FontWeight.SemiBold,
-                                textDecoration = if (label == "U") TextDecoration.Underline else null)
-                        }
-                    }
-                    Text("Ctrl+B · U · H", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterVertically))
-                }
                 OutlinedTextField(
                     value         = tfv,
                     onValueChange = { tfv = it },
                     placeholder   = {
                         Text(
-                            if (type == "explanation") "এখানে আপনার ব্যাখ্যা লিখুন..." else "এখানে টেকনিক লিখুন...",
+                            if (type == "explanation") "এখানে নিজের ভাষায় ব্যাখ্যা লিখুন..." else "এখানে নিজের ভাষায় টেকনিক লিখুন...",
                             fontFamily = NotoSansBengali,
                             fontSize   = 13.sp,
                             color      = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    modifier   = Modifier.fillMaxWidth().heightIn(min = 80.dp).focusRequester(textFocus)
+                    modifier   = Modifier.fillMaxWidth().heightIn(min = 110.dp).focusRequester(textFocus)
                         .bengaliBackspace({ tfv }, { tfv = it }),
-                    minLines   = 3,
-                    maxLines   = 6,
+                    minLines   = 5,
+                    maxLines   = 10,
                     shape      = RoundedCornerShape(10.dp),
                     textStyle  = LocalTextStyle.current.copy(
                         fontFamily = NotoSansBengali,
@@ -3215,15 +3178,6 @@ private fun AddTechniqueDialog(
                     ) {
                         Text("বাতিল", fontFamily = NotoSansBengali, fontSize = 12.sp, maxLines = 1)
                     }
-                    OutlinedButton(
-                        onClick  = { saveDraftAndClose() },
-                        enabled  = text.trim().isNotBlank() && questionId.isNotBlank(),
-                        modifier = Modifier.weight(1.3f),
-                        shape    = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                    ) {
-                        Text("📝 ড্রাফট", fontFamily = NotoSansBengali, fontSize = 12.sp, maxLines = 1)
-                    }
                     Button(
                         onClick  = { if (text.trim().isNotBlank()) doSave() },
                         enabled  = text.trim().isNotBlank(),
@@ -3238,7 +3192,7 @@ private fun AddTechniqueDialog(
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "সেভ না করে বন্ধ করলেও লেখা ড্রাফটে থাকবে · Ctrl+Shift+S = ড্রাফট",
+                        "সেভ না করে বন্ধ করলেও লেখা ড্রাফটে থাকবে",
                         fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = NotoSansBengali, modifier = Modifier.weight(1f)
                     )
@@ -4795,24 +4749,3 @@ private fun TechniqueTagBox(
     }
 }
 
-// ── সিলেক্ট করা অংশে ট্যাগ বসায়/সরায় (toggle); সিলেকশন না থাকলে ট্যাগ-জোড়া বসিয়ে কার্সর মাঝে রাখে ──
-private fun wrapSelection(v: TextFieldValue, open: String, close: String): TextFieldValue {
-    val t = v.text
-    val st = v.selection.min.coerceIn(0, t.length)
-    val en = v.selection.max.coerceIn(0, t.length)
-    if (st == en) {
-        val nt = t.substring(0, st) + open + close + t.substring(en)
-        return TextFieldValue(nt, TextRange(st + open.length))
-    }
-    val before = t.substring(0, st); val sel = t.substring(st, en); val after = t.substring(en)
-    return when {
-        before.endsWith(open) && after.startsWith(close) ->
-            TextFieldValue(before.dropLast(open.length) + sel + after.drop(close.length),
-                TextRange(st - open.length, en - open.length))
-        sel.startsWith(open) && sel.endsWith(close) && sel.length >= open.length + close.length -> {
-            val inner = sel.substring(open.length, sel.length - close.length)
-            TextFieldValue(before + inner + after, TextRange(st, st + inner.length))
-        }
-        else -> TextFieldValue(before + open + sel + close + after, TextRange(st + open.length, en + open.length))
-    }
-}

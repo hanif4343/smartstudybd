@@ -530,6 +530,7 @@ fun CoreScreen(
                 subject     = state.navPath.subject ?: "",
                 mode        = state.mode,
                 subTopics   = state.subTopics,
+                cachedTopicIds = state.cachedTopicIds,
                 isLoading   = state.isLoading,
                 onSubTopic  = { viewModel.navigateToSubTopicLazy(it) },
                 statusByTopic = if (mode == StudyMode.STUDY) topicStatuses else emptyMap(),

@@ -34,6 +34,8 @@ data class QuizUiState(
     val navPath       : NavPath          = NavPath(),
     val subjects      : List<SubjectEntry>   = emptyList(),
     val subTopics     : List<SubTopicEntry>  = emptyList(),
+    // ── Fix 2: Room-এ ক্যাশ হওয়া topicId-গুলো ("ক্যাশে আছে" ব্যাজ) ──
+    val cachedTopicIds: Set<String>         = emptySet(),
     val questions     : List<QuestionItem>   = emptyList(),
     val isLoading     : Boolean          = true,
     val error         : String?          = null,
@@ -870,8 +872,15 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // প্রথম পাতা কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন সত্যিই নিচে যাবে, আর
             // নতুন/ভুল প্রশ্ন পরের বার টপিক খুললে সামনে আসবে। ──
             val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+            // ── Fix 8 (গতি): টপিক খোলার সময় ক্যাশের derived MCQ-ই দেখাও — AI জেনারেশনের জন্য
+            // আটকে রেখো না; বাকিগুলো ব্যাকগ্রাউন্ডে তৈরি হয়ে স্টোরে জমা হবে, পরের বার টপিক খুললে
+            // ক্যাশ থেকে সাথে সাথে আসবে ──
             val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
-                quizTopicDerivedMcqs(topicId, tag, generateMissing = true)
+                quizTopicDerivedMcqs(topicId, tag, generateMissing = false).also {
+                    viewModelScope.launch {
+                        runCatching { quizTopicDerivedMcqs(topicId, tag, generateMissing = true) }
+                    }
+                }
             } else emptyList()
             val allSorted = mergeDerived(baseQuestions, derivedQuestions)
                 .map { q ->
@@ -1761,12 +1770,17 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (clean.isNotEmpty()) derivedMcqStore.putAll(clean)
                 }
-                val derived = derivedItemsFor(
-                    written, generateMissing = true, limit = Int.MAX_VALUE, attempts = 1,
-                    onProgress = { done, total ->
-                        _state.update { it.copy(paperTestProgress = "প্রশ্ন তৈরি হচ্ছে... $done/$total") }
-                    }
-                )
+                // ── Fix 8 (গতি): ক্যাশ-ফার্স্ট — derived MCQ ক্যাশে/CDN-এ থাকলে AI একদমই ডাকা হয় না;
+                // কিছু বাকি থাকলে সর্বোচ্চ ৮ সেকেন্ড AI-র জন্য অপেক্ষা, তারপর যা তৈরি হয়েছে তাই দিয়ে
+                // টেস্ট শুরু (আংশিক ব্যাচ আগেই স্টোরে সেভ হয়ে যায়, তাই পরের বার আরও দ্রুত খুলবে) ──
+                val derived = withTimeoutOrNull(8000) {
+                    derivedItemsFor(
+                        written, generateMissing = true, limit = Int.MAX_VALUE, attempts = 1,
+                        onProgress = { done, total ->
+                            _state.update { it.copy(paperTestProgress = "প্রশ্ন তৈরি হচ্ছে... $done/$total") }
+                        }
+                    )
+                } ?: derivedItemsFor(written, generateMissing = false, limit = Int.MAX_VALUE, attempts = 1)
                 val testQs = mergeDerived(realMcqs, derived).map {
                     it.copy(answerState = AnswerState.Unanswered)
                 }
@@ -2618,6 +2632,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun rebuildSubTopics(content: AppContent, subject: String, mode: StudyMode) {
+        // ── Fix 2: একবার Room থেকে ক্যাশ হওয়া topicId নাও (ব্যাজের জন্য) ──
+        val cachedIds = runCatching { repo.getCachedTopicIds() }.getOrElse { emptySet() }
         // ── FIX ("অনলাইনে একরকম, অফলাইনে আরেকরকম ক্রম"): আগে এই পথ (bulk content) নাম-ভিত্তিক
         // admin-map দিয়ে সাজাত, আর Room-পথ (navigateToSubjectLazy) শুধু নামের A-Z — দুটো আলাদা
         // ফল দিত। এখন Room-এর Topics পাওয়া গেলে হুবহু একই buildSubTopicEntries()/TopicOrdering
@@ -2628,7 +2644,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             if (!sid.isNullOrBlank()) {
                 val rows = repo.getRoomTopicsForSubject(sid)
                 if (rows.isNotEmpty()) {
-                    _state.update { it.copy(subTopics = buildSubTopicEntries(subject, mode, rows)) }
+                    _state.update { it.copy(subTopics = buildSubTopicEntries(subject, mode, rows), cachedTopicIds = cachedIds) }
                     return
                 }
             }
@@ -2664,7 +2680,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         // Model Test আগে এখানে subtopic list-এর ভেতর virtual card হিসেবে বসতো — এখন Mock Test-এর
         // মতোই subject list-এর নিচে একটা গ্লোবাল বাটন থেকে (openModelTestPicker) অ্যাক্সেস হয়,
         // তাই এখানে আর ইনজেক্ট করা হয় না।
-        _state.update { it.copy(subTopics = subTopics) }
+        _state.update { it.copy(subTopics = subTopics, cachedTopicIds = cachedIds) }
 
         // (নাম-ভিত্তিক Auto-serial সরানো হয়েছে — সিরিয়াল এখন topicId-ভিত্তিক, admin নিজে সেট করেন;
         //  সিরিয়াল-না-দেওয়া টপিক নিজে থেকেই শেষে প্রাকৃতিক নামের ক্রমে যায়)

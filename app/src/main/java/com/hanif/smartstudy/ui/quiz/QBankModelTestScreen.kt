@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
+import com.hanif.smartstudy.ui.theme.Indigo600
 import com.hanif.smartstudy.util.QBankCategory
 import com.hanif.smartstudy.util.QBankModelTestEngine as Engine
 
@@ -221,7 +222,7 @@ private fun MtKindTabs(kind: Int, onKind: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(0 to "🔘 MCQ", 1 to "✍️ লিখিত").forEach { (k, label) ->
             val on = kind == k
-            val accent = if (k == 1) Color(0xFF6D28D9) else MtBlue
+            val accent = if (k == 1) Indigo600 else MtBlue  // নীল (আগে বেগুনি 0xFF6D28D9)
             Box(
                 Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (on) accent else Color.Transparent)
@@ -242,7 +243,7 @@ private fun WrittenMtContent(
     count: Int, isLoading: Boolean, error: String?,
     plan: com.hanif.smartstudy.util.WrittenModelTestEngine.Plan?, onCount: (Int) -> Unit
 ) {
-    val purple = Color(0xFF6D28D9)
+    val writtenAccent = Indigo600  // নীল (আগে বেগুনি 0xFF6D28D9)
     SectionLabel("১. প্রশ্ন সংখ্যা (৫টা করে সেকশন)")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         com.hanif.smartstudy.util.WrittenModelTestEngine.SIZE_OPTIONS.forEach { n ->
@@ -253,7 +254,7 @@ private fun WrittenMtContent(
     when {
         isLoading -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = purple)
+                CircularProgressIndicator(color = writtenAccent)
                 Spacer(Modifier.height(10.dp))
                 Text("লিখিত প্রশ্ন সাজানো হচ্ছে…", fontFamily = NotoSansBengali, fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -267,12 +268,12 @@ private fun WrittenMtContent(
         plan != null -> {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = purple.copy(alpha = 0.07f)),
+                colors = CardDefaults.cardColors(containerColor = writtenAccent.copy(alpha = 0.07f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("লিখিত মডেল টেস্ট · ${bn(plan.questions.size)}টি প্রশ্ন · ${bn(plan.sections.size)}টি সেকশন",
-                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali, color = purple)
+                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali, color = writtenAccent)
                     Text("যোগ্য লিখিত প্রশ্ন ${bn(plan.eligible)}টি · প্রতি সেকশনে প্রশ্ন আলাদা আলাদা গ্রুপ থেকে",
                         fontSize = 11.sp, fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     plan.stats.forEach { st ->

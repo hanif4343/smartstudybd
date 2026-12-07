@@ -2927,6 +2927,8 @@ fun SubTopicListScreen(
     onScrollIndexChanged: (Int) -> Unit = {},
     // ── Study Nav Phase 5: Topic-নাম → স্ট্যাটাস (Weak/Strong/Needs Revision...) — খালি = ব্যাজ নেই ──
     statusByTopic: Map<String, StudyTopicStatus> = emptyMap(),
+    // ── Fix 2: Room-এ ক্যাশ হওয়া topicId-গুলো ("ক্যাশে আছে" ব্যাজের জন্য) ──
+    cachedTopicIds: Set<String> = emptySet(),
     // ── 🔀 Merge To (অধ্যায়): old অধ্যায়ের সব প্রশ্ন targetSubject › targetTopic-এ যায়, old আর থাকে না ──
     onMergeSubTopic: ((old: String, targetSubject: String, targetTopic: String) -> Unit)? = null,
     // Move ডায়ালগে অন্য Subject-এর পাশের 🔀 (Subject → Subject merge)
@@ -3140,7 +3142,8 @@ fun SubTopicListScreen(
                             isLast  = idx == visibleSubTopics.lastIndex,
                             onMoveUp   = { onMoveSubTopic(idx, idx - 1) },
                             onMoveDown = { onMoveSubTopic(idx, idx + 1) },
-                            reviewPct = if (isAdmin) reviewProgress[st.topicId]?.pct else null
+                            reviewPct = if (isAdmin) reviewProgress[st.topicId]?.pct else null,
+                            isCached = st.topicId.isNotBlank() && cachedTopicIds.contains(st.topicId)
                         )
                     }
                 }
@@ -3448,7 +3451,8 @@ private fun QBankTopicCard(
     isLast  : Boolean = false,
     onMoveUp   : () -> Unit = {},
     onMoveDown : () -> Unit = {},
-    reviewPct : Int? = null
+    reviewPct : Int? = null,
+    isCached  : Boolean = false  // Fix 2: Room-এ প্রশ্ন ক্যাশ আছে কিনা ("ক্যাশে আছে" ব্যাজ)
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val textColor    = MaterialTheme.colorScheme.onSurface
@@ -3473,7 +3477,7 @@ private fun QBankTopicCard(
     }
 
     val accent = when (st.questionTypeLabel) {
-        "written" -> Color(0xFF7C3AED)
+        "written" -> Indigo600  // নীল (আগে বেগুনি 0xFF7C3AED)
         "mixed"   -> Color(0xFFEA580C)
         else      -> Color(0xFF0891B2)
     }
@@ -3510,28 +3514,40 @@ private fun QBankTopicCard(
                         modifier = Modifier.size(11.dp))
                 }
             }
-            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold,  // Fix 1: টপিক নাম বড় (আগে 12sp)
                 color = textColor, fontFamily = NotoSansBengali, maxLines = 2)
+            // ── Fix 2: ক্যাশ ব্যাজ — ডাউনলোড হওয়া টপিকে সবুজ "✓ ক্যাশে আছে", না হলে ধূসর "ক্যাশে নেই" ──
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isCached) {
+                    Text("✓ ক্যাশে আছে", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0E9F6E), fontFamily = NotoSansBengali,
+                        modifier = Modifier.background(Color(0xFF0E9F6E).copy(alpha = 0.10f), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                } else {
+                    Text("ক্যাশে নেই", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = mutedColor, fontFamily = NotoSansBengali,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            }
             if (st.questionTypeLabel == "mixed") {
                 // ── দুই-ভাগ: MCQ আর লিখিত আলাদা সংখ্যায় ──
-                Text(totalQLabel(st.totalQ), fontSize = 10.sp, color = mutedColor, fontFamily = NotoSansBengali)
+                Text(totalQLabel(st.totalQ), fontSize = 14.sp, color = mutedColor, fontFamily = NotoSansBengali)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🔘 MCQ ${bnDigits(st.mcqCount)}", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                    Text("🔘 MCQ ${bnDigits(st.mcqCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF0891B2), fontFamily = NotoSansBengali)
-                    Text("✍️ লিখিত ${bnDigits(st.writtenCount)}", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF7C3AED), fontFamily = NotoSansBengali)
+                    Text("✍️ লিখিত ${bnDigits(st.writtenCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Indigo600, fontFamily = NotoSansBengali)
                 }
             } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(totalQLabel(st.totalQ), fontSize = 10.sp, color = mutedColor, fontFamily = NotoSansBengali)
-                Text("·", fontSize = 10.sp, color = mutedColor)
-                Text(typeIcon, fontSize = 10.sp)
-                Text(typeLabel, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                Text(totalQLabel(st.totalQ), fontSize = 14.sp, color = mutedColor, fontFamily = NotoSansBengali)
+                Text("·", fontSize = 14.sp, color = mutedColor)
+                Text(typeIcon, fontSize = 14.sp)
+                Text(typeLabel, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
                     color = accent, fontFamily = NotoSansBengali)
             }
             }
             if (reviewPct != null) {
-                Text("✓ রিভিউ: $reviewPct%", fontSize = 9.sp, color = Color(0xFFB45309),
+                Text("✓ রিভিউ: $reviewPct%", fontSize = 11.sp, color = Color(0xFFB45309),
                     fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
             }
             Box(

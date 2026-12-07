@@ -69,6 +69,8 @@ import com.hanif.smartstudy.ui.theme.AppTheme
 import com.hanif.smartstudy.ui.theme.LocalAppTheme
 import com.hanif.smartstudy.ui.theme.NordicSage
 import com.hanif.smartstudy.ui.theme.NordicSageDeep
+import com.hanif.smartstudy.ui.theme.Indigo600
+import com.hanif.smartstudy.ui.theme.Indigo700
 import com.hanif.smartstudy.util.AdManager
 import com.hanif.smartstudy.util.LastTechniqueTracker
 import com.hanif.smartstudy.util.SessionManager
@@ -955,6 +957,16 @@ fun QuestionListScreen(
                                     }
                                 }
                                 StraightLoading(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
+                                Spacer(Modifier.height(16.dp))
+                                // ── Fix 8: লোডের সময় স্কেলেটন — ফাঁকা স্পিনারের বদলে প্রশ্ন-কার্ডের আকার দেখায় ──
+                                repeat(3) {
+                                    Box(
+                                        Modifier.fillMaxWidth().height(64.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                }
                             } else {
                                 Text(
                                     vmState.error ?: "কোনো প্রশ্ন পাওয়া যায়নি",
@@ -1269,7 +1281,7 @@ fun QuestionListScreen(
             val barBrush = if (isNordic)
                 Brush.horizontalGradient(listOf(NordicSageDeep, NordicSage))
             else
-                Brush.horizontalGradient(listOf(Color(0xFF1E1B4B), Color(0xFF4F46E5)))
+                Brush.horizontalGradient(listOf(Indigo700, Indigo600))  // নীল (আগে বেগুনি গ্রেডিয়েন্ট)
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -1629,7 +1641,7 @@ fun QuestionListScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ResultStat("মোট প্রশ্ন", "${questions.size} টি", Color(0xFF4F46E5))
+                    ResultStat("মোট প্রশ্ন", "${questions.size} টি", Indigo600)
                     ResultStat("উত্তর দিয়েছেন", "$answered টি", Color(0xFF10B981))
                     if (unanswered > 0) {
                         ResultStat("উত্তর দেননি", "$unanswered টি", Color(0xFFEF4444))
@@ -1647,7 +1659,7 @@ fun QuestionListScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSubmitDialog = false }) {
-                    Text("আরো দেখি", fontFamily = NotoSansBengali, color = Color(0xFF4F46E5))
+                    Text("আরো দেখি", fontFamily = NotoSansBengali, color = Indigo600)
                 }
             },
             shape = RoundedCornerShape(20.dp)
@@ -1676,7 +1688,7 @@ fun QuestionListScreen(
                     studySubmitChecking -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF4F46E5))
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Indigo600)
                                 Spacer(Modifier.width(10.dp))
                                 Text("🤖 AI দিয়ে যাচাই করা হচ্ছে…", fontFamily = NotoSansBengali, fontSize = 13.sp)
                             }
@@ -1702,7 +1714,7 @@ fun QuestionListScreen(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SubmitStatChip("মোট", "${results.size}", Color(0xFF4F46E5), Modifier.weight(1f))
+                                SubmitStatChip("মোট", "${results.size}", Indigo600, Modifier.weight(1f))
                                 SubmitStatChip("✅ সঠিক", "$correctCount", Color(0xFF10B981), Modifier.weight(1f))
                                 SubmitStatChip("❌ ভুল", "$wrongCount", Color(0xFFEF4444), Modifier.weight(1f))
                             }
@@ -1742,7 +1754,7 @@ fun QuestionListScreen(
                                 TextButton(onClick = { studySubmitShowDetails = !studySubmitShowDetails }) {
                                     Text(
                                         if (studySubmitShowDetails) "বিস্তারিত লুকান" else "🔍 বিস্তারিত (ভুলগুলো দেখুন)",
-                                        fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color(0xFF4F46E5)
+                                        fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Indigo600
                                     )
                                 }
                                 if (studySubmitShowDetails) {
@@ -1769,7 +1781,7 @@ fun QuestionListScreen(
                                                 Text("তোমার উত্তর: ${item.userAnswer}", fontFamily = NotoSansBengali,
                                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text("👆 ট্যাপ করে এই প্রশ্নে যাও", fontFamily = NotoSansBengali,
-                                                    fontSize = 10.sp, color = Color(0xFF4F46E5))
+                                                    fontSize = 10.sp, color = Indigo600)
                                             }
                                         }
                                     }
@@ -1788,7 +1800,7 @@ fun QuestionListScreen(
                         studySubmitShowDetails = false
                     }
                 ) {
-                    Text("বন্ধ করুন", fontFamily = NotoSansBengali, color = Color(0xFF4F46E5))
+                    Text("বন্ধ করুন", fontFamily = NotoSansBengali, color = Indigo600)
                 }
             },
             shape = RoundedCornerShape(20.dp)

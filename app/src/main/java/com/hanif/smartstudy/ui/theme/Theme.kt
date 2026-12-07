@@ -12,9 +12,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.core.view.WindowCompat
 
 // ── Base palette ──────────────────────────────────────────────
-val Indigo600  = Color(0xFF4F46E5)
-val Indigo700  = Color(0xFF4338CA)
-val Indigo100  = Color(0xFFE0E7FF)
+val Indigo600  = Color(0xFF1D6FE0)  // নীল (মালিকের পছন্দ, 2026-12-08) — আগে বেগুনি 0xFF4F46E5
+val Indigo700  = Color(0xFF1553AD)  // গাঢ় নীল — আগে 0xFF4338CA
+val Indigo100  = Color(0xFFE3EDFD)  // হালকা নীল টিন্ট — আগে 0xFFE0E7FF
 val Green500   = Color(0xFF10B981)
 val Teal600    = Color(0xFF0D9488)
 val Teal100    = Color(0xFFCCFBF1)
@@ -51,7 +51,7 @@ val NotoSansBengali = FontFamily.Default
 
 // ── 5 theme definitions ───────────────────────────────────────
 enum class AppTheme(val label: String, val emoji: String) {
-    INDIGO("ইন্ডিগো", "💜"),
+    INDIGO("নীল", "💙"),
     TEAL("টিল", "🩵"),
     ROSE("রোজ", "❤️"),
     AMBER("অ্যাম্বার", "🧡"),
@@ -100,7 +100,7 @@ private fun lightColors(theme: AppTheme) = when (theme) {
 
 private fun darkColors(theme: AppTheme) = when (theme) {
     AppTheme.INDIGO -> darkColorScheme(
-        primary = Color(0xFF818CF8), onPrimary = Slate900, primaryContainer = Color(0xFF3730A3),
+        primary = Color(0xFF6EA8FF), onPrimary = Slate900, primaryContainer = Color(0xFF1D2C52),
         secondary = Green500, onSecondary = Slate900, tertiary = Teal600,
         background = Slate900, onBackground = Slate100, surface = Slate800, onSurface = Slate100, error = Red500
     )

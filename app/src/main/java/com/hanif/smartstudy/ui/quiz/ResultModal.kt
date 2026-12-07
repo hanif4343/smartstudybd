@@ -43,6 +43,8 @@ fun ResultModal(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // ── সঠিক/ভুল/স্কিপ বক্সে ট্যাপ করলে ফিল্টার করা প্রশ্ন-তালিকার পপআপ ("correct"/"wrong"/"skipped") ──
     var reviewFilter by remember { mutableStateOf<String?>(null) }
+    // ── Fix 5: স্কোর রিং অ্যানিমেশন আবার দেখার জন্য ──
+    var ringReplay by remember { mutableStateOf(0) }
 
     // ── Interstitial: background load করো ──
     var interstitialAd by remember { mutableStateOf<InterstitialAd?>(null) }
@@ -101,15 +103,24 @@ fun ResultModal(
             } else {
             item {
                 Spacer(Modifier.height(8.dp))
-                ScoreRing(pct = result.pct)
+                key(ringReplay) { ScoreRing(pct = result.pct) }
                 Spacer(Modifier.height(12.dp))
                 Text(result.emoji, fontSize = 36.sp)
                 Text(result.title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
                     textAlign = TextAlign.Center)
-                Text("মোট ${result.total} প্রশ্নের মধ্যে ${result.correct} সঠিক",
+                // ── Fix 5: সময়টাও দেখায় ("সময় লেগেছে X মিনিট") ──
+                val timeText = if (result.timeTakenSec > 0) {
+                    if (result.timeTakenSec >= 60) " · সময় লেগেছে ${result.timeTakenSec / 60} মিনিট"
+                    else " · সময় লেগেছে ${result.timeTakenSec} সেকেন্ড"
+                } else ""
+                Text("মোট ${result.total} প্রশ্নের মধ্যে ${result.correct} সঠিক$timeText",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
                     textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                TextButton(onClick = { ringReplay++ }) {
+                    Text("↻ অ্যানিমেশন আবার দেখুন", fontSize = 11.sp, fontFamily = NotoSansBengali,
+                        fontWeight = FontWeight.Bold, color = Indigo600)
+                }
                 Spacer(Modifier.height(16.dp))
             }
             }
@@ -131,7 +142,7 @@ fun ResultModal(
                         Color(0xFFFFFBEB), AmberWarn, Modifier.weight(1f),
                         onClick = if (canReview && result.skipped > 0) ({ reviewFilter = "skipped" }) else null)
                     ResultStatBox("⭐", "+${result.xpEarned}", "XP",
-                        Color(0xFFF5F3FF), Indigo600, Modifier.weight(1f))
+                        Color(0xFFE3EDFD), Indigo600, Modifier.weight(1f))
                 }
                 if (result.reviewItems.isNotEmpty()) {
                     Text("👆 সঠিক / ভুল / স্কিপে ট্যাপ করে সেই প্রশ্নগুলো দেখুন",
@@ -140,6 +151,22 @@ fun ResultModal(
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+
+            // ── Fix 5: ভুলগুলো দেখার বড় নীল বাটন ──
+            if (result.wrong > 0 && result.reviewItems.isNotEmpty()) {
+                item {
+                    Button(
+                        onClick  = { reviewFilter = "wrong" },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape    = RoundedCornerShape(14.dp),
+                        colors   = ButtonDefaults.buttonColors(containerColor = Indigo600)
+                    ) {
+                        Text("ভুলগুলো দেখুন (${result.wrong})", fontWeight = FontWeight.ExtraBold,
+                            fontFamily = NotoSansBengali)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
             }
 
             // Subject breakdown
@@ -233,13 +260,9 @@ private fun ScoreRing(pct: Int) {
         animationSpec = tween(1200, easing = FastOutSlowInEasing),
         label         = "scoreRing"
     )
-    val color = when {
-        pct >= 80 -> GreenOk
-        pct >= 60 -> Indigo600
-        pct >= 40 -> AmberWarn
-        else      -> RedWrong
-    }
-    Box(Modifier.size(130.dp), contentAlignment = Alignment.Center) {
+    // ── Fix 5: রিং সবসময় নীল (ডেমোর মতো), বড় (168dp) ──
+    val color = Indigo600
+    Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             val stroke = Stroke(width = 14f, cap = StrokeCap.Round)
             // track drawn via onSurface.copy — set dynamically
@@ -270,10 +293,10 @@ private fun ResultStatBox(
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(icon, fontSize = 18.sp)
-        Text(value, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+        Text(icon, fontSize = 22.sp)
+        Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
             color = valueColor, fontFamily = NotoSansBengali)
-        Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold,
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold,
             fontFamily = NotoSansBengali)
     }
 }
@@ -370,11 +393,11 @@ private fun SubjectResultRow(sub: SubjectScore) {
         ) {
             Box(
                 Modifier.fillMaxWidth(sub.pct / 100f).fillMaxHeight()
-                    .background(Brush.horizontalGradient(listOf(Indigo600, Color(0xFF818CF8))))
+                    .background(Brush.horizontalGradient(listOf(Indigo600, Color(0xFF60A5FA))))
             )
         }
-        Text("${sub.correct}/${sub.total}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-            color = Indigo600, fontFamily = NotoSansBengali, modifier = Modifier.width(36.dp),
+        Text("${sub.correct}/${sub.total} (${sub.pct}%)", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+            color = Indigo600, fontFamily = NotoSansBengali, modifier = Modifier.width(76.dp),
             textAlign = TextAlign.End)
     }
 }

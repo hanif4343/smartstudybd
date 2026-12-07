@@ -91,7 +91,8 @@ fun AuthScreen(onLoginSuccess: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(Indigo700, Color(0xFF6D28D9))))
+            // নীল গ্রেডিয়েন্ট (আগে বেগুনি)
+            .background(Brush.linearGradient(listOf(Indigo700, Indigo600)))
     ) {
         Column(
             modifier = Modifier
