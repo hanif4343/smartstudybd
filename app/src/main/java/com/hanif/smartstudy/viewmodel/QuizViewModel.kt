@@ -1027,7 +1027,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             val target = content.qbank
                 .map { QuestionItem.fromQBankItem(it) }
                 .firstOrNull { item ->
-                    val hay = (item.examName + " " + item.audienceTags).lowercase()
+                    val hay = item.examName.lowercase()
                     tokens.isNotEmpty() && tokens.all { hay.contains(it) }
                 } ?: return@launch
             navigateToQuestion(target.id)
