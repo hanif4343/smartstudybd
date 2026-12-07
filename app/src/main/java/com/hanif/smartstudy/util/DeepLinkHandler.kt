@@ -73,6 +73,8 @@ fun Intent.parseDeepLink(): DeepLinkAction {
     return when (host.lowercase()) {
         "quiz"       -> DeepLinkAction(DeepLinkAction.Type.QUIZ,       subject = path)
         "qbank"      -> DeepLinkAction(DeepLinkAction.Type.QBANK,      subject = path)
+        // Job Hub থেকে: smartstudy://qbank-post/<পদের নাম>
+        "qbank-post" -> DeepLinkAction(DeepLinkAction.Type.QBANK,      query = path)
         "study"      -> DeepLinkAction(DeepLinkAction.Type.STUDY,      subject = path)
         "search"     -> DeepLinkAction(DeepLinkAction.Type.SEARCH,     query   = path)
         "reports"    -> DeepLinkAction(DeepLinkAction.Type.REPORTS)
