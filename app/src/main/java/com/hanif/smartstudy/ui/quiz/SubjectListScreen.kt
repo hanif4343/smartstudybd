@@ -3018,7 +3018,7 @@ fun SubTopicListScreen(
                 Modifier.fillMaxWidth()
                     .background(
                         if (isQBank) Brush.linearGradient(listOf(Color(0xFF0891B2), Color(0xFF0E7490)))
-                        else Brush.linearGradient(listOf(Indigo600, Color(0xFF7C3AED)))
+                        else Brush.linearGradient(listOf(com.hanif.smartstudy.ui.theme.Indigo600, com.hanif.smartstudy.ui.theme.Indigo700))
                     )
                     .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
@@ -3467,7 +3467,7 @@ private fun QBankTopicCard(
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("🏆", fontSize = 20.sp)
-                Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF059669), fontFamily = NotoSansBengali, maxLines = 2)
                 Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 10.sp,
                     color = mutedColor, fontFamily = NotoSansBengali)
@@ -3514,7 +3514,7 @@ private fun QBankTopicCard(
                         modifier = Modifier.size(11.dp))
                 }
             }
-            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold,  // Fix 1: টপিক নাম বড় (আগে 12sp)
+            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,  // Fix 1: টপিক নাম বড় (আগে 12sp, এখন 24sp)
                 color = textColor, fontFamily = NotoSansBengali, maxLines = 2)
             // ── Fix 2: ক্যাশ ব্যাজ — ডাউনলোড হওয়া টপিকে সবুজ "✓ ক্যাশে আছে", না হলে ধূসর "ক্যাশে নেই" ──
             Row(verticalAlignment = Alignment.CenterVertically) {
