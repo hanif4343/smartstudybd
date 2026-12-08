@@ -1295,7 +1295,7 @@ private fun SheetEntryBody(
             // ── pair / stack / mcq / fill / plain: ক. খ. গ. উপ-প্রশ্ন (অনুচ্ছেদে সাব-নম্বর নেই) ──
             else -> items.forEachIndexed { i, q ->
                 // ── সাব-লেবেল: বাংলা "ক)", ইংরেজি "a." ──
-                SheetSub(if (isParagraph) "" else "${sheetLabel(i, isEnglishSubject)}${if (isEnglishSubject) "." else ")"}", q, layout, math, hide, onBookmark, onSpeak, onReportTap)
+                SheetSub(if (isParagraph) "" else "${sheetLabel(i, isEnglishSubject)}${if (isEnglishSubject) "." else ")"}", q, layout, math, hide, onBookmark, onSpeak, onReportTap, indent = true)
             }
         }
     } else {
@@ -1358,7 +1358,8 @@ private fun SheetLongPressMenu(
 @Composable
 private fun SheetSub(
     label: String, q: QuestionItem, layout: PaperLayout, math: Boolean, hide: Boolean,
-    onBookmark: (String) -> Unit, onSpeak: (String, String) -> Unit, onReportTap: (QuestionItem) -> Unit
+    onBookmark: (String) -> Unit, onSpeak: (String, String) -> Unit, onReportTap: (QuestionItem) -> Unit,
+    indent: Boolean = false
 ) {
     val sep = layout.sep.ifBlank { "=" }
     val inlineThird = layout.thirdPre == "("                       // সমাস: "প্রশ্ন = উত্তর (ব্যাখ্যা)"
@@ -1367,7 +1368,9 @@ private fun SheetSub(
     val questionText = if (qOnly) paperQuestionOnlyText(q, layout.kind) else q.question
     val ans = if (hide) "＿＿＿" else q.answer
     SheetLongPressMenu(q, hide, onBookmark, onSpeak, onReportTap) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+        // ── উপ-প্রশ্ন মূল শিরোনামের লেখার কলাম থেকে শুরু (নম্বর-কলামের সমান indent);
+        // লেবেল আলাদা ফিক্সড কলামে, প্রশ্ন ও "উ." উত্তর একই indent থেকে ──
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, start = if (indent) 36.dp else 0.dp), verticalAlignment = Alignment.Top) {
             // ── লেবেল ফাঁকা হলে (অনুচ্ছেদ) নম্বর-কলামই আঁকা হয় না ──
             if (label.isNotBlank()) {
                 Text(label, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
@@ -1405,8 +1408,7 @@ private fun SheetSub(
                             else -> "উ. "
                         }
                         SheetText(text = "$ansLabel${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk,
-                            // ── হ্যাংগিং ইনডেন্ট: উত্তর-লাইন প্রশ্নের লেখার চেয়ে একটু ভেতরে ──
-                            modifier = Modifier.padding(start = 8.dp),
+                            // ── উত্তর-লাইন প্রশ্নের লেখার হুবহু একই indent থেকে (মালিকের স্ক্রিনশট) ──
                             // ── শূন্যস্থানে নিচের উত্তর-লাইন আন্ডারলাইন ──
                             textDecoration = if (layout.kind == "fill") TextDecoration.Underline else null)
                     }
