@@ -2,6 +2,7 @@ package com.hanif.smartstudy.util
 
 import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
@@ -84,13 +85,26 @@ object SoundManager {
                 }
                 buf[i] = (Short.MAX_VALUE * 0.7 * env * sin(2 * PI * freq * t)).toInt().toShort()
             }
-            val track = AudioTrack(
-                AudioManager.STREAM_MUSIC, sr,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                n * 2,
-                AudioTrack.MODE_STATIC
-            )
+            // ── USAGE_MEDIA: সাউন্ড ফোনের মিডিয়া ভলিউম (সাউন্ড বাটন) লেভেলেই বাজবে,
+            // অ্যাপ নিজে কোনো ফিক্সড গেইন বসায় না (setVolume(1f) = সিস্টেম লেভেলই চূড়ান্ত) ──
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sr)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(n * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.setVolume(1.0f)
             track.write(buf, 0, n)
             track.play()
             handler.postDelayed({ track.stop(); track.release() }, (durationMs + 150).toLong())

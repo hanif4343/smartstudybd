@@ -205,10 +205,20 @@ object WrittenAnswerAiService {
         options      : List<String> = emptyList()
     ): String? = withContext(Dispatchers.IO) {
         if (question.isBlank() || !keys.hasAnyKey()) return@withContext null
-        val prompt = if (isMeaningBasedTopic(subjectTopic, question))
-            buildMeaningBasedPrompt(question, correctAnswer, subjectTopic, options)
-        else
-            buildExplainQuestionPrompt(question, correctAnswer, subjectTopic)
+        // ── বিষয়ভিত্তিক ব্যাখ্যা-ধাঁচ: গণিত / English / বাংলা / সাধারণ — প্রতিটার
+        // নিজের নিয়ম (মালিকের নির্দেশ: ব্যাখ্যা সংবেদনশীল, বইয়ের ধাঁচে হতে হবে) ──
+        val prompt = when {
+            isMeaningBasedTopic(subjectTopic, question) ->
+                buildMeaningBasedPrompt(question, correctAnswer, subjectTopic, options)
+            isMathTopic(subjectTopic, question) ->
+                buildMathExplainPrompt(question, correctAnswer, subjectTopic, options)
+            isEnglishTopic(subjectTopic) ->
+                buildEnglishExplainPrompt(question, correctAnswer, subjectTopic, options)
+            isBanglaTopic(subjectTopic) ->
+                buildBanglaExplainPrompt(question, correctAnswer, subjectTopic, options)
+            else ->
+                buildExplainQuestionPrompt(question, correctAnswer, subjectTopic)
+        }
 
         // ── httpFast + বড় max_tokens (৪০০) — ৩-১০ লাইনের ব্যাখ্যা যেন মাঝপথে
         // কেটে না যায় (tryAllProviders/callOpenAiCompatibleText-এর শেয়ার্ড
@@ -430,6 +440,112 @@ $optBlock
 শেষ লাইনের নিয়ম (কঠোর): ব্যাখ্যার শেষে "অতএব এটাই উত্তর", "তাই এটাই সঠিক উত্তর", "সুতরাং উত্তর ..." ধরনের উপসংহার/জাস্টিফিকেশন/পুনরাবৃত্তি লিখবে না। যুক্তি বা হিসাব শেষ হলেই থামো।
 """.trimIndent()
     }
+
+    private fun isMathTopic(subjectTopic: String, question: String): Boolean {
+        val s = subjectTopic
+        if (listOf("গণিত", "পাটিগণিত", "বীজগণিত", "জ্যামিতি", "math", "algebra", "geometry")
+            .any { s.contains(it, ignoreCase = true) }) return true
+        // বিষয় অজানা হলেও প্রশ্নে হিসাবের চিহ্ন থাকলে গণিত ধাঁচ
+        return s.isBlank() && Regex("[0-9০-৯]\\s*[+\\-×÷=<>%]").containsMatchIn(question)
+    }
+
+    private fun isEnglishTopic(subjectTopic: String): Boolean =
+        subjectTopic.contains("english", ignoreCase = true) || subjectTopic.contains("ইংরেজি")
+
+    private fun isBanglaTopic(subjectTopic: String): Boolean =
+        subjectTopic.contains("বাংলা") || subjectTopic.contains("bangla", ignoreCase = true)
+
+    private fun optionsBlock(options: List<String>): String {
+        val opts = options.map { it.trim() }.filter { it.isNotBlank() }
+        return if (opts.isEmpty()) "" else
+            "\nঅপশন:\n" + opts.mapIndexed { i, o -> "${'A' + i}) $o" }.joinToString("\n")
+    }
+
+    /**
+     * গণিত ব্যাখ্যা — পাঠ্যবই/সমাধান-বইয়ের ধাঁচ: দেওয়া আছে → ধরি/সূত্র → ধাপে ধাপে
+     * হিসাব (প্রতিটা ধাপ আলাদা লাইন, কেন এই ধাপ তা এক কথায়) → ∴ উত্তর।
+     * কঠোর ফরম্যাট: বাংলা সংখ্যা, × ÷ চিহ্ন, "=>" নয়, এক লাইনে সব হিসাব নয়।
+     */
+    private fun buildMathExplainPrompt(
+        question: String, correctAnswer: String, subjectTopic: String, options: List<String>
+    ): String = """
+তুমি বাংলাদেশের চাকরি-পরীক্ষার অভিজ্ঞ গণিত শিক্ষক। নিচের অঙ্কটা সমাধান-বইয়ের ধাঁচে
+ধাপে ধাপে বুঝিয়ে দাও, যেন দুর্বল শিক্ষার্থীও প্রতিটা ধাপ বুঝে নিজে করতে পারে।
+
+বিষয়/টপিক: ${subjectTopic.ifBlank { "গণিত" }}
+প্রশ্ন: $question${optionsBlock(options)}
+সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে হিসাব করে বের করো)" }}
+
+ঠিক এই ক্রমে লেখো, প্রতিটা ধাপ আলাদা লাইনে:
+১. প্রথম লাইনে এক কথায় বলো অঙ্কটা কীসের (যেমন: এটা অনুপাতের অঙ্ক / শতকরার অঙ্ক)।
+২. "ধরি," দিয়ে অজানা রাশি ধরো (দরকার হলে), অথবা কোন সূত্র/নিয়ম লাগবে তা লেখো।
+৩. তারপর ধাপে ধাপে হিসাব — প্রতিটা ধাপে শুধু একটা কাজ, পাশে ছোট করে কারণ
+   (যেমন: "দুই পাশে ৭ দিয়ে গুণ করে" / "মান বসিয়ে")। কোনো ধাপ লাফ দেবে না।
+৪. শেষ লাইন: "∴ উত্তর: <সঠিক উত্তর>"।
+৫. তারপর শেষ লাইনে "💡 মনে রাখুন: <এই ধরনের অঙ্কের মূল কৌশল এক লাইনে>"।
+
+ফরম্যাটের কঠোর নিয়ম:
+- সব সংখ্যা বাংলা অঙ্কে (০১২৩৪৫৬৭৮৯), ইংরেজি সংখ্যা নয়। চলক x, y ইংরেজিতেই থাকবে।
+- গুণে ×, ভাগে ÷, বর্গে ², বর্গমূলে √ ব্যবহার করো। "*" চিহ্ন কখনো নয়।
+- "=>" বা "->" কখনো নয় — ধাপ বোঝাতে নতুন লাইন ও ∴ ব্যবহার করো।
+- ভগ্নাংশ "৮ / ৭" আকারে ফাঁক দিয়ে লেখো, এক লাইনে পুরো হিসাব ঠেসে দেবে না।
+- হিসাব নিজে যাচাই করে লেখো — শেষ উত্তর অবশ্যই উপরের সঠিক উত্তরের সাথে মিলবে;
+  না মিললে ধাপগুলো আবার ঠিক করে তবেই লেখো। ভুল হিসাব একদম চলবে না।
+- ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৬-১২ লাইন।
+""".trimIndent()
+
+    /**
+     * English ব্যাখ্যা — বইয়ের ধাঁচ: বাক্যের মানে → নিয়ম (সহজ বাংলায়) → এই বাক্যে
+     * প্রয়োগ → ভুল অপশন কেন ভুল (এক লাইনে) → মনে রাখুন।
+     */
+    private fun buildEnglishExplainPrompt(
+        question: String, correctAnswer: String, subjectTopic: String, options: List<String>
+    ): String = """
+তুমি একজন অভিজ্ঞ English শিক্ষক, বাংলা মাধ্যমের শিক্ষার্থীকে বোঝাচ্ছ। ব্যাখ্যা বাংলায়,
+শুধু English শব্দ/বাক্যাংশ English-এ — ঠিক যেভাবে বইয়ে ও ক্লাসে বোঝানো হয়।
+
+বিষয়/টপিক: ${subjectTopic.ifBlank { "English" }}
+প্রশ্ন: $question${optionsBlock(options)}
+সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে বুঝে ঠিক করো)" }}
+
+ঠিক এই ক্রমে লেখো, ছোট ছোট লাইনে:
+১. মানে: প্রশ্নের বাক্যটার বাংলা মানে এক লাইনে (শব্দ-ভিত্তিক প্রশ্ন হলে মূল শব্দের অর্থ)।
+২. নিয়ম: কোন নিয়মে এই উত্তর — সহজ বাংলায় এক-দুই লাইনে, দরকার হলে একটা ছোট
+   English উদাহরণসহ। কঠিন গ্রামার-টার্ম (noun phrase, object-of-preposition ইত্যাদি)
+   দিয়ে লম্বা টেকনিক্যাল ব্যাখ্যা নয়; টার্ম লাগলে পাশে সহজ বাংলায় মানে দাও।
+৩. প্রয়োগ: এই প্রশ্নে নিয়মটা কীভাবে খাটল — বাক্যের কোন অংশ দেখে বোঝা গেল।
+৪. ভুল অপশনগুলো কেন ভুল — প্রতিটা এক ছোট বাক্যাংশে (অপশন দেওয়া থাকলে)।
+৫. শেষ লাইন: "💡 মনে রাখুন: <মূল নিয়ম এক লাইনে>"।
+
+নিয়ম নিয়ে নিশ্চিত না হলে অনুমানে বানিয়ে লিখো না। পুরো English বাক্যে ব্যাখ্যা নয়।
+ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৬-১০ লাইন।
+""".trimIndent()
+
+    /**
+     * বাংলা ব্যাখ্যা — বইয়ের ধাঁচ: অর্থ/সংজ্ঞা → নিয়ম বা উৎস → উদাহরণ → মনে রাখুন।
+     * কারক/সমাস/সন্ধিতে ভাঙন দেখানো বাধ্যতামূলক।
+     */
+    private fun buildBanglaExplainPrompt(
+        question: String, correctAnswer: String, subjectTopic: String, options: List<String>
+    ): String = """
+তুমি একজন অভিজ্ঞ বাংলা ব্যাকরণ/সাহিত্য শিক্ষক। বইয়ের মতো সহজ-সাবলীল বাংলায় বুঝিয়ে দাও।
+
+বিষয়/টপিক: ${subjectTopic.ifBlank { "বাংলা" }}
+প্রশ্ন: $question${optionsBlock(options)}
+সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে বুঝে ঠিক করো)" }}
+
+ঠিক এই ক্রমে লেখো, ছোট ছোট লাইনে:
+১. অর্থ/সংজ্ঞা: মূল শব্দ বা বিষয়টার অর্থ/সংজ্ঞা এক লাইনে।
+২. নিয়ম/ভাঙন: কেন এই উত্তর — কারক হলে কোন শব্দ কোন কারকে কেন, সমাস হলে ব্যাসবাক্যসহ
+   ভাঙন, সন্ধি হলে ভাঙন (যেমন: মৃৎ + ময় = মৃন্ময়), উপসর্গ/প্রত্যয় হলে অংশগুলো আলাদা করে,
+   সাহিত্য হলে লেখক/উৎস ও প্রসঙ্গ এক লাইনে।
+৩. উদাহরণ: একটা ছোট উদাহরণ বাক্য বা একই নিয়মের আরেকটা শব্দ।
+৪. ভুল অপশন কেন ভুল — এক লাইনে (অপশন দেওয়া থাকলে, দরকার মনে হলে)।
+৫. শেষ লাইন: "💡 মনে রাখুন: <মূল কথা এক লাইনে>"।
+
+বানান ও পরিভাষা প্রমিত বাংলায় লিখো। নিশ্চিত না হলে অনুমানে লিখো না।
+ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৫-৯ লাইন।
+""".trimIndent()
 
     // ── Fix 7: বইয়ের মতো সহজ-সাবলীল ব্যাখ্যা — মানে → নিয়ম → উদাহরণ → "মনে রাখুন:"
     // কঠিন গ্রামার-টার্ম (noun phrase, object-of-preposition ইত্যাদি) ভরা লম্বা

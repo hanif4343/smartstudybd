@@ -26,7 +26,9 @@ import java.io.File
 object AiExplanationCache {
 
     private const val TAG = "AiExplanationCache"
-    private const val FILE_NAME = "ai_explanations_local.json"
+    // v2: পুরনো (আজেবাজে ফরম্যাটের) ক্যাশ করা ব্যাখ্যা বাতিল — নতুন নিয়মে আবার তৈরি হবে
+    private const val FILE_NAME = "ai_explanations_local_v2.json"
+    private const val OLD_FILE_NAME = "ai_explanations_local.json"
     private const val MAX_ENTRIES = 500 // অ্যাপের স্টোরেজ যেন অসীম বেড়ে না যায়
 
     private val mutex = Mutex()
@@ -40,6 +42,7 @@ object AiExplanationCache {
             cache?.let { return it }
             val loaded = LinkedHashMap<String, String>()
             try {
+                runCatching { File(context.filesDir, OLD_FILE_NAME).delete() }
                 val f = file(context)
                 if (f.exists()) {
                     val obj = JSONObject(f.readText())

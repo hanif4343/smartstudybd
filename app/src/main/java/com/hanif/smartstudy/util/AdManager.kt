@@ -126,7 +126,8 @@ object AdManager {
         ad         : InterstitialAd?,
         onDismissed: () -> Unit = {}
     ) {
-        if (ad == null) { onDismissed(); return }
+        // Admin হলে লোড হয়ে থাকলেও দেখানো হবে না
+        if (ad == null || isAdFreeUser(activity)) { onDismissed(); return }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() { onDismissed() }
             override fun onAdFailedToShowFullScreenContent(err: AdError) {
@@ -144,7 +145,7 @@ object AdManager {
         onRewarded : (Int) -> Unit,   // Int = reward amount
         onDismissed: () -> Unit = {}
     ) {
-        if (ad == null) { onDismissed(); return }
+        if (ad == null || isAdFreeUser(activity)) { onDismissed(); return }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() { onDismissed() }
             override fun onAdFailedToShowFullScreenContent(err: AdError) {

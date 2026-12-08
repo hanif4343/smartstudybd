@@ -65,6 +65,8 @@ object DerivedMcqService {
      * (পুরনো প্রকাশিত derived MCQ-তেও কাজ করে — sanitizeRemote/toQuestionItem-এও চলে) */
     private fun stripSubjectPrefix(q: QuestionItem, question: String): String {
         var t = question.trim()
+        // ── প্রশ্নের শুরুতে "নির্দেশ:" / "Instruction:" থাকবে না (মালিকের নির্দেশ) ──
+        t = t.replace(Regex("^(নির্দেশ|নির্দেশনা|Instruction|Direction)\\s*[:：-]\\s*", RegexOption.IGNORE_CASE), "").trim()
         for (prefix in listOf(q.subject, q.subTopic)) {
             val pfx = prefix.trim()
             if (pfx.isNotEmpty()) {
@@ -72,6 +74,28 @@ object DerivedMcqService {
             }
         }
         return t
+    }
+
+    /**
+     * অপশন হিসেবে প্রশ্ন নিজেই এসেছে কিনা — যেমন বাগধারা "অকাল কুষ্মাণ্ড"-র অর্থের
+     * অপশনে "অকাল কুষ্মাণ্ড" নিজেই। পুরো সাব-প্রশ্নের সমান হলে সবসময় বাতিল;
+     * অর্থ-ভিত্তিক (বাগধারা/অর্থসহ/phrase/এক কথায়/সমার্থক/বিপরীত) হলে মূল
+     * শব্দ/বাগধারাটা অপশনে এলেও বাতিল। শুদ্ধ-বানান জাতীয় ক্ষেত্রে মূল শব্দ
+     * অপশনে থাকা স্বাভাবিক বলে সেখানে এই দ্বিতীয় নিয়ম প্রযোজ্য নয়।
+     */
+    private fun distractorIsQuestion(q: QuestionItem, generatedQuestion: String, distractors: List<String>): Boolean {
+        val subQ = norm(q.question.replace(Regex("<[^>]+>"), " ").replace("_", " ").replace("*", " "))
+        if (distractors.any { norm(it) == subQ && subQ.isNotBlank() }) return true
+        val h = q.groupHeading
+        val meaningType = listOf("বাগধারা", "অর্থসহ", "এক কথায়", "সমার্থক", "বিপরীত", "প্রবাদ")
+            .any { h.contains(it) } || h.contains("phrase", true) || h.contains("idiom", true) ||
+            h.contains("synonym", true) || h.contains("antonym", true)
+        if (!meaningType) return false
+        // উদ্ধৃত মূল শব্দ/বাগধারা: সাব-প্রশ্ন নিজে, অথবা তৈরি প্রশ্নে ‘...’ এর ভেতরের অংশ
+        val quoted = Regex("[‘'\u201c]([^‘’'\u201d]{2,60})[’'\u201d]")
+            .findAll(generatedQuestion).map { norm(it.groupValues[1]) }.toSet()
+        val targets = quoted + subQ
+        return distractors.any { norm(it) in targets }
     }
 
     private fun allAnswerAlternatives(q: QuestionItem): List<String> =
@@ -134,7 +158,7 @@ Written সাব-প্রশ্ন: ${q.question}
 
 নিয়ম:
 1. প্রশ্নটা পূর্ণ আকারে গঠন করো — heading + সাব-প্রশ্ন মিলিয়ে। যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না। প্রশ্নের শুরুতে বিষয়ের নাম প্রিফিক্স হিসেবে লিখবে না (যেমন "বাংলা ব্যাকরণ |" / "English Grammar |" লিখবে না) — শুধু প্রশ্নটাই লিখবে।
-2. শুধু ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
+2. শুধু ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে। প্রশ্নের মূল শব্দ/বাগধারা নিজেই কখনো অপশন হবে না (যেমন "অকাল কুষ্মাণ্ড"-র অর্থের অপশনে "অকাল কুষ্মাণ্ড" নয়)। প্রশ্নের শুরুতে "নির্দেশ:" লিখবে না।
 3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
 4. প্রশ্নটা MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) convertible=false দাও।
 5. বিষয়ভিত্তিক অপশন-নিয়ম (ভুল অপশন বানান-কাছাকাছি নয়, প্রাসঙ্গিক হবে — যেন সহজে আন্দাজে ধরা না যায়):
@@ -180,7 +204,7 @@ ${subjectSkill(q)}
             h.contains("কারক") ->
                 "কারক: অপশন হবে আসল কারক ও আসল বিভক্তি দিয়ে — যেমন 'কর্মে শূন্য', 'করণে ৭মী', 'কর্তৃকারকে শূন্য'। ভুল অপশনে হয় কারক বদলাবে নয় বিভক্তি বদলাবে। 'একবচন/দ্বিবচন বিভক্তি' জাতীয় বানানো পরিভাষা নয়।"
             h.contains("বাগধারা") || h.contains("অর্থসহ") ->
-                "বাগধারা: প্রশ্ন হবে '‘X’ বাগধারার অর্থ কোনটি?' ভুল অপশন: একটা আক্ষরিক অর্থ (শব্দ ধরে বোঝা অর্থ), একটা কাছাকাছি অর্থ, একটা বিপরীত/অন্য অর্থ — সবই অর্থ-বাক্যাংশ আকারে।"
+                "বাগধারা: প্রশ্ন হবে '‘X’ বাগধারার অর্থ কোনটি?' (শুরুতে নির্দেশ: নয়)। ভুল অপশন: একটা আক্ষরিক অর্থ (শব্দ ধরে বোঝা অর্থ), একটা কাছাকাছি অর্থ, একটা বিপরীত/অন্য অর্থ — সবই অর্থ-বাক্যাংশ আকারে। বাগধারাটা নিজে (X) কখনো অপশনে আসবে না।"
             h.contains("বিপরীত") ->
                 "বিপরীত শব্দ: ভুল অপশন হবে মূল শব্দের সমার্থক/কাছাকাছি অর্থের শব্দ বা একই শ্রেণির অন্য শব্দ — যেন অর্থ না জানলে আন্দাজে ধরা না যায়।"
             h.contains("সন্ধি") ->
@@ -328,7 +352,7 @@ $items
 
 নিয়ম (প্রতিটা MCQ-র জন্য):
 1. প্রশ্নটা পূর্ণ আকারে গঠন করো — নির্দেশ (heading) + সাব-প্রশ্ন মিলিয়ে। প্রশ্নে মূল সাব-প্রশ্নের মূল শব্দগুলো থাকতেই হবে (যেমন কারকের ক্ষেত্রে বাক্যের লক্ষ্য-শব্দ ধরে "এখানে 'X' কোন কারকে কোন বিভক্তি?" আকারে লিখবে)। শুধু সাব-প্রশ্নটা বসিয়ে দিলে হবে না। প্রশ্নের শুরুতে বিষয়ের নাম প্রিফিক্স হিসেবে লিখবে না (যেমন "বাংলা ব্যাকরণ |" / "English Grammar |" লিখবে না) — শুধু প্রশ্নটাই লিখবে।
-2. প্রতিটায় ঠিক ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে।
+2. প্রতিটায় ঠিক ৩টা ভুল অপশন দাও। সঠিক উত্তরটা অপশনে দেবে না — অ্যাপ নিজে সঠিক অপশন বসাবে। প্রশ্নের মূল শব্দ/বাগধারা নিজেই কখনো অপশন হবে না। প্রশ্নের শুরুতে "নির্দেশ:" লিখবে না।
 3. ভুল অপশন হতে হবে প্রশ্নের সাথে সামঞ্জস্যপূর্ণ কাছাকাছি-ভুল: একই ধরনের শব্দ/রূপ/শ্রেণি, সাধারণ ভুল ধারণা থেকে আসা। এলোমেলো অন্য উত্তর বসাবে না। অন্য কোনো অপশন যেন সঠিক না হয়।
 4. কোনো প্রশ্ন MCQ করা না গেলে (রচনা, প্যারাগ্রাফ, বাক্য বানানো ইত্যাদি) সেই আইটেমে convertible=false দাও।
 5. শুধু JSON array দাও, অন্য কিছু নয়:
@@ -373,6 +397,9 @@ $items
         if (distractors.any { norm(it) in alternatives }) {
             return Validation(null, "ভুল অপশনের মধ্যে সঠিক উত্তর ঢুকে গেছে")
         }
+        if (distractorIsQuestion(q, question, distractors)) {
+            return Validation(null, "অপশন হিসেবে প্রশ্ন নিজেই এসেছে")
+        }
         if (q.groupHeading.contains("সমাস")) {
             if (distractors.any { opt -> SAMAS_NAMES.none { opt.contains(it) } }) {
                 return Validation(null, "সমাসের অপশনে আসল সমাসের নাম নেই")
@@ -409,6 +436,7 @@ $items
         if (norm(options[d.correctIndex]) !in alternatives) return null
         val distractors = options.filterIndexed { i, _ -> i != d.correctIndex }
         if (distractors.any { norm(it) in alternatives }) return null
+        if (distractorIsQuestion(q, d.question, distractors)) return null
         if (q.groupHeading.contains("সমাস") &&
             distractors.any { opt -> SAMAS_NAMES.none { opt.contains(it) } }
         ) return null

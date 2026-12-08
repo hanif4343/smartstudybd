@@ -22,7 +22,8 @@ fun AdBannerView(
     val context = LocalContext.current
 
     // Admin user হলে ব্যানার সহ কোনো ad-ই দেখানো হবে না
-    val isAdFree = remember { AdManager.isAdFreeUser(context) }
+    // remember নয় — লগইন/রোল বদলালে সাথে সাথে কার্যকর হবে; Admin হলে কোনো বিজ্ঞাপনই নয়
+    val isAdFree = AdManager.isAdFreeUser(context)
     if (isAdFree) return
 
     // MobileAds initialized কিনা — state হিসেবে track করো

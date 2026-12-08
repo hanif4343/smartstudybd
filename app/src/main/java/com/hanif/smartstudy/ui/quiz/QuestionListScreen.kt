@@ -1289,14 +1289,8 @@ fun QuestionListScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    // ── ৫dp সময়-প্রগ্রেস বার — সাবমিট বারের ঠিক ওপরে ──
-                    if (mode != StudyMode.STUDY && totalTime > 0) {
-                        TimerBar(
-                            timerSec = timerSec, totalSec = totalTime,
-                            showTopRow = false,
-                            modifier = Modifier.padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
-                        )
-                    }
+                    // ── সাবমিট বারের ওপরের সবুজ সময়-বার সরানো হয়েছে (মালিকের নির্দেশ) —
+                    // সময় বারের ভেতরেই সংখ্যায় দেখায় ──
                     Column(
                         Modifier
                             .fillMaxWidth()

@@ -26,6 +26,24 @@ private val POW_BRACE = Regex("""\^\{([^{}]*)\}""")
 private val POW_SINGLE = Regex("""\^([0-9n])""")
 private val SUB_BRACE = Regex("""_\{([^{}]*)\}""")
 
+/**
+ * DB-তে থাকা গণিত ব্যাখ্যার আজেবাজে রূপ ("8/7 = 24/x => 8x = 168 => x = 42")
+ * দেখানোর সময় পরিষ্কার করা: প্রতিটা ধাপ আলাদা লাইনে, বাংলা সংখ্যা, × চিহ্ন।
+ * বিষয়বস্তু বদলায় না, শুধু সাজানো হয়। গণিত নয় এমন ব্যাখ্যায় হাত দেওয়া হয় না।
+ */
+fun formatDbExplanation(raw: String, subject: String): String {
+    val isMath = listOf("গণিত", "পাটিগণিত", "বীজগণিত", "জ্যামিতি").any { subject.contains(it) } ||
+        raw.contains("=>")
+    if (!isMath) return raw
+    var t = raw.replace("\r\n", "\n").trim()
+    t = t.replace(Regex("\\s*=>\\s*"), "\n∴ ")
+    t = t.replace(Regex("(?<=\\d)\\s*\\*\\s*(?=\\d)"), " × ")
+    t = t.replace(Regex("(?<=\\d)\\s*/\\s*(?=[\\dxX])"), " / ")
+    // লাতিন সংখ্যা → বাংলা সংখ্যা (শুধু গণিত ব্যাখ্যায়)
+    t = t.map { c -> if (c in '0'..'9') ('০' + (c - '0')) else c }.joinToString("")
+    return t
+}
+
 fun formatAiExplanation(raw: String): String {
     var t = raw.replace("\r\n", "\n").trim()
 
@@ -82,6 +100,9 @@ fun formatAiExplanation(raw: String): String {
         if (isJustify) lines.removeAt(lines.lastIndex) else break
     }
     t = lines.joinToString("\n")
+
+    // "=>" ধাপ-চিহ্ন: প্রতিটা ধাপ আলাদা লাইনে ∴ দিয়ে
+    t = t.replace(Regex("\\s*=>\\s*"), "\n∴ ")
 
     // বাড়তি ফাঁকা লাইন কমানো (সর্বোচ্চ ১টা)
     t = t.replace(Regex("\n{3,}"), "\n\n").trim()

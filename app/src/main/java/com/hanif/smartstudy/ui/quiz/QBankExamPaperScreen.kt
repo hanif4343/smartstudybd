@@ -667,7 +667,7 @@ private fun ExamSerialCard(
                                 Text(
                                     text = (labels.getOrNull(idx) ?: "${idx + 1}") + if (isEnglish) "." else ")",
                                     fontWeight = FontWeight.Bold, color = Color(0xFF8A6D1D),
-                                    modifier = Modifier.width(36.dp)
+                                    modifier = Modifier.width(24.dp)
                                 )
                                 if (layout.highlight) {
                                     Text(
@@ -698,7 +698,7 @@ private fun ExamSerialCard(
                                 com.hanif.smartstudy.ui.shared.MathText(
                                     text = "$third${sub.explanation}${layout.thirdSuf}",
                                     fontSize = 12.sp, color = TextMuted, lineHeight = 18.sp,
-                                    modifier = Modifier.padding(start = 36.dp, top = 1.dp)
+                                    modifier = Modifier.padding(start = 24.dp, top = 1.dp)
                                 )
                             }
                         }
@@ -715,7 +715,7 @@ private fun ExamSerialCard(
                                     text = (labels.getOrNull(idx) ?: "${idx + 1}") + if (isEnglish) "." else ")",
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF8A6D1D),
-                                    modifier = Modifier.width(36.dp)
+                                    modifier = Modifier.width(24.dp)
                                 )
                             }
                             Column(Modifier.weight(1f)) {
@@ -1374,7 +1374,7 @@ private fun SheetSub(
             // ── লেবেল ফাঁকা হলে (অনুচ্ছেদ) নম্বর-কলামই আঁকা হয় না ──
             if (label.isNotBlank()) {
                 Text(label, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
-                    modifier = Modifier.width(36.dp))
+                    modifier = Modifier.width(24.dp))
             }
             Column(Modifier.weight(1f)) {
                 if (oneLine) {

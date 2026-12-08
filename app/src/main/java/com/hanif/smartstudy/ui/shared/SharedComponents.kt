@@ -381,7 +381,7 @@ fun QuestionCard(
             // (TTS speak বাটনের জন্য আইকন রো-এর আগেই হিসেব করে নেওয়া হলো)
             val studyNoQ = mode == StudyMode.STUDY && item.question.isBlank()
             val displayQuestion = if (studyNoQ) (item.explanation.ifBlank { item.answer }) else item.question
-            val displayExplanation = if (studyNoQ) "" else item.explanation
+            val displayExplanation = if (studyNoQ) "" else formatDbExplanation(item.explanation, item.subject)
 
             // TTS তে প্রশ্ন + উত্তর একটাই স্পিচে জোড়া লাগানো হয় (combinedText, নিচে দেখুন),
             // তাই AnswerBox কে জানাতে হবে সে ওই মিলিত টেক্সটের কোন char-position থেকে শুরু —

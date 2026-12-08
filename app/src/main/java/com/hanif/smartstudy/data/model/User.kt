@@ -15,7 +15,8 @@ data class User(
     // এবং menu তে "Normal Size" button দেখাবে
     val reducedUi  : Boolean = false
 ) {
-    fun isAdmin()    = role?.lowercase() == "admin"
+    fun isAdmin()    = role?.trim()?.lowercase()?.contains("admin") == true ||
+        userType?.trim()?.lowercase()?.contains("admin") == true
     fun isLoggedIn() = !phone.isNullOrEmpty()
     fun displayName() = if (!name.isNullOrBlank()) name else "ব্যবহারকারী"
 

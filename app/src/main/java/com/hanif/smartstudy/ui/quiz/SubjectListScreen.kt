@@ -1278,7 +1278,18 @@ fun SubjectListScreen(
                     onSelect = { com.hanif.smartstudy.util.QBankTypeScope.part = it }
                 )
             }
-            if (!isLoading && catVisiblePapers.isEmpty()) {
+            if (catVisiblePapers.isEmpty() && (isLoading || subjects.isEmpty())) {
+                // ── ডেটা এখনো আসেনি — "নেই" বলা যাবে না, ছোট লোডিং লেখা ──
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("লোড হচ্ছে…", fontSize = 14.sp, fontFamily = NotoSansBengali,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (!isLoading && catVisiblePapers.isEmpty()) {
                 item {
                     Column(
                         Modifier.fillMaxWidth().padding(32.dp),

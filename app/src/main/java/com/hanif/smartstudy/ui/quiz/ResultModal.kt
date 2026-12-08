@@ -80,7 +80,7 @@ fun ResultModal(
         Box(Modifier.fillMaxWidth()) {
         LazyColumn(
             modifier            = Modifier.fillMaxWidth(),
-            contentPadding      = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+            contentPadding      = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Score ring — Model Test-এর written (ungraded) হলে score না দেখিয়ে "জমা হয়েছে" বার্তা
@@ -102,11 +102,10 @@ fun ResultModal(
                 }
             } else {
             item {
-                Spacer(Modifier.height(8.dp))
+                // ── ছোট সুন্দর কার্ড (ফুল স্ক্রিন নয়): রিং ছোট, ইমোজি+শিরোনাম এক লাইনে ──
                 key(ringReplay) { ScoreRing(pct = result.pct) }
-                Spacer(Modifier.height(12.dp))
-                Text(result.emoji, fontSize = 36.sp)
-                Text(result.title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                Spacer(Modifier.height(6.dp))
+                Text("${result.emoji} ${result.title}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
                     textAlign = TextAlign.Center)
                 // ── Fix 5: সময়টাও দেখায় ("সময় লেগেছে X মিনিট") ──
@@ -117,11 +116,7 @@ fun ResultModal(
                 Text("মোট ${result.total} প্রশ্নের মধ্যে ${result.correct} সঠিক$timeText",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
                     textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-                TextButton(onClick = { ringReplay++ }) {
-                    Text("↻ অ্যানিমেশন আবার দেখুন", fontSize = 11.sp, fontFamily = NotoSansBengali,
-                        fontWeight = FontWeight.Bold, color = Indigo600)
-                }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
             }
             }
 
@@ -150,7 +145,7 @@ fun ResultModal(
                         fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
             }
 
             // ── Fix 5: ভুলগুলো দেখার বড় নীল বাটন ──
@@ -262,14 +257,14 @@ private fun ScoreRing(pct: Int) {
     )
     // ── Fix 5: রিং সবসময় নীল (ডেমোর মতো), বড় (168dp) ──
     val color = Indigo600
-    Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val stroke = Stroke(width = 14f, cap = StrokeCap.Round)
+            val stroke = Stroke(width = 10f, cap = StrokeCap.Round)
             // track drawn via onSurface.copy — set dynamically
             drawArc(color, -90f, 360f * animPct, false, style = stroke)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$pct%", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+            Text("$pct%", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali)
             Text("স্কোর", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
         }
@@ -290,11 +285,11 @@ private fun ResultStatBox(
         modifier            = modifier.clip(RoundedCornerShape(14.dp))
             .background(bg)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(icon, fontSize = 22.sp)
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+        Text(icon, fontSize = 17.sp)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
             color = valueColor, fontFamily = NotoSansBengali)
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold,
             fontFamily = NotoSansBengali)

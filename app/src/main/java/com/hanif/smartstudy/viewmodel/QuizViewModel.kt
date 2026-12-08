@@ -385,6 +385,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     // ── setMode: সব কিছুর শুরু ──
     fun setMode(newMode: StudyMode) {
         Log.d("QuizVM", "setMode($newMode) called, current=${_state.value.mode}")
+        // ── একই মোডে আবার ঢুকলে (ট্যাব বদলে ফিরে আসা/deep-link) তালিকা মুছে
+        // "০টি/নেই" দেখানো হবে না — ক্যাশের তালিকাই সাথে সাথে থাকে, পেছনে রিফ্রেশ হয় ──
+        if (newMode == _state.value.mode &&
+            (_state.value.subjects.isNotEmpty() || _state.value.qbankPosts.isNotEmpty())) {
+            _state.update { it.copy(isLoading = false) }
+            loadJob?.cancel()
+            loadJob = viewModelScope.launch {
+                rebuildSubjectsLazy(newMode)
+                if (newMode == StudyMode.QBANK) rebuildQBankPosts()
+            }
+            return
+        }
 
         // আগের load cancel করো
         loadJob?.cancel()
@@ -1681,7 +1693,17 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         onProgress: ((Int, Int) -> Unit)? = null
     ): List<QuestionItem> {
         if (written.isEmpty()) return emptyList()
-        val cached = derivedMcqStore.getAll().toMutableMap()
+        // ── ক্যাশের পুরনো derived MCQ-ও নতুন নিয়মে যাচাই হয় (অপশনে প্রশ্ন নিজে/
+        // "নির্দেশ:" থাকলে বাতিল) — বাতিল হলে আবার তৈরি হবে, খারাপটা আর দেখাবে না ──
+        val cached = derivedMcqStore.getAll().toMutableMap().also { map ->
+            written.forEach { q ->
+                val d = map[q.id]
+                if (d != null) {
+                    val clean = com.hanif.smartstudy.data.remote.DerivedMcqService.sanitizeRemote(q, d)
+                    if (clean == null) map.remove(q.id) else map[q.id] = clean
+                }
+            }
+        }
         val skipped = derivedMcqStore.getSkipped().toMutableSet()
         fun resolvedCount() = written.count { it.id in cached || it.id in skipped }
         onProgress?.invoke(resolvedCount(), written.size)
@@ -1759,8 +1781,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 val written = paper.filter {
                     com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it)
                 }
+                // ── ক্যাশ-ফার্স্ট: এই পত্রের টেস্ট একবার তৈরি হয়ে থাকলে দ্বিতীয়বার
+                // নেটওয়ার্ক/AI ছাড়াই instant খুলবে — সব Written ক্যাশে/skip-এ থাকলে
+                // remote fetch-ই করা হয় না ──
+                val cachedIds = derivedMcqStore.getAll().keys + derivedMcqStore.getSkipped()
+                val allCached = written.all { it.id in cachedIds }
                 // Muse-বানানো প্রকাশিত derived MCQ থাকলে আগে সেগুলো — AI ডাকার দরকার পড়ে না
-                val remote = repo.fetchDerivedMcqsForPaper(paper.map { it.id })
+                val remote = if (allCached) emptyList()
+                    else repo.fetchDerivedMcqsForPaper(paper.map { it.id })
                 if (remote.isNotEmpty()) {
                     val byId = paper.associateBy { it.id }
                     val clean = remote.mapNotNull { d ->
@@ -2753,7 +2781,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * (এখন পদবী-তে merge হওয়া) মতোই নির্ভরযোগ্য। ──
      */
     private suspend fun rebuildQBankInstitutions() {
+        if (repo.getRoomInstitutions().isNotEmpty()) {
+            buildQBankInstitutionsFromRoom()
+            viewModelScope.launch {
+                if (repo.syncExamAppearances()) buildQBankInstitutionsFromRoom()
+            }
+            return
+        }
         repo.syncExamAppearances()
+        buildQBankInstitutionsFromRoom()
+    }
+
+    private suspend fun buildQBankInstitutionsFromRoom() {
         val institutions = repo.getRoomInstitutions()
         val posts        = repo.getRoomPosts().associateBy { it.postId }
         val progressMap  = loadProgressMap()
@@ -2871,8 +2910,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     // ঠিক পদবী/প্রতিষ্ঠান-মোডের প্যাটার্নেই — `content` প্যারামিটার আর লাগে না
     // (রাখা হয়েছে caller সাইট (setQBankFilterMode) না ভাঙার জন্য, ব্যবহার হয় না)। ──
     private suspend fun rebuildQBankYears(@Suppress("UNUSED_PARAMETER") content: AppContent) {
+        if (repo.getRoomAppearanceYearCounts().isNotEmpty()) {
+            buildQBankYearsFromRoom()
+            viewModelScope.launch {
+                if (repo.syncExamAppearances()) buildQBankYearsFromRoom()
+            }
+            return
+        }
         repo.syncExamAppearances()
+        buildQBankYearsFromRoom()
+    }
 
+    private suspend fun buildQBankYearsFromRoom() {
         val years = repo.getRoomAppearanceYearCounts()
             .map { yc ->
                 SubjectEntry(
@@ -3053,7 +3102,21 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun rebuildQBankPosts() {
-        repo.syncExamAppearances()   // idempotent — ব্যর্থ হলে Room-এর পুরনো/খালি ডেটাই থাকবে, exception ছোঁড়ে না
+        // ── ক্যাশ-ফার্স্ট: Room-এ যা আছে তা দিয়ে তালিকা সাথে সাথে (instant),
+        // নেটওয়ার্ক sync পেছনে — ঢুকতেই "MCQ — ০টি / প্রশ্নপত্র নেই" আর নয়।
+        // Room একদম খালি হলেই (প্রথমবার) sync-এর জন্য অপেক্ষা। ──
+        if (repo.getRoomPosts().isNotEmpty()) {
+            buildQBankPostsFromRoom()
+            viewModelScope.launch {
+                if (repo.syncExamAppearances()) buildQBankPostsFromRoom()
+            }
+            return
+        }
+        repo.syncExamAppearances()
+        buildQBankPostsFromRoom()
+    }
+
+    private suspend fun buildQBankPostsFromRoom() {
         val posts        = repo.getRoomPosts()
         val institutions = repo.getRoomInstitutions().associateBy { it.institutionId }
         val progressMap  = loadProgressMap()
