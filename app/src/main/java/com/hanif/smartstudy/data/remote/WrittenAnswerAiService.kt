@@ -304,7 +304,7 @@ object WrittenAnswerAiService {
         // একই লাইন দুবার = পুনরাবৃত্তি
         if (lines.size != lines.distinct().size) return false
         // মাঝপথে কাটা: শেষ লাইন অপারেটর/অসম্পূর্ণ চিহ্নে শেষ হলে বাতিল ("৫ - ০" ধরনের)
-        val last = lines.last().trimEnd('*', '💡')
+        val last = lines.last().trimEnd('*', ' ').removeSuffix("💡").trimEnd('*', ' ')
         if (last.isNotEmpty() && last.last() in "+-×÷=,:(") return false
         if (isMath && !text.contains("∴") && !text.contains("নির্ণেয়")) return false
         return true
