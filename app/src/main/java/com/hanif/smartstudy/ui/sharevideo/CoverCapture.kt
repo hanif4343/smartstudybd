@@ -34,6 +34,7 @@ fun Context.findActivity(): Activity? {
 /** প্লেয়ার ভিউয়ের অংশটুকু PixelCopy দিয়ে ধরে JPEG হিসেবে সেভ করে পথ ফেরত দেয়।
  *  ব্যর্থ হলে (কিছু ফোনে WebView ভিডিও surface ফাঁকা আসতে পারে) null। */
 suspend fun captureCoverFrame(activity: Activity, view: View, coverId: String): String? {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return null
     if (view.width <= 0 || view.height <= 0) return null
     val loc = IntArray(2)
     view.getLocationInWindow(loc)

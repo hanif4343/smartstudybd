@@ -462,12 +462,12 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                         saving = true
                         scope.launch {
                             TeacherVideoStore.addSubject(context, subjectFinal!!)
-                            TeacherVideoStore.addCustomTopic(context, subjectFinal, topicFinal!!)
+                            TeacherVideoStore.addCustomTopic(context, subjectFinal!!, topicFinal!!)
                             TeacherVideoStore.addVideo(context, TeacherVideoStore.Video(
                                 id = videoId,
                                 title = title.trim(), url = url,
-                                kind = "study", subjectName = subjectFinal,
-                                topicName = topicFinal,
+                                kind = "study", subjectName = subjectFinal!!,
+                                topicName = topicFinal!!,
                                 createdAt = System.currentTimeMillis(),
                                 coverPath = coverPath
                             ))
