@@ -294,46 +294,45 @@ private fun VideoCard(
     LaunchedEffect(v.url) { if (v.coverPath.isBlank()) thumbnail = fetchThumbnail(v.url) }
     Card(
         shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
         modifier = Modifier.fillMaxWidth().clickable { onPlay() }
     ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                .background(Brush.linearGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0EA5E9)))),
-            contentAlignment = Alignment.Center
-        ) {
-            val coverFile = v.coverPath.takeIf { it.isNotBlank() }?.let { File(it) }
-                ?.takeIf { it.exists() }
-            when {
-                coverFile != null -> AsyncImage(
-                    model = coverFile, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
-                thumbnail != null -> AsyncImage(
-                    model = thumbnail, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
-            }
+        Column {
             Box(
-                Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF1E3A8A)),
                 contentAlignment = Alignment.Center
-            ) { Text("▶", color = Color.White, fontSize = 26.sp) }
-            if (isNew(v.createdAt)) {
-                Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { NewBadge() }
+            ) {
+                val coverFile = v.coverPath.takeIf { it.isNotBlank() }?.let { File(it) }
+                    ?.takeIf { it.exists() }
+                if (coverFile != null) {
+                    AsyncImage(
+                        model = coverFile, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                } else if (thumbnail != null) {
+                    AsyncImage(
+                        model = thumbnail, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Text("▶", color = Color.White, fontSize = 40.sp)
             }
-        }
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    v.title.ifBlank { v.topicName },
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2
-                )
-                Text(
-                    v.topicName, fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-                )
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            v.title.ifBlank { v.topicName },
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isNew(v.createdAt)) { Spacer(Modifier.width(8.dp)); NewBadge() }
+                    }
+                    Text(
+                        v.topicName, fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                    )
+                }
+                TextButton(onClick = onDelete) { Text("মুছুন") }
             }
-            TextButton(onClick = onDelete) { Text("মুছুন") }
         }
     }
 }
