@@ -7,12 +7,14 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.hanif.smartstudy.util.dataStore
 import kotlinx.coroutines.flow.first
+import java.io.File
 
 /**
  * শিক্ষকের ভিডিও (Facebook থেকে Share করে যোগ করা) — এই ফোনের ডাটাবেজে (DataStore) থাকে।
  * kind = "quiz" হলে subjectName + topicName-এর আন্ডারে, "qbank" হলে category (পদবী)-এর আন্ডারে।
  * Share স্ক্রিন থেকে বানানো নতুন টপিকও এখানেই থাকে (customTopics), যাতে পরে আবার বাছা যায়
  * এবং টপিকের ভিডিও অংশে দেখা যায়।
+ * coverPath = ব্যবহারকারীর ধরা কভার ফ্রেমের ছবির পথ (ফোনের filesDir-এ, বাইরে যায় না)।
  */
 object TeacherVideoStore {
 
@@ -24,7 +26,8 @@ object TeacherVideoStore {
         val subjectName: String = "",
         val topicName: String = "",
         val category: String = "",          // QBank পদবী (ফিক্সড তালিকা থেকে)
-        val createdAt: Long = 0L
+        val createdAt: Long = 0L,
+        val coverPath: String = ""          // ধরা কভার ফ্রেমের ছবি (ফোনেই থাকে)
     )
 
     data class CustomTopic(val subjectName: String = "", val topicName: String = "")
@@ -52,8 +55,24 @@ object TeacherVideoStore {
         context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
     }
 
+    /** প্লেয়ার থেকে আবার ফ্রেম ধরে কভার বদলানো। */
+    suspend fun updateVideoCover(context: Context, id: String, coverPath: String) {
+        val list = loadVideos(context).map {
+            if (it.id == id) {
+                if (it.coverPath.isNotBlank() && it.coverPath != coverPath)
+                    runCatching { File(it.coverPath).delete() }
+                it.copy(coverPath = coverPath)
+            } else it
+        }
+        context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
+    }
+
     suspend fun deleteVideo(context: Context, id: String) {
-        val list = loadVideos(context).filterNot { it.id == id }
+        val all = loadVideos(context)
+        all.filter { it.id == id }.forEach {
+            if (it.coverPath.isNotBlank()) runCatching { File(it.coverPath).delete() }
+        }
+        val list = all.filterNot { it.id == id }
         context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
     }
 
@@ -84,7 +103,11 @@ object TeacherVideoStore {
     suspend fun deleteSubject(context: Context, name: String) {
         val subjects = loadSubjects(context).filterNot { it == name }
         val topics = loadCustomTopics(context).filterNot { it.subjectName == name }
-        val videos = loadVideos(context).filterNot { it.subjectName == name }
+        val all = loadVideos(context)
+        all.filter { it.subjectName == name }.forEach {
+            if (it.coverPath.isNotBlank()) runCatching { File(it.coverPath).delete() }
+        }
+        val videos = all.filterNot { it.subjectName == name }
         context.dataStore.edit {
             it[KEY_SUBJECTS] = gson.toJson(subjects)
             it[KEY_TOPICS] = gson.toJson(topics)
@@ -95,8 +118,11 @@ object TeacherVideoStore {
     suspend fun deleteTopic(context: Context, subjectName: String, topicName: String) {
         val topics = loadCustomTopics(context)
             .filterNot { it.subjectName == subjectName && it.topicName == topicName }
-        val videos = loadVideos(context)
-            .filterNot { it.subjectName == subjectName && it.topicName == topicName }
+        val all = loadVideos(context)
+        all.filter { it.subjectName == subjectName && it.topicName == topicName }.forEach {
+            if (it.coverPath.isNotBlank()) runCatching { File(it.coverPath).delete() }
+        }
+        val videos = all.filterNot { it.subjectName == subjectName && it.topicName == topicName }
         context.dataStore.edit {
             it[KEY_TOPICS] = gson.toJson(topics)
             it[KEY_VIDEOS] = gson.toJson(videos)

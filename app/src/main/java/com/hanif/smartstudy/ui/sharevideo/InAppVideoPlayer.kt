@@ -5,20 +5,24 @@ import android.content.Intent
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.CookieManager
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -36,29 +41,23 @@ import java.net.URLEncoder
  * Facebook: অফিসিয়াল embed প্লেয়ার (plugins/video.php) WebView-তে।
  * share/fb.watch লিংক redirect অনুসরণ করে canonical ঠিকানা বের করা হয়।
  * YouTube: youtube-nocookie embed একই WebView-তে।
- * Embed ব্যর্থ হলে (ভিডিও Public নয় ইত্যাদি) বার্তা + Facebook-এ খোলার fallback।
+ * পরিষ্কার portrait ফুলস্ক্রিন — উপরে শুধু ফিরুন ও নাম, কোণায় ছোট Facebook বাটন,
+ * নিচে চাইলে "এই ফ্রেমটা কভার করো" (pause করে ফ্রেম ধরে কভার বসানো)।
  */
 
-private fun youtubeId(url: String): String? {
-    val patterns = listOf(
-        Regex("""(?:youtube\.com/(?:watch\?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,})""")
-    )
-    return patterns.firstNotNullOfOrNull { it.find(url)?.groupValues?.get(1) }
-}
+private fun youtubeId(url: String): String? =
+    Regex("""(?:youtube\.com/(?:watch\?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,})""")
+        .find(url)?.groupValues?.get(1)
 
 private fun isFacebook(url: String): Boolean =
     url.contains("facebook.com") || url.contains("fb.watch") || url.contains("fb.com")
 
 /** share/fb.watch লিংক থেকে আসল (canonical) ঠিকানা বের করে।
  *  প্রমাণিত (2026-12-10, আসল share/v লিংক দিয়ে পরীক্ষা): সাধারণ ব্রাউজার
- *  User-Agent-এ Facebook share লিংকে redirect দেয় না (400/200, Location নেই),
- *  ফলে আগের কোড embed href-এ share লিংকটাই পাঠাত — embed সেটা চেনে না,
- *  Public Reel-এও "Video unavailable" দেখায়।
- *  facebookexternalhit (Facebook-এর নিজের link-preview crawler) UA-তে
- *  একই লিংক 302 দিয়ে সরাসরি /reel/<id>/ ঠিকানায় যায় এবং og:url-ও
- *  canonical ঠিকানা দেয়। তাই resolve-এ এই UA ব্যবহার করা হয়। */
+ *  User-Agent-এ Facebook share লিংকে redirect দেয় না, ফলে embed href-এ
+ *  share লিংক গেলে Public Reel-এও "Video unavailable" দেখায়।
+ *  facebookexternalhit UA-তে একই লিংক 302 দিয়ে /reel/<id>/ ঠিকানায় যায়। */
 private suspend fun resolveCanonical(url: String): String = withContext(Dispatchers.IO) {
-    // ইতিমধ্যে canonical হলে নেটওয়ার্ক লাগবে না
     val direct = normalizeFb(url)
     if (direct.contains("/reel/") || direct.contains("watch/?v=")) return@withContext direct
     val uas = listOf(
@@ -73,12 +72,10 @@ private suspend fun resolveCanonical(url: String): String = withContext(Dispatch
             conn.readTimeout = 8000
             conn.setRequestProperty("User-Agent", ua)
             conn.setRequestProperty("Accept-Language", "en-US")
-            val finalUrl = conn.url.toString()
-            val fromFinal = normalizeFb(finalUrl)
+            val fromFinal = normalizeFb(conn.url.toString())
             if (fromFinal.contains("/reel/") || fromFinal.contains("watch/?v=")) {
                 conn.disconnect(); return@withContext fromFinal
             }
-            // redirect না হলে পেজের og:url / canonical থেকে আসল ঠিকানা
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
             val og = Regex("""property="og:url" content="([^"]+)"""").find(body)?.groupValues?.get(1)
@@ -96,12 +93,11 @@ private suspend fun resolveCanonical(url: String): String = withContext(Dispatch
 }
 
 private fun normalizeFb(u: String): String {
-    var s = u.replace("://m.facebook.com", "://www.facebook.com")
-             .replace("://mbasic.facebook.com", "://www.facebook.com")
+    val s = u.replace("://m.facebook.com", "://www.facebook.com")
+        .replace("://mbasic.facebook.com", "://www.facebook.com")
     Regex("""/reel/(\d+)""").find(s)?.let { return "https://www.facebook.com/reel/${it.groupValues[1]}/" }
     Regex("""/videos/(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
     Regex("""[?&]v=(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
-    // share লিংকই থেকে গেলে query ফেলে সেটাই রাখা হয় — embed নিজে resolve করে
     return s.substringBefore("?").substringBefore("#")
 }
 
@@ -112,8 +108,7 @@ private suspend fun embedHtmlFor(url: String): String? {
         youtubeId(url) != null ->
             "https://www.youtube-nocookie.com/embed/${youtubeId(url)}?rel=0&playsinline=1"
         isFacebook(url) -> {
-            val canonical = resolveCanonical(url)
-            val href = URLEncoder.encode(canonical, "UTF-8")
+            val href = URLEncoder.encode(resolveCanonical(url), "UTF-8")
             "https://www.facebook.com/plugins/video.php?height=960&href=$href&show_text=false&width=540&t=0"
         }
         else -> return null
@@ -129,56 +124,127 @@ private suspend fun embedHtmlFor(url: String): String? {
     """.trimIndent()
 }
 
+/** Embed WebView — প্লেয়ার ও Share ফর্মের প্রিভিউ দুটোতেই ব্যবহার হয়।
+ *  onWebViewReady দিয়ে বাইরে থেকে ভিউটা ধরা যায় (PixelCopy কভার ধরার জন্য)। */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
-    val context = LocalContext.current
+fun VideoEmbedView(
+    url: String,
+    modifier: Modifier = Modifier,
+    onWebViewReady: (WebView) -> Unit = {},
+    onFailed: () -> Unit = {}
+) {
     var embedHtml by remember(url) { mutableStateOf<String?>(null) }
     var resolving by remember(url) { mutableStateOf(true) }
+    LaunchedEffect(url) {
+        embedHtml = embedHtmlFor(url)
+        resolving = false
+        if (embedHtml == null) onFailed()
+    }
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        when {
+            resolving -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Color.White)
+                Spacer(Modifier.height(8.dp))
+                Text("ভিডিও তৈরি হচ্ছে…", color = Color.White, fontSize = 13.sp)
+            }
+            embedHtml != null -> AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = object : WebViewClient() {
+                            override fun onReceivedError(
+                                view: WebView?, request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) { /* iframe-এর ভেতরের error main frame-এ আসে না */ }
+                        }
+                        loadDataWithBaseURL(
+                            "https://www.facebook.com/", embedHtml!!, "text/html", "UTF-8", null
+                        )
+                        onWebViewReady(this)
+                    }
+                },
+                onRelease = { it.destroy() }
+            )
+        }
+    }
+}
+
+@Composable
+fun InAppVideoPlayer(
+    title: String,
+    url: String,
+    onClose: () -> Unit,
+    coverId: String? = null,
+    onCoverCaptured: ((String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var failed by remember(url) { mutableStateOf(false) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
     var chromeClient by remember { mutableStateOf<WebChromeClient?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var capturing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(url) {
-        embedHtml = embedHtmlFor(url)
-        resolving = false
-        if (embedHtml == null) failed = true
-    }
     BackHandler {
         if (fullscreenView != null) chromeClient?.onHideCustomView() else onClose()
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
+            // উপরে শুধু ফিরুন, নাম, কোণায় ছোট Facebook বাটন
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onClose) { Text("← ফিরুন", color = Color.White) }
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                Text(
+                    title.ifBlank { "শিক্ষকের ভিডিও" }, color = Color.White,
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape)
+                        .background(Color(0xFF1877F2)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("f", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                }
             }
 
-            Box(
-                Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    resolving -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color.White)
-                        Spacer(Modifier.height(8.dp))
-                        Text("ভিডিও তৈরি হচ্ছে…", color = Color.White, fontSize = 13.sp)
-                    }
-                    failed -> Column(
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                if (failed) {
+                    Column(
                         Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("এই ভিডিওটি অ্যাপের ভেতরে চালানো যাচ্ছে না।",
-                            color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            "এই ভিডিওটি অ্যাপের ভেতরে চালানো যাচ্ছে না।",
+                            color = Color.White, fontWeight = FontWeight.Bold
+                        )
                         Spacer(Modifier.height(6.dp))
-                        Text("ভিডিওটি Public না হলে Facebook embed-এ চালাতে দেয় না।",
-                            color = Color.LightGray, fontSize = 13.sp)
+                        Text(
+                            "ভিডিওটি Public না হলে Facebook embed-এ চালাতে দেয় না।",
+                            color = Color.LightGray, fontSize = 13.sp
+                        )
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = {
                             runCatching {
@@ -186,72 +252,65 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
                             }
                         }) { Text("Facebook-এ খুলুন") }
                     }
-                    embedHtml != null -> AndroidView(
+                } else {
+                    // ফুলস্ক্রিন custom view সামলাতে WebChromeClient বসানো হয় factory-তে নয়,
+                    // তাই embed ভিউয়ের উপরেই client জুড়ে দেওয়া হয় ready হলে
+                    VideoEmbedView(
+                        url = url,
                         modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                webViewRef = this
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                                webViewClient = object : WebViewClient() {
-                                    override fun onReceivedError(
-                                        view: WebView?, request: WebResourceRequest?,
-                                        error: WebResourceError?
-                                    ) {
-                                        // iframe-এর ভেতরের error main frame-এ আসে না;
-                                        // ব্যর্থ হলে নিচের Facebook বাটনই fallback
-                                    }
+                        onWebViewReady = { wv ->
+                            webViewRef = wv
+                            val client = object : WebChromeClient() {
+                                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                    fullscreenView = view
+                                    (view?.parent as? ViewGroup)?.removeView(view)
                                 }
-                                val client = object : WebChromeClient() {
-                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                        fullscreenView = view
-                                        (view?.parent as? ViewGroup)?.removeView(view)
-                                    }
-                                    override fun onHideCustomView() {
-                                        fullscreenView = null
-                                    }
-                                }
-                                chromeClient = client
-                                webChromeClient = client
-                                loadDataWithBaseURL("https://www.facebook.com/", embedHtml!!, "text/html", "UTF-8", null)
+                                override fun onHideCustomView() { fullscreenView = null }
                             }
+                            chromeClient = client
+                            wv.webChromeClient = client
                         },
-                        onRelease = { it.destroy() }
+                        onFailed = { failed = true }
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
+            // নিচে শুধু কভার ধরার বাটন (থাকলে)
+            if (onCoverCaptured != null && coverId != null && !failed) {
+                Button(
+                    enabled = !capturing,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        val activity = context.findActivity()
+                        val wv = webViewRef
+                        if (activity == null || wv == null) return@Button
+                        capturing = true
+                        scope.launch {
+                            val path = captureCoverFrame(activity, wv, coverId)
+                            capturing = false
+                            if (path != null) {
+                                onCoverCaptured(path)
+                                Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "ফ্রেম ধরা যায়নি — ভিডিও pause করে আবার চেষ্টা করুন",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Facebook-এ খুলুন", color = Color.White) }
+                    }
+                ) {
+                    Text(
+                        if (capturing) "ধরা হচ্ছে…" else "📸 এই ফ্রেমটা কভার করো",
+                        color = Color.White, fontWeight = FontWeight.Bold
+                    )
+                }
             }
-            Text(
-                "ভিডিও না চললে উপরের বাটনে Facebook-এ খুলুন।",
-                color = Color.Gray, fontSize = 12.sp,
-                modifier = Modifier.padding(16.dp)
-            )
         }
 
-        // ফুলস্ক্রিন ভিউ
         fullscreenView?.let { fv ->
             AndroidView(
                 modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -262,13 +321,9 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         (fv.parent as? ViewGroup)?.removeView(fv)
-                        addView(fv, FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT
-                        ))
+                        addView(fv)
                     }
-                },
-                onRelease = { container -> container.removeAllViews() }
+                }
             )
         }
     }
