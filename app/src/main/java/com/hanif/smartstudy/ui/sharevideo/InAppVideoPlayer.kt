@@ -78,7 +78,7 @@ private suspend fun embedUrlFor(url: String): String? {
     if (isFacebook(url)) {
         val canonical = resolveCanonical(url)
         val href = URLEncoder.encode(canonical, "UTF-8")
-        return "https://www.facebook.com/plugins/video.php?href=$href&show_text=false&width=560"
+        return "https://www.facebook.com/plugins/video.php?href=$href&show_text=false&width=540&height=960"
     }
     return null
 }
@@ -130,7 +130,7 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
             }
 
             Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+                Modifier.fillMaxWidth().weight(1f).background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 when {
