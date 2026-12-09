@@ -49,38 +49,50 @@ private fun youtubeId(url: String): String? {
 private fun isFacebook(url: String): Boolean =
     url.contains("facebook.com") || url.contains("fb.watch") || url.contains("fb.com")
 
-/** share/fb.watch লিংকের redirect অনুসরণ করে আসল (canonical) ঠিকানা বের করে।
- *  Facebook অনেক সময় /login/?next=...-এ পাঠায় — next-এর ভেতরের আসল ঠিকানাটাই নেওয়া হয়।
- *  শেষে reel/video ID পেলে পরিষ্কার canonical URL বানানো হয় (tracking query ফেলে)। */
+/** share/fb.watch লিংক থেকে আসল (canonical) ঠিকানা বের করে।
+ *  প্রমাণিত (2026-12-10, আসল share/v লিংক দিয়ে পরীক্ষা): সাধারণ ব্রাউজার
+ *  User-Agent-এ Facebook share লিংকে redirect দেয় না (400/200, Location নেই),
+ *  ফলে আগের কোড embed href-এ share লিংকটাই পাঠাত — embed সেটা চেনে না,
+ *  Public Reel-এও "Video unavailable" দেখায়।
+ *  facebookexternalhit (Facebook-এর নিজের link-preview crawler) UA-তে
+ *  একই লিংক 302 দিয়ে সরাসরি /reel/<id>/ ঠিকানায় যায় এবং og:url-ও
+ *  canonical ঠিকানা দেয়। তাই resolve-এ এই UA ব্যবহার করা হয়। */
 private suspend fun resolveCanonical(url: String): String = withContext(Dispatchers.IO) {
-    var current = url
-    repeat(8) {
-        // login wall-এ আটকালে next প্যারামিটার থেকে আসল ঠিকানা
-        if (current.contains("/login")) {
-            val next = Regex("[?&]next=([^&]+)").find(current)?.groupValues?.get(1)
-            if (next != null) {
-                current = java.net.URLDecoder.decode(next, "UTF-8")
-                return@repeat
-            }
-        }
+    // ইতিমধ্যে canonical হলে নেটওয়ার্ক লাগবে না
+    val direct = normalizeFb(url)
+    if (direct.contains("/reel/") || direct.contains("watch/?v=")) return@withContext direct
+    val uas = listOf(
+        "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+        "TelegramBot (like TwitterBot)"
+    )
+    for (ua in uas) {
         try {
-            val conn = URL(current).openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = false
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = true
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-            val code = conn.responseCode
-            val location = conn.getHeaderField("Location")
+            conn.setRequestProperty("User-Agent", ua)
+            conn.setRequestProperty("Accept-Language", "en-US")
+            val finalUrl = conn.url.toString()
+            val fromFinal = normalizeFb(finalUrl)
+            if (fromFinal.contains("/reel/") || fromFinal.contains("watch/?v=")) {
+                conn.disconnect(); return@withContext fromFinal
+            }
+            // redirect না হলে পেজের og:url / canonical থেকে আসল ঠিকানা
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
-            if (code in 300..399 && !location.isNullOrBlank()) {
-                current = if (location.startsWith("http")) location
-                          else URL(URL(current), location).toString()
-            } else return@withContext normalizeFb(current)
-        } catch (e: Exception) {
-            return@withContext normalizeFb(current)
-        }
+            val og = Regex("""property="og:url" content="([^"]+)"""").find(body)?.groupValues?.get(1)
+                ?: Regex("""rel="canonical" href="([^"]+)"""").find(body)?.groupValues?.get(1)
+            if (og != null) {
+                val n = normalizeFb(og.replace("&amp;", "&"))
+                if (n.contains("/reel/") || n.contains("watch/?v=")) return@withContext n
+            }
+            Regex("""/reel/(\d+)""").find(body)?.let {
+                return@withContext "https://www.facebook.com/reel/${it.groupValues[1]}/"
+            }
+        } catch (e: Exception) { /* পরের UA চেষ্টা */ }
     }
-    normalizeFb(current)
+    direct
 }
 
 private fun normalizeFb(u: String): String {
@@ -102,7 +114,7 @@ private suspend fun embedHtmlFor(url: String): String? {
         isFacebook(url) -> {
             val canonical = resolveCanonical(url)
             val href = URLEncoder.encode(canonical, "UTF-8")
-            "https://www.facebook.com/plugins/video.php?href=$href&show_text=false&width=540"
+            "https://www.facebook.com/plugins/video.php?height=960&href=$href&show_text=false&width=540&t=0"
         }
         else -> return null
     }
