@@ -184,13 +184,31 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     }
 
     val subjectFinal = if (creatingSubject) newSubject.trim() else selectedSubject
-    val topicFinal = if (creatingTopic) newTopic.trim() else selectedTopic
+    val topicFinal = if (creatingSubject || creatingTopic) newTopic.trim() else selectedTopic
     val canSave = !saving && url.isNotBlank() &&
         !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDone) { Text("বাতিল") }
+                Button(enabled = canSave, onClick = {
+                    saving = true
+                    scope.launch {
+                        TeacherVideoStore.addSubject(context, subjectFinal!!)
+                        TeacherVideoStore.addCustomTopic(context, subjectFinal, topicFinal!!)
+                        TeacherVideoStore.addVideo(context, TeacherVideoStore.Video(
+                            id = System.currentTimeMillis().toString(),
+                            title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
+                            kind = "study", subjectName = subjectFinal,
+                            topicName = topicFinal, createdAt = System.currentTimeMillis()
+                        ))
+                        saving = false
+                        onDone()
+                    }
+                }) { Text(if (saving) "সেভ হচ্ছে…" else "সেভ করুন") }
+            }
             Spacer(Modifier.height(4.dp))
             Text(url, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
@@ -266,27 +284,6 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                         }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) { Text("বাতিল") }
-                Button(
-                    enabled = canSave, modifier = Modifier.weight(1f),
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            TeacherVideoStore.addSubject(context, subjectFinal!!)
-                            TeacherVideoStore.addCustomTopic(context, subjectFinal, topicFinal!!)
-                            TeacherVideoStore.addVideo(context, TeacherVideoStore.Video(
-                                id = System.currentTimeMillis().toString(),
-                                title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
-                                kind = "study", subjectName = subjectFinal,
-                                topicName = topicFinal, createdAt = System.currentTimeMillis()
-                            ))
-                            saving = false
-                            onDone()
-                        }
-                    }
-                ) { Text(if (saving) "সেভ হচ্ছে…" else "সেভ করুন") }
             }
         }
     }
