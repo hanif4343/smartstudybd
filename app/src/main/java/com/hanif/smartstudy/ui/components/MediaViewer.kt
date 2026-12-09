@@ -57,6 +57,8 @@ import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import com.hanif.smartstudy.ui.shared.parseRichAnnotated
+import com.hanif.smartstudy.ui.shared.MathText
+import com.hanif.smartstudy.ui.shared.hasMathMarkup
 import kotlin.math.max
 import kotlin.math.min
 
@@ -276,6 +278,15 @@ fun RichContentText(
                                     settings   = reader,
                                     baseSizeSp = fontSize,
                                     textColor  = textColor
+                                )
+                            } else if (hasMathMarkup(seg.text)) {
+                                // গণিত থাকলে MathText — ভগ্নাংশ বইয়ের মতো উপরে-নিচে,
+                                // সুপারস্ক্রিপ্ট/√ ঠিকভাবে (ব্যাখ্যা/উত্তর সব জায়গায়)
+                                MathText(
+                                    text       = seg.text,
+                                    color      = textColor,
+                                    fontSize   = fontSize.sp,
+                                    lineHeight = (fontSize + 6).sp
                                 )
                             } else {
                                 Text(

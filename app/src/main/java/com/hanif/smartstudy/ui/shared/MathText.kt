@@ -1,13 +1,24 @@
 package com.hanif.smartstudy.ui.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -17,6 +28,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -30,11 +42,20 @@ import com.hanif.smartstudy.ui.theme.NotoSansBengali
 // গণিত না থাকলে hasMathMarkup() false দেয় — তখন কোনো টেক্সট বদলায় না।
 
 // ── সহজ ডিটেকশন ──
-private val MATH_HINT = Regex(
-    """\^|\\[A-Za-z]+|\$|\bsqrt\s*\(|[A-Za-z0-9\)]_[\{0-9A-Za-z]|<\s*/?\s*(?:sup|sub|frac|sqrt|br)\b|\broot\s*[0-9০-৯(]"""
+// সাধারণ ভগ্নাংশ (1/x, ৮/৭, ১÷x, (a+b)/(c-d)) — তারিখ (১২/০৫/২০২৬) ও শব্দ/শব্দ (MCQ/লিখিত) নয়
+private const val FRAC_NUM = """[0-9০-৯]+(?:\.[0-9০-৯]+)?"""
+private const val FRAC_OPERAND =
+    """(?:√\s*(?:$FRAC_NUM|[A-Za-z])|\([^()]{1,30}\)|$FRAC_NUM|[A-Za-z])(?:\^\([^()]{1,12}\)|[²³⁴⁵⁶⁷⁸⁹⁰ⁿ])?"""
+private val PLAIN_FRAC_RE = Regex(
+    """(?<![0-9০-৯A-Za-z/÷])($FRAC_OPERAND)\s*[/÷]\s*($FRAC_OPERAND)(?![0-9০-৯/÷])"""
 )
 
-fun hasMathMarkup(text: String): Boolean = text.isNotEmpty() && MATH_HINT.containsMatchIn(text)
+private val MATH_HINT = Regex(
+    """\^|\\[A-Za-z]+|\$|\bsqrt\s*\(|[A-Za-z0-9\)]_[\{0-9A-Za-z]|<\s*/?\s*(?:sup|sub|frac|sqrt|br)\b|\broot\s*[0-9০-৯(]|√"""
+)
+
+fun hasMathMarkup(text: String): Boolean =
+    text.isNotEmpty() && (MATH_HINT.containsMatchIn(text) || PLAIN_FRAC_RE.containsMatchIn(text))
 
 // WebView(MathJax)-ই লাগবে এমন জটিল LaTeX (ইন্টিগ্রাল, ম্যাট্রিক্স, লিমিট ইত্যাদি)
 private val COMPLEX_LATEX = Regex(
@@ -137,19 +158,22 @@ private val TAG_RE = Regex("""<(/?)(b|strong|u|i|em|sup|sub|mark|hb|li)>""", Reg
 private val FRAC_ONE_RE = Regex("""\\[dt]?frac\s*\{([^{}]*)\}""")
 private val SCRIPT_BRACE_RE = Regex("""\^\{([^{}()]{1,12})\}""")
 
-private fun simplify(raw: String): String {
+// ভগ্নাংশ লেখার ভেতরে \u0001<index>\u0003 প্লেসহোল্ডার হয়ে থাকে; আসল লব/হর আলাদা তালিকায় —
+ // রেন্ডারের সময় InlineTextContent দিয়ে বইয়ের মতো উপরে লব, মাঝে দাগ, নিচে হর বসে।
+private fun simplify(raw: String): Pair<String, List<Pair<String, String>>> {
     var t = SCRIPT_BRACE_RE.replace(raw) { "^(" + it.groupValues[1] + ")" }
     // $$..$$, $..$, \( \), \[ \] ডিলিমিটার সরানো (টাকার চিহ্ন "$5" এ হাত না দিয়ে — শুধু জোড়া-$)
     t = t.replace("\\[", "").replace("\\]", "").replace("\\(", "").replace("\\)", "")
     t = t.replace("$$", "")
     t = Regex("""\$([^$\n]+)\$""").replace(t) { it.groupValues[1] }
     t = TEXT_RE.replace(t) { it.groupValues[1] }
+    val fractions = ArrayList<Pair<String, String>>()
+    fun fracPlaceholder(a: String, b: String): String {
+        fractions.add(a.trim() to b.trim())
+        return "\u0001${fractions.size - 1}\u0003"
+    }
     repeat(3) {
-        t = FRAC_RE.replace(t) { m ->
-            val a = m.groupValues[1].trim(); val b = m.groupValues[2].trim()
-            val simple = { s: String -> s.length <= 3 && s.none { it == ' ' || it == '+' || it == '-' || it == '*' } }
-            if (simple(a) && simple(b)) "$a/$b" else "($a)/($b)"
-        }
+        t = FRAC_RE.replace(t) { m -> fracPlaceholder(m.groupValues[1], m.groupValues[2]) }
     }
     t = FRAC_ONE_RE.replace(t) { it.groupValues[1] }
     t = SQRT_N_RE.replace(t) { m ->
@@ -167,7 +191,9 @@ private fun simplify(raw: String): String {
     }
     // শব্দ-সীমানা সহ রিপ্লেস — নইলে "\\le" আগে বসে "\\leftarrow"/"\\left" ভেঙে দিত
     for ((k, v) in SYMBOL_REGEX) t = t.replace(k, v)
-    return t
+    // সাধারণ লেখার ভগ্নাংশও (1/x, ৮/৭, ১÷x) বইয়ের মতো উপরে-নিচে যাবে
+    t = PLAIN_FRAC_RE.replace(t) { m -> fracPlaceholder(m.groupValues[1], m.groupValues[2]) }
+    return t to fractions
 }
 
 // ^ এর পরের "এক্সপোনেন্ট" কতটুকু — ^{...} / ^(...) / ^-n / ^+n / ^n(অঙ্কের সারি) / ^x(একটা অক্ষর)
@@ -198,8 +224,10 @@ private fun readScript(s: String, start: Int): Pair<String, Int>? {
 
 private val SUB_OK = Regex("""[A-Za-z0-9)\]}]""")
 
-fun buildMathAnnotated(raw: String): AnnotatedString {
-    val s = simplify(normalizeMarkup(raw))
+fun buildMathAnnotated(raw: String): AnnotatedString = parseMath(raw).first
+
+private fun parseMath(raw: String): Pair<AnnotatedString, List<Pair<String, String>>> {
+    val (s, fractions) = simplify(normalizeMarkup(raw))
     val sup = SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.72.em)
     val sub = SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.72.em)
     val boldSt = SpanStyle(fontWeight = FontWeight.ExtraBold)
@@ -288,10 +316,20 @@ fun buildMathAnnotated(raw: String): AnnotatedString {
                     }
                 }
             }
+            if (c == '\u0001') {
+                val end = s.indexOf('\u0003', i + 1)
+                val idx = if (end > i) s.substring(i + 1, end).toIntOrNull() else null
+                if (idx != null && idx in fractions.indices) {
+                    val (num, den) = fractions[idx]
+                    appendInlineContent("frac$idx", "$num/$den")
+                    i = end + 1
+                    continue
+                }
+            }
             append(c)
             i++
         }
-    }
+    } to fractions
 }
 
 @Composable
@@ -306,20 +344,58 @@ fun MathText(
     textDecoration: TextDecoration? = null,
     selectable: Boolean = false
 ) {
-    val annotated = remember(text) { buildMathAnnotated(text) }
-    // সুপারস্ক্রিপ্ট লাইনের উপরে উঠে কাটা পড়ে না যাতে — lineHeight একটু বেশি রাখা ভালো
-    val lh = if (lineHeight == TextUnit.Unspecified) fontSize * 1.5f else lineHeight
+    val parsed = remember(text) { parseMath(text) }
+    val resolvedColor = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color
+    val baseSize = if (fontSize == TextUnit.Unspecified) 14.sp else fontSize
+    // ভগ্নাংশ: বইয়ের মতো উপরে লব, মাঝে অনুভূমিক দাগ, নিচে হর — লাইনের মাঝখানে বসে
+    val inlineContent = remember(parsed, baseSize, fontWeight, resolvedColor) {
+        parsed.second.mapIndexed { idx, (num, den) ->
+            val displayLen = maxOf(num, den) { it.replace(Regex("""[\^()]"""), "").length }
+            val widthEm = (0.60f * displayLen + 0.40f).coerceIn(1.05f, 6.5f)
+            "frac$idx" to InlineTextContent(
+                Placeholder(widthEm.em, 2.25.em, PlaceholderVerticalAlign.TextCenter)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    MathText(
+                        text = num, fontSize = baseSize * 0.80f, fontWeight = fontWeight,
+                        color = resolvedColor, lineHeight = baseSize * 0.95f,
+                        textAlign = TextAlign.Center
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().padding(horizontal = 1.dp)
+                            .height(1.dp).background(resolvedColor)
+                    )
+                    MathText(
+                        text = den, fontSize = baseSize * 0.80f, fontWeight = fontWeight,
+                        color = resolvedColor, lineHeight = baseSize * 0.95f,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }.toMap()
+    }
+    // সুপারস্ক্রিপ্ট/ভগ্নাংশ লাইনের বাইরে গিয়ে কাটা পড়ে না যাতে — lineHeight একটু বেশি
+    val lh = when {
+        lineHeight == TextUnit.Unspecified ->
+            baseSize * (if (parsed.second.isEmpty()) 1.5f else 2.0f)
+        parsed.second.isNotEmpty() && lineHeight < baseSize * 1.9f -> baseSize * 1.9f
+        else -> lineHeight
+    }
     val body: @Composable () -> Unit = {
         Text(
-            text = annotated,
+            text = parsed.first,
             modifier = modifier,
             fontSize = fontSize,
             fontWeight = fontWeight,
-            color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
+            color = resolvedColor,
             fontFamily = NotoSansBengali,
             lineHeight = lh,
             textAlign = textAlign,
-            textDecoration = textDecoration
+            textDecoration = textDecoration,
+            inlineContent = inlineContent
         )
     }
     if (selectable) SelectionContainer { body() } else body()

@@ -47,17 +47,24 @@ fun formatDbExplanation(raw: String, subject: String): String {
 fun formatAiExplanation(raw: String): String {
     var t = raw.replace("\r\n", "\n").trim()
 
+    // ভূমিকা লাইন বাদ ("এটি বীজগণিতের সমীকরণ সমাধানের অঙ্ক।" ধরনের) — সরাসরি সূত্র/হিসাব থেকে শুরু
+    t = t.replace(
+        Regex("""^(?:এটি|এটা|এই অঙ্কটি|এই প্রশ্নটি)[^
+]{0,80}(?:অঙ্ক|সমস্যা)[।.]?\s*
++"""), ""
+    )
+
     // ডিসপ্লে গণিত \[ ... \] এবং $$ ... $$ → আলাদা লাইনে; ইনলাইন \( ... \) এবং $ ... $ → সাধারণ লেখা
     t = t.replace(Regex("""\\\[\s*"""), "\n").replace(Regex("""\s*\\\]"""), "\n")
     t = t.replace(Regex("""\$\$\s*"""), "\n").replace(Regex("""\\\(\s*"""), "").replace(Regex("""\s*\\\)"""), "")
     t = t.replace(Regex("""(?<![\\\d])\$(?=\S)"""), "")
 
     // সাধারণ LaTeX চিহ্ন
+    // ভগ্নাংশ \frac{লব}{হর} আকারেই থাকে — MathText রেন্ডারার বইয়ের মতো উপরে-নিচে বসায়,
+    // "১/x" এক লাইনে নামিয়ে দেওয়া হয় না (মালিকের নির্দেশ)
     repeat(2) {
         t = FRAC.replace(t) { m ->
-            val a = m.groupValues[1].trim(); val b = m.groupValues[2].trim()
-            val simple = { s: String -> s.length <= 3 && s.none { it == ' ' || it == '+' || it == '-' } }
-            if (simple(a) && simple(b)) "$a/$b" else "($a)/($b)"
+            "\\frac{${m.groupValues[1].trim()}}{${m.groupValues[2].trim()}}"
         }
     }
     t = SQRT.replace(t) { "√(${it.groupValues[1]})" }
