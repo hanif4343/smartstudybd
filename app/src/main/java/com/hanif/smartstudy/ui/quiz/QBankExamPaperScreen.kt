@@ -859,7 +859,7 @@ private fun ExamQAItem(
                 Text(text = "সমাধান", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = HeaderTop)
                 Spacer(Modifier.height(2.dp))
                 com.hanif.smartstudy.ui.shared.MathText(
-                    text = q.explanation, fontSize = 13.sp, lineHeight = 20.sp, color = TextMain
+                    text = com.hanif.smartstudy.ui.shared.mathSolutionLines(q.explanation), fontSize = 14.sp, lineHeight = 21.sp, color = TextMain
                 )
             }
         }
@@ -1151,7 +1151,7 @@ private fun PaperSheetView(
     val hide = LocalPaperHideAnswers.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val baseDensity = LocalDensity.current
-    val zoom = 1f
+    var zoom by remember { mutableStateOf(1.12f) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val pageTops = remember { HashMap<Int, Int>() }
@@ -1169,7 +1169,25 @@ private fun PaperSheetView(
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, baseDensity.fontScale * zoom)
             ) {
-                Box(Modifier.weight(1f).fillMaxWidth()                ) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth()
+                        // দুই আঙুলে টেনে জুম (PDF-এর মতো) — এক আঙুলে স্ক্রল আগের মতোই
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.size >= 2) {
+                                        val z = event.calculateZoom()
+                                        if (z != 1f) {
+                                            zoom = (zoom * z).coerceIn(0.85f, 2.4f)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        }
+                ) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         // ── কাগজের ভেতরের ডুপ্লিকেট টাইটেল বার (কালো ব্যান্ড) বাদ — হেডিং এখন
                         // উপরের অ্যাপ-হেডারেই মাঝখানে (প্রতিষ্ঠান, পদ, সাল) ──
@@ -1260,7 +1278,7 @@ private fun SheetEntryBody(
                 Spacer(Modifier.height(4.dp))
                 if (cp.words.isNotEmpty()) PaperWordBox(cp.words)
                 if (cp.passage.isNotBlank()) {
-                    SheetText(text = cp.passage, fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk,
+                    SheetText(text = cp.passage, fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk,
                         modifier = Modifier.padding(top = 6.dp))
                 }
                 if (!hide) {
@@ -1373,7 +1391,7 @@ private fun SheetSub(
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, start = if (indent) 36.dp else 0.dp), verticalAlignment = Alignment.Top) {
             // ── লেবেল ফাঁকা হলে (অনুচ্ছেদ) নম্বর-কলামই আঁকা হয় না ──
             if (label.isNotBlank()) {
-                Text(label, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
+                Text(label, fontSize = 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = SheetInkSoft,
                     modifier = Modifier.width(24.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -1382,10 +1400,10 @@ private fun SheetSub(
                         val third = if (inlineThird && !hide && q.explanation.isNotBlank()) " (${q.explanation})" else ""
                         Text(
                             text = buildAnnotatedString { append(buildHighlightedText(q.question)); if (!qOnly) append("  $sep  $ans$third") },
-                            fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk
+                            fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk
                         )
                     } else {
-                        SheetText(text = if (qOnly) questionText else "${q.question}  $sep  $ans", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk)
+                        SheetText(text = if (qOnly) questionText else "${q.question}  $sep  $ans", fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk)
                     }
                     if (!inlineThird && layout.thirdPre != null && !hide && q.explanation.isNotBlank()) {
                         SheetText(text = "${layout.thirdPre} ${q.explanation}${layout.thirdSuf}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
@@ -1407,7 +1425,7 @@ private fun SheetSub(
                             layout.kind == "stack" && label.isNotBlank() -> "➔ "
                             else -> "উ. "
                         }
-                        SheetText(text = "$ansLabel${q.answer}", fontSize = 12.5.sp, lineHeight = 18.sp, color = SheetInk,
+                        SheetText(text = "$ansLabel${q.answer}", fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk,
                             // ── উত্তর-লাইন প্রশ্নের লেখার হুবহু একই indent থেকে (মালিকের স্ক্রিনশট) ──
                             // ── শূন্যস্থানে নিচের উত্তর-লাইন আন্ডারলাইন ──
                             textDecoration = if (layout.kind == "fill") TextDecoration.Underline else null)
@@ -1419,7 +1437,7 @@ private fun SheetSub(
                                 "সমাধান:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SheetInk,
                                 modifier = Modifier.border(1.dp, SheetInk, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
                             )
-                            SheetText(text = q.explanation, fontSize = 12.sp, lineHeight = 18.sp, color = SheetInk, modifier = Modifier.padding(top = 3.dp))
+                            SheetText(text = com.hanif.smartstudy.ui.shared.mathSolutionLines(q.explanation), fontSize = 13.sp, lineHeight = 20.sp, color = SheetInk, modifier = Modifier.padding(top = 3.dp))
                         } else {
                             SheetText(text = "ব্যাখ্যা: ${q.explanation}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
                         }

@@ -717,6 +717,23 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         // (বর্তমান sheet-এ সত্যিই কোনো প্রশ্ন নেই) এখন লিস্ট থেকেই বাদ — শুধু
         // সংখ্যাটা ঠিক দেখানো না, পুরো এন্ট্রিটাই আর দেখাবে না। ──
         .filter { it.totalQ > 0 }
+        .let { entries ->
+            // করণী আলাদা টপিক নয় (মালিকের নির্দেশ, 2026-12-09) — সূচক ও লগারিদমের
+            // সাথে মার্জ: এক এন্ট্রি, মোট প্রশ্ন যোগ, topicId দুটোই (কমা দিয়ে) যাতে
+            // ঢুকলে দুই টপিকের প্রশ্নই আসে
+            val karani = entries.firstOrNull { it.name.trim() == "করণী" }
+            val suchok = entries.firstOrNull { it.name.trim() == "সূচক ও লগারিদম" }
+            if (karani == null) entries
+            else if (suchok == null) entries.map {
+                if (it === karani) it.copy(name = "সূচক ও লগারিদম") else it
+            } else entries.filter { it !== karani }.map {
+                if (it === suchok) it.copy(
+                    totalQ = it.totalQ + karani.totalQ,
+                    doneQ = it.doneQ + karani.doneQ,
+                    topicId = it.topicId + "," + karani.topicId
+                ) else it
+            }
+        }
         .let { com.hanif.smartstudy.util.TopicOrdering.displayOrder(it) }   // ← একমাত্র সাজানোর জায়গা
     }
 
@@ -850,7 +867,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // অনলাইন + অসম্পূর্ণ হলে নতুন ব্যাচ যোগ করার চেষ্টা — ব্যর্থ হলে (অফলাইন/নেটওয়ার্ক
             // এরর) চুপচাপ ধরে নিয়ে Room-এ যা আছে তাই দেখানো হবে, ক্র্যাশ করবে না
             try {
-                repo.cacheNextTopicBatch(sheet, topicId)
+                topicId.split(",").forEach { repo.cacheNextTopicBatch(sheet, it.trim()) }
             } catch (e: Exception) {
                 Log.w("QuizVM", "cacheNextTopicBatch failed (offline?): ${e.message}")
             }
@@ -883,7 +900,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // প্রশ্ন একসাথে এনে গ্লোবালি isMastered/isStudyDone দিয়ে sort করে, *তারপর*
             // প্রথম পাতা কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন সত্যিই নিচে যাবে, আর
             // নতুন/ভুল প্রশ্ন পরের বার টপিক খুললে সামনে আসবে। ──
-            val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+            val baseQuestions = topicId.split(",")
+                .flatMap { repo.getRoomAllQuestionsByTopic(sheet, it.trim(), tag) }
+                .distinctBy { it.id }
             // ── Fix 8 (গতি): টপিক খোলার সময় ক্যাশের derived MCQ-ই দেখাও — AI জেনারেশনের জন্য
             // আটকে রেখো না; বাকিগুলো ব্যাকগ্রাউন্ডে তৈরি হয়ে স্টোরে জমা হবে, পরের বার টপিক খুললে
             // ক্যাশ থেকে সাথে সাথে আসবে ──
@@ -1850,11 +1869,13 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun quizTopicDerivedMcqs(topicId: String, tag: String, generateMissing: Boolean): List<QuestionItem> {
         if (topicId.isBlank()) return emptyList()
         try {
-            repo.cacheNextTopicBatch("QBank", topicId)
+            topicId.split(",").forEach { repo.cacheNextTopicBatch("QBank", it.trim()) }
         } catch (e: Exception) {
             Log.w("QuizVM", "QBank topic cache failed (offline?): ${e.message}")
         }
-        val written = repo.getRoomAllQuestionsByTopic("QBank", topicId, tag)
+        val written = topicId.split(",")
+            .flatMap { repo.getRoomAllQuestionsByTopic("QBank", it.trim(), tag) }
+            .distinctBy { it.id }
             .filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
         return derivedItemsFor(written, generateMissing)
     }
@@ -3443,12 +3464,17 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // state পুনর্ব্যবহার করে — তাই back-লজিকও POST-এর মতোই হবে ──
             QBankFilterMode.DESIGNATION -> when {
                 _state.value.navPath.depth() == 2 -> {
-                    // প্রশ্ন-লিস্ট থেকে এই পদবীর আন্ডারে প্রতিষ্ঠান-লিস্টে ফিরে যাও
+                    // প্রশ্ন-লিস্ট থেকে ফেরা: ক্যাটাগরি তালিকা থেকে ঢুকলে পুরো
+                    // ক্যাটাগরির প্রশ্নপত্র-তালিকায় ফিরবে (শুধু ওই পদেরটা নয়)
                     timerJob?.cancel()
+                    val fromCategory = com.hanif.smartstudy.util.QBankCategory.categoryOpen
                     _state.update {
                         it.copy(
                             navPath = NavPath(), isQuizActive = false, questions = emptyList(),
-                            timerSec = 0, showResult = false, result = null
+                            timerSec = 0, showResult = false, result = null,
+                            qbankSelectedPost = if (fromCategory) null else it.qbankSelectedPost,
+                            qbankInstitutionsUnderPost = if (fromCategory) emptyList() else it.qbankInstitutionsUnderPost,
+                            qbankSearchQuery = ""
                         )
                     }
                 }
@@ -3499,12 +3525,17 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             }
             QBankFilterMode.POST -> when {
                 _state.value.navPath.depth() == 2 -> {
-                    // প্রশ্ন-লিস্ট থেকে এই পদের আন্ডারে প্রতিষ্ঠান-লিস্টে ফিরে যাও
+                    // প্রশ্ন-লিস্ট থেকে ফেরা: ক্যাটাগরি তালিকা থেকে ঢুকলে পুরো
+                    // ক্যাটাগরির প্রশ্নপত্র-তালিকায় ফিরবে (শুধু ওই পদেরটা নয়)
                     timerJob?.cancel()
+                    val fromCategory = com.hanif.smartstudy.util.QBankCategory.categoryOpen
                     _state.update {
                         it.copy(
                             navPath = NavPath(), isQuizActive = false, questions = emptyList(),
-                            timerSec = 0, showResult = false, result = null
+                            timerSec = 0, showResult = false, result = null,
+                            qbankSelectedPost = if (fromCategory) null else it.qbankSelectedPost,
+                            qbankInstitutionsUnderPost = if (fromCategory) emptyList() else it.qbankInstitutionsUnderPost,
+                            qbankSearchQuery = ""
                         )
                     }
                 }

@@ -129,6 +129,9 @@ object QBankCategory {
     }
 
     fun matches(names: List<String>, category: String): Boolean {
+        // বীজগাণিতিক মান নির্ণয় সংকলন QBank-এ আলাদা প্রশ্নপত্র নয় (মালিকের নির্দেশ,
+        // 2026-12-09) — ওই প্রশ্নগুলো Quiz-এর বীজগণিত > মান নির্ণয় টপিকে থাকে
+        if (names.any { norm(it).contains("মান নির্ণয়") && norm(it).contains("সংকলন") }) return false
         fun hit(cat: String) = names.any { nameMatches(it, cat) }
         // নার্সিং ক্যাটাগরি: কার্ডের নিজের নাম আগে, না মিললে নেস্টেড নাম
         if (category in NURSING_ALL) {

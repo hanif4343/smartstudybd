@@ -31,6 +31,24 @@ private val SUB_BRACE = Regex("""_\{([^{}]*)\}""")
  * দেখানোর সময় পরিষ্কার করা: প্রতিটা ধাপ আলাদা লাইনে, বাংলা সংখ্যা, × চিহ্ন।
  * বিষয়বস্তু বদলায় না, শুধু সাজানো হয়। গণিত নয় এমন ব্যাখ্যায় হাত দেওয়া হয় না।
  */
+
+/** গণিত সমাধান লাইন বাই লাইন: প্রতিটা ধাপ/বাক্য আলাদা লাইনে (একই প্যারাতে সব নয়)। */
+fun mathSolutionLines(raw: String): String {
+    var t = raw.replace("\r\n", "\n").trim()
+    t = t.replace(Regex("\\s*=>\\s*"), "\n∴ ")
+    // বাক্য শেষ (।) হলে নতুন লাইন — পরের বাক্য থাকলে
+    t = t.replace(Regex("।\\s+(?=\\S)"), "।\n")
+    // ; দিয়ে আলাদা ধাপ
+    t = t.replace(Regex(";\\s+(?=\\S)"), ";\n")
+    // ", সুতরাং/অতএব/অর্থাৎ/তাই" — সিদ্ধান্তের ধাপ আলাদা লাইনে
+    t = t.replace(Regex(",\\s*(?=(?:সুতরাং|অতএব|অর্থাৎ|কাজেই|∴))"), "\n")
+    // শেষের [উৎস ...] আলাদা লাইনে
+    t = t.replace(Regex("\\s+(?=\\[[^\\]]{2,60}\\]\\s*$)"), "\n")
+    // "সমাধান:" প্রিফিক্স থাকলে বাদ (বাক্সে শিরোনাম এমনিতেই থাকে)
+    t = t.replace(Regex("^সমাধান:\\s*"), "")
+    return t.replace(Regex("\n{3,}"), "\n\n").trim()
+}
+
 fun formatDbExplanation(raw: String, subject: String): String {
     val isMath = listOf("গণিত", "পাটিগণিত", "বীজগণিত", "জ্যামিতি").any { subject.contains(it) } ||
         raw.contains("=>")
@@ -41,7 +59,7 @@ fun formatDbExplanation(raw: String, subject: String): String {
     t = t.replace(Regex("(?<=\\d)\\s*/\\s*(?=[\\dxX])"), " / ")
     // লাতিন সংখ্যা → বাংলা সংখ্যা (শুধু গণিত ব্যাখ্যায়)
     t = t.map { c -> if (c in '0'..'9') ('০' + (c - '0')) else c }.joinToString("")
-    return t
+    return mathSolutionLines(t)
 }
 
 fun formatAiExplanation(raw: String): String {
@@ -111,5 +129,5 @@ fun formatAiExplanation(raw: String): String {
 
     // বাড়তি ফাঁকা লাইন কমানো (সর্বোচ্চ ১টা)
     t = t.replace(Regex("\n{3,}"), "\n\n").trim()
-    return t
+    return mathSolutionLines(t)
 }
