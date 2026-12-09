@@ -1600,7 +1600,7 @@ class ContentRepository(private val context: Context) {
         val grouped = refDao.getAllAppearancesWithYear().groupBy {
             PaperKey(it.institutionId, it.postId, com.hanif.smartstudy.util.YearFormat.latin(it.year))
         }
-        val papers = ArrayList<HomeNewPaper>()
+        val papers = ArrayList<Pair<Long, HomeNewPaper>>()
         for ((key, apps) in grouped) {
             val institution = institutions[key.institutionId]?.takeIf { it.isNotBlank() } ?: continue
             val post = posts[key.postId]?.takeIf { it.isNotBlank() } ?: continue
@@ -1611,14 +1611,20 @@ class ContentRepository(private val context: Context) {
             val writtenIds = ids.filter { typeMap[it] ?: fallbackWritten }
             val mcqIds = ids.filter { !(typeMap[it] ?: fallbackWritten) }
             val yearBn = com.hanif.smartstudy.util.YearFormat.toBn(key.yearLatin)
-            if (mcqIds.isNotEmpty()) papers += HomeNewPaper(institution, post, yearBn, mcqIds.size, false)
-            if (writtenIds.isNotEmpty()) papers += HomeNewPaper(institution, post, yearBn, writtenIds.size, true)
+            // সর্বশেষ যোগের ক্রম: এই পত্রের সবচেয়ে বড় EA নম্বর
+            val eaRank = apps.maxOfOrNull {
+                com.hanif.smartstudy.util.AddedOrder.appearanceRank(it.appearanceId)
+            } ?: 0L
+            if (mcqIds.isNotEmpty()) papers += eaRank to HomeNewPaper(institution, post, yearBn, mcqIds.size, false)
+            if (writtenIds.isNotEmpty()) papers += eaRank to HomeNewPaper(institution, post, yearBn, writtenIds.size, true)
         }
+        // "নতুন প্রশ্নপত্র" = সর্বশেষ যোগ করা আগে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
         papers.sortedWith(
-            compareByDescending<HomeNewPaper> { com.hanif.smartstudy.util.YearFormat.sortKey(it.yearBn) }
-                .thenBy { it.institution }
-                .thenBy { it.isWritten }
-        ).take(limit)
+            compareByDescending<Pair<Long, HomeNewPaper>> { it.first }
+                .thenByDescending { com.hanif.smartstudy.util.YearFormat.sortKey(it.second.yearBn) }
+                .thenBy { it.second.institution }
+                .thenBy { it.second.isWritten }
+        ).take(limit).map { it.second }
     } catch (e: Exception) { emptyList() }
 
     /** একটা sheet-এ (Quiz/QBank) ইউজারের audience-এ দেখার যোগ্য সব বিষয়ের মোট প্রশ্ন */

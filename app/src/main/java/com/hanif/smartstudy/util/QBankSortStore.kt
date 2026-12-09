@@ -9,6 +9,7 @@ import android.content.SharedPreferences
  * স্থায়ী — রিস্টার্ট, রিফ্রেশ, রিসিঙ্কেও বদলায় না। ডিফল্ট = আগের ক্রম (অ্যাডমিন/সার্ভার সিরিয়াল)।
  */
 enum class QBankSort(val key: String, val label: String) {
+    ADDED_DESC("added_desc", "সর্বশেষ যোগ আগে"),
     DEFAULT("default", "ডিফল্ট ক্রম"),
     NAME_ASC("name_asc", "নাম: অ → হ (১, ২, ৩…)"),
     NAME_DESC("name_desc", "নাম: হ → অ (বড় নম্বর আগে)"),
@@ -36,13 +37,15 @@ object QBankSortStore {
      * বাকি ক্যাটাগরি = আগের ডিফল্ট ক্রম। নিজে বাছলে সেটাই স্থায়ী থাকে।
      */
     fun get(scope: String): QBankSort {
-        val saved = prefs?.getString("sort_$scope", null)
+        val saved = prefs?.getString("sort2_$scope", null)
         if (saved != null) return QBankSort.fromKey(saved)
-        return if (scope == "প্রাথমিক") QBankSort.YEAR_DESC else QBankSort.DEFAULT
+        // মালিকের নিয়ম (2026-12-10): সর্বশেষ যোগ করা প্রশ্নপত্র সবার উপরে —
+        // সব ক্যাটাগরির ডিফল্ট এখন নতুন → পুরনো (আগে প্রাথমিক=সাল, বাকি=ডিফল্ট ছিল)
+        return QBankSort.ADDED_DESC
     }
 
     fun set(scope: String, sort: QBankSort) {
-        prefs?.edit()?.putString("sort_$scope", sort.key)?.apply()
+        prefs?.edit()?.putString("sort2_$scope", sort.key)?.apply()
     }
 
     // ── বাংলা/ইংরেজি অঙ্ক এক করে নিয়ে "natural" তুলনা: ১০ম > ৯ম, ১১ তম > ১০ম ──
@@ -106,8 +109,10 @@ object QBankSortStore {
         items: List<T>, sort: QBankSort,
         name: (T) -> String, subNames: (T) -> List<String>,
         totalQ: (T) -> Int, progressPct: (T) -> Int,
-        years: (T) -> List<String> = { emptyList() }
+        years: (T) -> List<String> = { emptyList() },
+        addedRank: (T) -> Long = { 0L }
     ): List<T> = when (sort) {
+        QBankSort.ADDED_DESC -> items.sortedByDescending { addedRank(it) }
         QBankSort.DEFAULT   -> items
         QBankSort.NAME_ASC  -> items.sortedWith { a, b -> naturalCompare(name(a), name(b)) }
         QBankSort.NAME_DESC -> items.sortedWith { a, b -> naturalCompare(name(b), name(a)) }
@@ -118,4 +123,31 @@ object QBankSortStore {
         QBankSort.PROG_ASC  -> items.sortedBy { progressPct(it) }
         QBankSort.PROG_DESC -> items.sortedByDescending { progressPct(it) }
     }
+}
+
+/**
+ * "সর্বশেষ যোগ আগে" ক্রমের rank — ডেটায় আলাদা যোগের-সময় (createdAt) নেই, কিন্তু
+ * ID-গুলো ক্রমিক: প্রশ্ন QN015929 (নতুন unified; পুরনো QB-/QZ- legacy তার আগের),
+ * Exam_Appearances EA3526। বড় নম্বর = পরে যোগ করা। তাই ID-র সংখ্যাংশই যোগের ক্রম।
+ */
+object AddedOrder {
+    private fun trailingNumber(id: String): Long =
+        id.trim().takeLastWhile { it.isDigit() }.toLongOrNull() ?: 0L
+
+    /** প্রশ্নের যোগ-ক্রম: QN সিরিজ সবার নতুন, তারপর legacy QB/QZ, তারপর খাঁটি সংখ্যা */
+    fun questionRank(id: String): Long {
+        val t = id.trim().uppercase()
+        val num = trailingNumber(t)
+        if (num == 0L) return 0L
+        val series = when {
+            t.startsWith("QN") -> 3L
+            t.startsWith("QB") || t.startsWith("QZ") -> 2L
+            t.all { it.isDigit() } -> 1L
+            else -> 0L
+        }
+        return if (series == 0L) 0L else series * 100_000_000L + num
+    }
+
+    /** appearance-এর যোগ-ক্রম (EA + ক্রমিক সংখ্যা) */
+    fun appearanceRank(id: String): Long = trailingNumber(id)
 }

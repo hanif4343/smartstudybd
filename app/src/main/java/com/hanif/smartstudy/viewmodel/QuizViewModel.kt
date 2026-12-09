@@ -913,15 +913,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } else emptyList()
-            val allSorted = mergeDerived(baseQuestions, derivedQuestions)
+            val allSorted = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
                 .map { q ->
                     q.copy(
                         isBookmarked = bookmarks.contains(q.id),
                         isWeakTopic  = isWeak(q.subTopic),
                         isStudyDone  = isStudyDone(q.id)
                     )
-                }
-                .sortedBy { isMastered(it.id, _state.value.mode) || it.isStudyDone }
+                })
             val total = allSorted.size
             // QBank-এ পেজিনেশন নেই — সব প্রশ্ন একসাথে; Quiz/Study-তে আগের মতো ৫০টা করে
             val items = if (_state.value.mode == StudyMode.QBANK) allSorted else allSorted.take(PAGE_SIZE)
@@ -1885,6 +1884,32 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val written = repo.getRoomAllQuestions("QBANK", subject, subTopic, tag)
             .filter { com.hanif.smartstudy.data.remote.DerivedMcqService.isConvertibleCandidate(it) }
         return derivedItemsFor(written, generateMissing = false)
+    }
+
+    /**
+     * টপিকের প্রশ্নের ক্রম: সঠিক-উত্তর-দেওয়া (mastered) নিচে — আগের নিয়ম; তার ভেতরে
+     * Quiz-এ সর্বশেষ যোগ করা প্রশ্ন সবার আগে (নতুন → পুরনো, মালিকের নিয়ম 2026-12-10)।
+     * গ্রুপ-প্রশ্ন (groupId) একসাথে থাকে, ভেতরে subIndex ক্রমে। Study/QBank-এ আগের ক্রমই
+     * (Study নোটের ধারাবাহিকতা, QBank প্রশ্নপত্রের আসল ক্রম নষ্ট করা যাবে না)।
+     */
+    private fun sortTopicQuestions(items: List<QuestionItem>): List<QuestionItem> {
+        val mode = _state.value.mode
+        if (mode != StudyMode.QUIZ) {
+            return items.sortedBy { isMastered(it.id, mode) || it.isStudyDone }
+        }
+        val groupRank = HashMap<String, Long>()
+        for (q in items) if (q.groupId.isNotBlank()) {
+            val r = com.hanif.smartstudy.util.AddedOrder.questionRank(q.id)
+            if (r > (groupRank[q.groupId] ?: 0L)) groupRank[q.groupId] = r
+        }
+        fun rank(q: QuestionItem): Long =
+            if (q.groupId.isNotBlank()) groupRank[q.groupId] ?: 0L
+            else com.hanif.smartstudy.util.AddedOrder.questionRank(q.id)
+        return items.sortedWith(
+            compareBy<QuestionItem> { isMastered(it.id, mode) || it.isStudyDone }
+                .thenByDescending { rank(it) }
+                .thenBy { it.subIndex }
+        )
     }
 
     /** আসল Quiz প্রশ্নের সাথে derived MCQ মিশিয়ে ডুপ্লিকেট বাদ */
@@ -3083,6 +3108,12 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             return w > t.size - w          // সমান সমান হলে MCQ
         }
         val groupMajority = majority(apps.map { it.questionId }.distinct())
+        // সর্বশেষ যোগের ক্রম: প্রতিটা প্রশ্নের সবচেয়ে বড় EA নম্বর (বড় = পরে যোগ)
+        val eaRankByQ = HashMap<String, Long>()
+        for (a in apps) {
+            val r = com.hanif.smartstudy.util.AddedOrder.appearanceRank(a.appearanceId)
+            if (r > (eaRankByQ[a.questionId] ?: 0L)) eaRankByQ[a.questionId] = r
+        }
         return apps.groupBy { com.hanif.smartstudy.util.YearFormat.latin(it.year) }.flatMap { (yLatin, yApps) ->
             val ids      = yApps.map { it.questionId }.distinct()
             val fallback = majority(ids) ?: groupMajority ?: false
@@ -3104,17 +3135,22 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     years             = if (yBn.isBlank()) emptyList() else listOf(yBn),
                     paperType         = type,
                     paperYear         = yBn,
-                    paperInst         = parentLabel
+                    paperInst         = parentLabel,
+                    addedRank         = q.maxOfOrNull { eaRankByQ[it] ?: 0L }
+                        ?.takeIf { it > 0L }
+                        ?: (q.maxOfOrNull { com.hanif.smartstudy.util.AddedOrder.questionRank(it) } ?: 0L)
                 )
             }
         }
     }
 
-    /** প্রশ্নপত্রের ক্রম: নতুন সাল আগে → নাম → MCQ আগে, লিখিত পরে */
+    /** প্রশ্নপত্রের ক্রম (মালিকের নিয়ম 2026-12-10): সর্বশেষ যোগ করা সবার উপরে
+     *  (নতুন → পুরনো) → নতুন সাল আগে → নাম → MCQ আগে, লিখিত পরে */
     private val qbankPaperOrder: Comparator<SubTopicEntry>
-        get() = compareByDescending<SubTopicEntry> {
-            com.hanif.smartstudy.util.YearFormat.latin(it.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
-        }.thenBy { it.paperInst }.thenBy { it.paperType }
+        get() = compareByDescending<SubTopicEntry> { it.addedRank }
+            .thenByDescending {
+                com.hanif.smartstudy.util.YearFormat.latin(it.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+            }.thenBy { it.paperInst }.thenBy { it.paperType }
 
     /** প্রশ্নপত্রের নাম একই হতে পারে (একই প্রতিষ্ঠান+সাল, MCQ ও লিখিত দুটো) — তাই ট্যাবের ধরন
      *  (QBankTypeScope.part) দিয়ে সঠিকটা বাছা হয়; ধরন-ভাগ না থাকলে আগের মতো শুধু নাম মেলে */
@@ -3969,15 +4005,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
             quizTopicDerivedMcqs(topicId, tag, generateMissing = false)
         } else emptyList()
-        val allSorted  = mergeDerived(baseQuestions, derivedQuestions)
+        val allSorted  = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
             .map { q ->
                 q.copy(
                     isBookmarked = bookmarks.contains(q.id),
                     isWeakTopic  = isWeak(q.subTopic),
                     isStudyDone  = isStudyDone(q.id)
                 )
-            }
-            .sortedBy { isMastered(it.id, _state.value.mode) || it.isStudyDone }
+            })
 
         val total     = allSorted.size
         val questions = allSorted.drop(page * PAGE_SIZE).take(PAGE_SIZE)
@@ -4027,15 +4062,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
             quizTextDerivedMcqs(subject, subTopic, tag)
         } else emptyList()
-        val allSorted = mergeDerived(baseQuestions, derivedQuestions)
+        val allSorted = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
             .map { q ->
                 q.copy(
                     isBookmarked = bookmarks.contains(q.id),
                     isWeakTopic  = isWeak(q.subTopic),
                     isStudyDone  = isStudyDone(q.id)
                 )
-            }
-            .sortedBy { isMastered(it.id, _state.value.mode) || it.isStudyDone }
+            })
 
         val total     = allSorted.size
         val questions = allSorted.drop(page * PAGE_SIZE).take(PAGE_SIZE)

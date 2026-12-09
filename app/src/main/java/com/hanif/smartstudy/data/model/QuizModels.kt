@@ -296,7 +296,10 @@ data class SubTopicEntry(
     //   paperYear: কার্ডের সাল (বাংলা অঙ্কে), paperInst: প্রশ্নপত্রের নামের প্রথম অংশ (প্রতিষ্ঠান/পদবী — সাল ছাড়া)
     val paperType    : Int    = -1,
     val paperYear    : String = "",
-    val paperInst    : String = ""
+    val paperInst    : String = "",
+    // ── সর্বশেষ যোগের ক্রম (util/AddedOrder): প্রশ্নপত্রের appearance-গুলোর মধ্যে
+    // সবচেয়ে বড় EA নম্বর — বড় মানেই পরে যোগ করা, তালিকায় সবার উপরে যাবে ──
+    val addedRank    : Long   = 0L
 ) {
     val progressPct: Int get() = if (totalQ > 0) ((doneQ * 100) / totalQ).coerceAtMost(100) else 0
 

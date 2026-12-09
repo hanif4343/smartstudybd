@@ -1063,7 +1063,8 @@ fun SubjectListScreen(
                 list, sortChoice,
                 name = { it.name }, subNames = { e -> e.subTopics.map { st -> st.name } },
                 totalQ = { it.totalQ }, progressPct = { it.progressPct },
-                years = { it.years }
+                years = { it.years },
+                addedRank = { e -> e.subTopics.maxOfOrNull { it.addedRank } ?: 0L }
             )
             // 📌 পিন-করা পদবী সবার আগে (সাজানো/সার্চের পরেও) — ক্যাটাগরি অনুযায়ী আলাদা
             if (qbankPinEnabled) list = com.hanif.smartstudy.util.QBankPinStore.apply(selectedExamCategory, list) { it.name }
@@ -1084,9 +1085,11 @@ fun SubjectListScreen(
     val categoryPapers = if (categoryOpen) categorySubjects.flatMap { post ->
         post.subTopics.filter { it.hasQuestions() && it.paperType >= 0 }.map { post to it }
     }.sortedWith(
-        compareByDescending<Pair<SubjectEntry, SubTopicEntry>> {
-            com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
-        }.thenBy { it.second.paperInst }.thenBy { it.first.name }
+        // সর্বশেষ যোগ করা প্রশ্নপত্র সবার উপরে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
+        compareByDescending<Pair<SubjectEntry, SubTopicEntry>> { it.second.addedRank }
+            .thenByDescending {
+                com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+            }.thenBy { it.second.paperInst }.thenBy { it.first.name }
     ) else emptyList()
     val catMcqPapers = categoryPapers.count { it.second.paperType == 0 }
     val catWrittenPapers = categoryPapers.count { it.second.paperType == 1 }
@@ -1812,6 +1815,7 @@ fun SubjectListScreen(
 
 /** QBank মেনুর ইংরেজি সর্ট লেবেল — QBankSort-এর key/logic অপরিবর্তিত, শুধু মেনুতে দেখানো নাম। */
 private fun qbankSortEnglishLabel(opt: com.hanif.smartstudy.util.QBankSort): String = when (opt) {
+    com.hanif.smartstudy.util.QBankSort.ADDED_DESC -> "Latest added first"
     com.hanif.smartstudy.util.QBankSort.DEFAULT   -> "Default"
     com.hanif.smartstudy.util.QBankSort.NAME_ASC  -> "Name: A to Z"
     com.hanif.smartstudy.util.QBankSort.NAME_DESC -> "Name: Z to A"
