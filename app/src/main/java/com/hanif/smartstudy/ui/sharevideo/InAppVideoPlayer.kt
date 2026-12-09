@@ -9,6 +9,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.CookieManager
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -25,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -49,10 +49,20 @@ private fun youtubeId(url: String): String? {
 private fun isFacebook(url: String): Boolean =
     url.contains("facebook.com") || url.contains("fb.watch") || url.contains("fb.com")
 
-/** share/fb.watch লিংকের redirect অনুসরণ করে আসল (canonical) ঠিকানা বের করে। */
+/** share/fb.watch লিংকের redirect অনুসরণ করে আসল (canonical) ঠিকানা বের করে।
+ *  Facebook অনেক সময় /login/?next=...-এ পাঠায় — next-এর ভেতরের আসল ঠিকানাটাই নেওয়া হয়।
+ *  শেষে reel/video ID পেলে পরিষ্কার canonical URL বানানো হয় (tracking query ফেলে)। */
 private suspend fun resolveCanonical(url: String): String = withContext(Dispatchers.IO) {
     var current = url
-    repeat(6) {
+    repeat(8) {
+        // login wall-এ আটকালে next প্যারামিটার থেকে আসল ঠিকানা
+        if (current.contains("/login")) {
+            val next = Regex("[?&]next=([^&]+)").find(current)?.groupValues?.get(1)
+            if (next != null) {
+                current = java.net.URLDecoder.decode(next, "UTF-8")
+                return@repeat
+            }
+        }
         try {
             val conn = URL(current).openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
@@ -65,29 +75,53 @@ private suspend fun resolveCanonical(url: String): String = withContext(Dispatch
             if (code in 300..399 && !location.isNullOrBlank()) {
                 current = if (location.startsWith("http")) location
                           else URL(URL(current), location).toString()
-            } else return@withContext current
+            } else return@withContext normalizeFb(current)
         } catch (e: Exception) {
-            return@withContext current
+            return@withContext normalizeFb(current)
         }
     }
-    current
+    normalizeFb(current)
 }
 
-private suspend fun embedUrlFor(url: String): String? {
-    youtubeId(url)?.let { return "https://www.youtube-nocookie.com/embed/$it?rel=0&playsinline=1" }
-    if (isFacebook(url)) {
-        val canonical = resolveCanonical(url)
-        val href = URLEncoder.encode(canonical, "UTF-8")
-        return "https://www.facebook.com/plugins/video.php?href=$href&show_text=false&width=540&height=960"
+private fun normalizeFb(u: String): String {
+    var s = u.replace("://m.facebook.com", "://www.facebook.com")
+             .replace("://mbasic.facebook.com", "://www.facebook.com")
+    Regex("""/reel/(\d+)""").find(s)?.let { return "https://www.facebook.com/reel/${it.groupValues[1]}/" }
+    Regex("""/videos/(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
+    Regex("""[?&]v=(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
+    // share লিংকই থেকে গেলে query ফেলে সেটাই রাখা হয় — embed নিজে resolve করে
+    return s.substringBefore("?").substringBefore("#")
+}
+
+/** Embed HTML — plugins/video.php সরাসরি main frame-এ লোড করলে Facebook 403 দেয়,
+ *  তাই অফিসিয়াল পদ্ধতিতে iframe-এর ভেতরে বসাতে হয়। */
+private suspend fun embedHtmlFor(url: String): String? {
+    val src: String = when {
+        youtubeId(url) != null ->
+            "https://www.youtube-nocookie.com/embed/${youtubeId(url)}?rel=0&playsinline=1"
+        isFacebook(url) -> {
+            val canonical = resolveCanonical(url)
+            val href = URLEncoder.encode(canonical, "UTF-8")
+            "https://www.facebook.com/plugins/video.php?href=$href&show_text=false&width=540"
+        }
+        else -> return null
     }
-    return null
+    return """
+        <!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>html,body{margin:0;padding:0;background:#000;height:100%}
+        iframe{border:none;width:100%;height:100%;display:block}</style></head>
+        <body><iframe src="$src" allowfullscreen="true"
+          allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen"
+          scrolling="no" frameborder="0"></iframe></body></html>
+    """.trimIndent()
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    var embedUrl by remember(url) { mutableStateOf<String?>(null) }
+    var embedHtml by remember(url) { mutableStateOf<String?>(null) }
     var resolving by remember(url) { mutableStateOf(true) }
     var failed by remember(url) { mutableStateOf(false) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
@@ -95,25 +129,10 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     LaunchedEffect(url) {
-        embedUrl = embedUrlFor(url)
+        embedHtml = embedHtmlFor(url)
         resolving = false
-        if (embedUrl == null) failed = true
+        if (embedHtml == null) failed = true
     }
-    // Embed পেজ লোডের পর "unavailable" ধরনের লেখা এলে ব্যর্থ ধরা হবে।
-    LaunchedEffect(embedUrl) {
-        if (embedUrl != null && isFacebook(url)) {
-            delay(6000)
-            webViewRef?.evaluateJavascript(
-                "(function(){return document.body?document.body.innerText.slice(0,2000):''})()"
-            ) { text ->
-                val t = text?.lowercase().orEmpty()
-                if (t.contains("unavailable") || t.contains("not available") ||
-                    t.contains("content isn't available") || t.contains("পাওয়া যাচ্ছে না")
-                ) failed = true
-            }
-        }
-    }
-
     BackHandler {
         if (fullscreenView != null) chromeClient?.onHideCustomView() else onClose()
     }
@@ -155,7 +174,7 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
                             }
                         }) { Text("Facebook-এ খুলুন") }
                     }
-                    embedUrl != null -> AndroidView(
+                    embedHtml != null -> AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -169,12 +188,15 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
                                 settings.mediaPlaybackRequiresUserGesture = false
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
+                                CookieManager.getInstance().setAcceptCookie(true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 webViewClient = object : WebViewClient() {
                                     override fun onReceivedError(
                                         view: WebView?, request: WebResourceRequest?,
                                         error: WebResourceError?
                                     ) {
-                                        if (request?.isForMainFrame == true) failed = true
+                                        // iframe-এর ভেতরের error main frame-এ আসে না;
+                                        // ব্যর্থ হলে নিচের Facebook বাটনই fallback
                                     }
                                 }
                                 val client = object : WebChromeClient() {
@@ -188,7 +210,7 @@ fun InAppVideoPlayer(title: String, url: String, onClose: () -> Unit) {
                                 }
                                 chromeClient = client
                                 webChromeClient = client
-                                loadUrl(embedUrl!!)
+                                loadDataWithBaseURL("https://www.facebook.com/", embedHtml!!, "text/html", "UTF-8", null)
                             }
                         },
                         onRelease = { it.destroy() }
