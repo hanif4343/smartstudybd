@@ -44,6 +44,12 @@
                 <data android:scheme="smartstudy" android:host="study" />
                 <data android:scheme="smartstudy" android:host="search" />
             </intent-filter>
+            <!-- Facebook থেকে Share করে শিক্ষকের ভিডিও যোগ করা -->
+            <intent-filter android:label="Smart Study-তে ভিডিও যোগ করুন">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".receiver.ReminderReceiver" android:exported="true" />

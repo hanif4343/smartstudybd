@@ -1004,6 +1004,13 @@ fun QuestionListScreen(
                     contentPadding      = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 100.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
+                    // ── শিক্ষকের ভিডিও (Facebook থেকে Share করে যোগ করা) — টপিক/পদবীর সবার উপরে ──
+                    item(key = "teacher-videos") {
+                        com.hanif.smartstudy.ui.sharevideo.TeacherVideoSection(
+                            subject = subject, subTopic = subTopic,
+                            isQBank = mode == StudyMode.QBANK
+                        )
+                    }
                     itemsIndexed(pagedQuestions, key = { _, q -> q.id }) { localIdx, q ->
                         val globalIdx = pageOffset + localIdx   // দেখানোর নম্বর
                         val vmIdx = realIndexById[q.id] ?: globalIdx   // ViewModel-এর আসল index

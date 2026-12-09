@@ -59,6 +59,14 @@ class MainActivity : ComponentActivity() {
     // আপডেট হলেও Compose recomposition ট্রিগার হয়ে ঠিক জায়গায় নিয়ে যায়।
     private val pendingDeepLink = mutableStateOf(DeepLinkAction(DeepLinkAction.Type.NONE))
 
+    // Facebook থেকে Share করা ভিডিও লিংক — থাকলে সেভ স্ক্রিন দেখাবে
+    private val pendingSharedText = mutableStateOf<String?>(null)
+
+    private fun sharedTextFrom(intent: Intent?): String? =
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain")
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+        else null
+
     // Google Sign-In
     private lateinit var googleSignInClient: GoogleSignInClient
     private var googleSignInCallback: ((email: String, name: String, photoUrl: String, idToken: String) -> Unit)? = null
@@ -182,6 +190,7 @@ class MainActivity : ComponentActivity() {
         NotificationPollWorker.schedule(this)
 
         pendingDeepLink.value = intent?.parseDeepLink() ?: DeepLinkAction(DeepLinkAction.Type.NONE)
+        pendingSharedText.value = sharedTextFrom(intent)
 
         setContent {
             val darkFlow  = remember { session.darkModeFlow() }
@@ -222,6 +231,14 @@ class MainActivity : ComponentActivity() {
                         )
                         ToastHost(state = toastState)
 
+                        // ── Share করা ভিডিও সেভ স্ক্রিন (সবার উপরে) ──
+                        pendingSharedText.value?.let { shared ->
+                            com.hanif.smartstudy.ui.sharevideo.ShareVideoScreen(
+                                sharedText = shared,
+                                onDone = { pendingSharedText.value = null }
+                            )
+                        }
+
                         // নিচের "ইন্টারনেট সংযোগ নেই" বার সরানো হলো — ওপরের লাল পট্টিই যথেষ্ট
                         // (একই কথা দুবার দেখাত)। pending sync সংখ্যা Admin → Sync ট্যাবে দেখা যায়।
 
@@ -241,6 +258,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingDeepLink.value = intent.parseDeepLink()
+        sharedTextFrom(intent)?.let { pendingSharedText.value = it }
     }
 
     override fun onResume() {
