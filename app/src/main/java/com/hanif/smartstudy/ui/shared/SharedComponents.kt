@@ -287,6 +287,9 @@ fun QuestionCard(
     //    ঠিক/ভুল বাটনে ফলব্যাক করে — parameter না দিলে আচরণ আগের মতোই থাকবে।
     onAiGradeWritten     : (suspend (question: String, correctAnswer: String, userAnswer: String) -> Boolean?)? = null,
     currentUser    : User?     = null,
+    // QBank/Quiz স্ক্রিনের নিজের isAdmin ফ্ল্যাগ — currentUser stale/null হলেও
+    // অ্যাডমিনের ✎ edit বাটন যেন QBank MCQ কার্ডেও আসে (মালিকের নির্দেশ)
+    isAdminOverride: Boolean   = false,
     onAdminRefresh : (() -> Unit)? = null,
     onAdminEdit    : ((sheet: String, rowKey: String, fields: Map<String, String>, preview: String) -> Unit)? = null,
     onAdminDelete  : ((sheet: String, rowKey: String, preview: String) -> Unit)? = null,
@@ -322,7 +325,7 @@ fun QuestionCard(
     onEditMenuConsumed: () -> Unit = {},
     modifier       : Modifier = Modifier
 ) {
-    val isAdminUser = currentUser?.isAdmin() == true
+    val isAdminUser = isAdminOverride || currentUser?.isAdmin() == true
     // ── Study Nav Phase 2: Study মোডে রিডার সেটিংস (ফন্ট/স্পেসিং/থিম/উইডথ) প্রযোজ্য ──
     val readerCtx = androidx.compose.ui.platform.LocalContext.current
     val reader: StudyReaderSettings? = if (mode == StudyMode.STUDY) {
@@ -858,7 +861,7 @@ fun QuestionCard(
             // ── নিয়ম: AI ব্যাখ্যা কখনো অটো আসে না — "ব্যাখ্যা দেখুন" বাটন চাপলেই
             // আসে। DB-তে ব্যাখ্যা থাকলে বাটনে DB-রটাই দেখায়, AI কল হয় না। ──
             val dbExplanationVisible = displayExplanation.isNotBlank() &&
-                (item.explanationIsPublic || currentUser?.isAdmin() == true)
+                (item.explanationIsPublic || isAdminUser)
             val cardContext = androidx.compose.ui.platform.LocalContext.current
             LaunchedEffect(item.id, item.answerState, aiRequested, aiAttempt) {
                 val requestFn = onRequestAiExplanation
@@ -1642,6 +1645,8 @@ fun McqOptions(item: QuestionItem, onAnswer: (Int) -> Unit, highlightOption: Int
     val answered = item.answerState as? AnswerState.McqSelected
     val options  = listOf(1 to item.optionA, 2 to item.optionB, 3 to item.optionC, 4 to item.optionD)
         .filter { it.second.isNotBlank() }
+    // সঠিক অপশন একটাই index — লেখা মিলিয়ে একাধিক সবুজ হওয়া চলবে না
+    val correctIdx = item.correctOptionIndex()
 
     val surfaceColor = MaterialTheme.colorScheme.surface
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
@@ -1654,7 +1659,7 @@ fun McqOptions(item: QuestionItem, onAnswer: (Int) -> Unit, highlightOption: Int
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (n, text) ->
             val isSelected  = answered?.option == n
-            val isCorrectOpt = text.trim().equals(item.answer.trim(), ignoreCase = true)
+            val isCorrectOpt = n == correctIdx
             val bg = when {
                 answered == null        -> surfaceColor
                 isSelected && answered.isCorrect  -> correctBg

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanif.smartstudy.data.model.AnswerState
 import com.hanif.smartstudy.data.model.QuestionItem
+import com.hanif.smartstudy.data.model.correctOptionIndex
 import com.hanif.smartstudy.data.model.RoutineItem
 import com.hanif.smartstudy.data.model.StudyItem
 import com.hanif.smartstudy.ui.theme.*
@@ -325,7 +326,7 @@ private fun MiniQuizSection(
             options.forEach { (idx, text) ->
                 if (text.isBlank()) return@forEach
                 val isSelected = answered?.option == idx
-                val isCorrectOption = text.trim().equals(q.answer.trim(), ignoreCase = true)
+                val isCorrectOption = idx == q.correctOptionIndex()
                 val bg = when {
                     answered == null -> Color(0xFFF8FAFC)
                     isCorrectOption -> GreenMint.copy(alpha = 0.15f)

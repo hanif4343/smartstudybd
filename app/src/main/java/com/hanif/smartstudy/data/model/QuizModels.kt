@@ -39,6 +39,48 @@ sealed class AnswerState {
     object Skipped : AnswerState()
 }
 
+/**
+ * ── সঠিক অপশন একটাই — কেন্দ্রীয় নিয়ম (দুটি অপশন সবুজ হওয়ার বাগের ফিক্স) ──
+ * answer ফিল্ডে কখনো অপশনের লেখা ("a"), কখনো শুধু অক্ষর/সংখ্যা ("খ"/"b"/"2") থাকে।
+ * আগের কোড "a"-কে সবসময় "A নম্বর অপশন" ধরে নিত — ফলে "He is ...... university
+ * student" (অপশন an/a/the/that, উত্তর "a") প্রশ্নে an-ও সঠিক, a-ও সঠিক দেখাত।
+ * নিয়ম: (১) কোনো অপশনের লেখা হুবহু answer-এর সমান হলে সেটাই সঠিক (প্রথমটা);
+ * (২) হুবহু মিল না থাকলেই কেবল ক/খ/গ/ঘ, a/b/c/d, ১/২/৩/৪-কে অবস্থান ধরা হবে;
+ * (৩) তাও না হলে আংশিক মিলে সবচেয়ে লম্বা অপশনটা। ফল সবসময় একটাই index (1-4) বা 0।
+ */
+fun resolveCorrectOptionIndex(options: List<String>, answer: String): Int {
+    fun norm(t: String) = t.trim().lowercase()
+        .replace(Regex("\\s+"), " ").trimEnd('.', '।', ',', ';')
+    val ans = norm(answer)
+    if (ans.isBlank()) return 0
+    val opts = options.map { norm(it) }
+    // "খ) a" ধরনের prefix থাকলে ভেতরের লেখাটা দিয়েও মেলাও
+    val stripped = ans.replace(Regex("^[কখগঘabcd১২৩৪1-4][).:\\-]\\s*"), "")
+    for (cand in listOf(ans, stripped).distinct()) {
+        val i = opts.indexOfFirst { it.isNotBlank() && it == cand }
+        if (i >= 0) return i + 1
+    }
+    val byPosition = when (ans) {
+        "ক", "a", "1", "১" -> 1
+        "খ", "b", "2", "২" -> 2
+        "গ", "c", "3", "৩" -> 3
+        "ঘ", "d", "4", "৪" -> 4
+        else -> 0
+    }
+    if (byPosition in 1..4 && opts.getOrNull(byPosition - 1)?.isNotBlank() == true) return byPosition
+    val partial = opts.withIndex()
+        .filter { it.value.isNotBlank() && (ans.contains(it.value) || it.value.contains(ans)) }
+        .maxByOrNull { it.value.length }
+    return partial?.let { it.index + 1 } ?: 0
+}
+
+fun QuestionItem.correctOptionIndex(): Int =
+    resolveCorrectOptionIndex(listOf(optionA, optionB, optionC, optionD), answer)
+
+fun QuestionItem.correctOptionText(): String = when (correctOptionIndex()) {
+    1 -> optionA; 2 -> optionB; 3 -> optionC; 4 -> optionD; else -> answer.trim()
+}
+
 // ── Single question with its answer state ──
 data class QuestionItem(
     val id          : String  = "",

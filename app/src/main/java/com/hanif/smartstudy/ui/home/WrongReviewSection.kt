@@ -153,7 +153,7 @@ fun WrongReviewSection(
                                     1 -> q.optionA; 2 -> q.optionB
                                     3 -> q.optionC; 4 -> q.optionD; else -> ""
                                 }
-                                val isCorrect = optText.trim().equals(q.answer.trim(), ignoreCase = true)
+                                val isCorrect = selectedOpt == q.correctOptionIndex()
                                 localAnswers[q.id] = AnswerState.McqSelected(selectedOpt, isCorrect)
                                 onAnswerMcq(q.id, selectedOpt)
                                 if (isCorrect) {

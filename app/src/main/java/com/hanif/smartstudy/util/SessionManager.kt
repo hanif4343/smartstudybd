@@ -463,7 +463,7 @@ class SessionManager(private val context: Context) {
             mistral      = prefs[KEY_AI_MISTRAL_KEY] ?: "",
             cerebras     = prefs[KEY_AI_CEREBRAS_KEY] ?: "",
             gemini       = prefs[KEY_AI_GEMINI_KEY] ?: "",
-            groqModel     = prefs[KEY_AI_GROQ_MODEL]?.takeIf { it.isNotBlank() } ?: default.groqModel,
+            groqModel     = prefs[KEY_AI_GROQ_MODEL]?.takeIf { it.isNotBlank() && it != "openai/gpt-oss-20b" } ?: default.groqModel, // পুরনো দুর্বল ডিফল্ট 20b অটো-আপগ্রেড 120b-তে (বাংলা তথ্যে ভুল কম)
             mistralModel  = prefs[KEY_AI_MISTRAL_MODEL]?.takeIf { it.isNotBlank() } ?: default.mistralModel,
             cerebrasModel = prefs[KEY_AI_CEREBRAS_MODEL]?.takeIf { it.isNotBlank() } ?: default.cerebrasModel,
             geminiModel   = prefs[KEY_AI_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: default.geminiModel

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import com.hanif.smartstudy.data.model.QuestionItem
+import com.hanif.smartstudy.data.model.correctOptionIndex
 import com.hanif.smartstudy.data.model.AnswerState
 import com.hanif.smartstudy.data.repository.ContentRepository
 import com.hanif.smartstudy.data.remote.LeaderboardEntry
@@ -251,15 +252,15 @@ private fun BookmarkCard(q: QuestionItem) {
             // MCQ Options (interactive practice)
             if (hasOptions) {
                 val options = listOf(
-                    "ক" to q.optionA,
-                    "খ" to q.optionB,
-                    "গ" to q.optionC,
-                    "ঘ" to q.optionD
-                ).filter { it.second.isNotBlank() }
+                    Triple(1, "ক", q.optionA),
+                    Triple(2, "খ", q.optionB),
+                    Triple(3, "গ", q.optionC),
+                    Triple(4, "ঘ", q.optionD)
+                ).filter { it.third.isNotBlank() }
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    options.forEach { (label, text) ->
-                        val isCorrect = text.trim().equals(q.answer.trim(), ignoreCase = true)
+                    options.forEach { (optIdx, label, text) ->
+                        val isCorrect = optIdx == q.correctOptionIndex()
                         val isSelected = selectedOption == text
 
                         val bgColor = when {

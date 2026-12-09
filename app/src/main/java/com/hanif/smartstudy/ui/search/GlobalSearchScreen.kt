@@ -31,6 +31,7 @@ import com.hanif.smartstudy.data.local.AppDatabase
 import com.hanif.smartstudy.data.local.toQuestionItem
 import com.hanif.smartstudy.data.model.AnswerState
 import com.hanif.smartstudy.data.model.QuestionItem
+import com.hanif.smartstudy.data.model.correctOptionIndex
 import com.hanif.smartstudy.ui.shared.AnswerBox
 import com.hanif.smartstudy.ui.shared.McqOptions
 import com.hanif.smartstudy.ui.shared.OrangeTech
@@ -205,13 +206,7 @@ private fun SearchResultCard(q: QuestionItem, query: String, onClick: (QuestionI
     // সঠিক উত্তর সবুজ করে দেখাবে, ঠিক Quiz/QBank কার্ডে উত্তর দেওয়ার পর যেমন দেখায়)
     val revealedItem = remember(q.id) {
         if (q.isMcq()) {
-            val correctOpt = when (q.answer.trim().lowercase()) {
-                q.optionA.trim().lowercase() -> 1
-                q.optionB.trim().lowercase() -> 2
-                q.optionC.trim().lowercase() -> 3
-                q.optionD.trim().lowercase() -> 4
-                else -> 0
-            }
+            val correctOpt = q.correctOptionIndex()
             if (correctOpt > 0) q.copy(answerState = AnswerState.McqSelected(correctOpt, true)) else q
         } else q
     }

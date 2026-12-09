@@ -38,7 +38,7 @@ data class AiApiKeys(
         // llama-3.3-70b, gemini-1.5-flash) সম্পূর্ণ বন্ধ/এন্টারপ্রাইজ-অনলি হয়ে গিয়েছিল —
         // এই কারণেই আগে সব মডেল ব্যর্থ হচ্ছিল। ভবিষ্যতে আবার বন্ধ হয়ে গেলে Settings-এর
         // "🔍 টেস্ট" বাটন দিয়ে যাচাই করে অন্য preset-এ সুইচ করুন। ──
-        const val DEFAULT_GROQ_MODEL     = "openai/gpt-oss-20b"
+        const val DEFAULT_GROQ_MODEL     = "openai/gpt-oss-120b"
         const val DEFAULT_MISTRAL_MODEL  = "mistral-small-latest"
         const val DEFAULT_CEREBRAS_MODEL = "llama3.1-8b"
         const val DEFAULT_GEMINI_MODEL   = "gemini-2.5-flash-lite"
@@ -48,8 +48,8 @@ data class AiApiKeys(
         // যোগ/বাদ দিলেই হবে, UI/সেভ-লজিক আলাদাভাবে বদলাতে হবে না। প্রতিটা
         // লিস্টের প্রথমটাই ডিফল্ট হিসেবে ধরা হয়।
         val GROQ_MODEL_OPTIONS = listOf(
-            "openai/gpt-oss-20b",
             "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
             "groq/compound-mini",
             "qwen/qwen3.8-27b"
         )

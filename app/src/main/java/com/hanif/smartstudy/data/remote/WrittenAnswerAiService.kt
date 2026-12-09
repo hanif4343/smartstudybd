@@ -220,43 +220,94 @@ object WrittenAnswerAiService {
                 buildExplainQuestionPrompt(question, correctAnswer, subjectTopic)
         }
 
-        // ── httpFast + বড় max_tokens (৪০০) — ৩-১০ লাইনের ব্যাখ্যা যেন মাঝপথে
-        // কেটে না যায় (tryAllProviders/callOpenAiCompatibleText-এর শেয়ার্ড
-        // max_tokens=120 এই দৈর্ঘ্যের জন্য যথেষ্ট না)। Groq → Mistral → Cerebras →
-        // Gemini ক্রমে, প্রতিটা দ্রুত fail করে পরেরটায় চলে যায় (httpFast timeout)। ──
-        if (keys.groq.isNotBlank()) {
-            runCatching {
-                callOpenAiCompatibleTextFast(
-                    url = "https://api.groq.com/openai/v1/chat/completions",
-                    apiKey = keys.groq, model  = keys.groqModel, prompt = prompt
-                )
-            }.onFailure { Log.w(TAG, "Groq explainQuestion failed: ${it.message}") }
-                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return@withContext it.trim() }
+        val isMath = isMathTopic(subjectTopic, question)
+        // ── 🔎 সার্চ-গ্রাউন্ডিং (মালিকের নির্দেশ): গণিত বাদে বাকি বিষয়ে আগে
+        // Wikipedia (বাংলা, না পেলে ইংরেজি) থেকে তথ্য এনে Groq-কে দেওয়া হয় —
+        // AI নিজের স্মৃতি থেকে সাল/নাম বানাবে না, সার্চের তথ্য সাজিয়ে ব্যাখ্যা লিখবে।
+        // Google Search API ফ্রি নয়, তাই ফ্রি Wikipedia API-ই সার্চের উৎস। ──
+        val grounding = if (isMath) null else runCatching {
+            fetchSearchGrounding(question, correctAnswer)
+        }.getOrNull()
+        val trainedPrompt = EXPLANATION_TRAINING + "\n\n" + prompt +
+            if (grounding.isNullOrBlank()) "" else
+                "\n\n=== সার্চ থেকে পাওয়া তথ্য (Wikipedia) ===\n" + grounding +
+                "\n=== তথ্য শেষ ===\nএই তথ্য প্রশ্নের সাথে মিললে এর ভিত্তিতেই ব্যাখ্যা লেখো; " +
+                "তথ্যের বাইরে সাল/নাম/সংখ্যা বানাবে না। তথ্য অপ্রাসঙ্গিক হলে উপেক্ষা করো।"
+        // ── মান-যাচাই গার্ড: লম্বা/পুনরাবৃত্তি/অসম্পূর্ণ (মাঝপথে কাটা)/অপ্রচলিত শব্দ
+        // (PEMDAS) থাকলে সেই ব্যাখ্যা বাতিল — একই প্রোভাইডারে সংশোধন বলে আরেকবার,
+        // তাও খারাপ হলে পরের প্রোভাইডার। Groq → Mistral → Cerebras → Gemini ──
+        fun attempt(call: (String) -> String?): String? {
+            val first = runCatching { call(trainedPrompt) }.getOrNull()?.trim()
+            if (!first.isNullOrBlank() && isAcceptableExplanation(first, isMath)) return first
+            if (!first.isNullOrBlank()) {
+                Log.w(TAG, "explanation rejected by quality guard, retrying once")
+                val fixed = runCatching {
+                    call(trainedPrompt + "\n\n⚠️ আগের উত্তরটা বাতিল হয়েছে (লম্বা/পুনরাবৃত্তি/অসম্পূর্ণ/ভুল শব্দ)। এবার নিয়ম মেনে আরও ছোট, সম্পূর্ণ করে লেখো — শেষ ধাপ পর্যন্ত শেষ করে তবেই থামো।")
+                }.getOrNull()?.trim()
+                if (!fixed.isNullOrBlank() && isAcceptableExplanation(fixed, isMath)) return fixed
+            }
+            return null
         }
-        if (keys.mistral.isNotBlank()) {
-            runCatching {
-                callOpenAiCompatibleTextFast(
-                    url = "https://api.mistral.ai/v1/chat/completions",
-                    apiKey = keys.mistral, model  = keys.mistralModel, prompt = prompt
-                )
-            }.onFailure { Log.w(TAG, "Mistral explainQuestion failed: ${it.message}") }
-                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return@withContext it.trim() }
-        }
-        if (keys.cerebras.isNotBlank()) {
-            runCatching {
-                callOpenAiCompatibleTextFast(
-                    url = "https://api.cerebras.ai/v1/chat/completions",
-                    apiKey = keys.cerebras, model  = keys.cerebrasModel, prompt = prompt
-                )
-            }.onFailure { Log.w(TAG, "Cerebras explainQuestion failed: ${it.message}") }
-                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return@withContext it.trim() }
-        }
-        if (keys.gemini.isNotBlank()) {
-            runCatching { callGeminiTextFast(keys.gemini, keys.geminiModel, prompt) }
-                .onFailure { Log.w(TAG, "Gemini explainQuestion failed: ${it.message}") }
-                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return@withContext it.trim() }
-        }
+        if (keys.groq.isNotBlank()) attempt { p ->
+            callOpenAiCompatibleTextFast("https://api.groq.com/openai/v1/chat/completions", keys.groq, keys.groqModel, p)
+        }?.let { return@withContext it }
+        if (keys.mistral.isNotBlank()) attempt { p ->
+            callOpenAiCompatibleTextFast("https://api.mistral.ai/v1/chat/completions", keys.mistral, keys.mistralModel, p)
+        }?.let { return@withContext it }
+        if (keys.cerebras.isNotBlank()) attempt { p ->
+            callOpenAiCompatibleTextFast("https://api.cerebras.ai/v1/chat/completions", keys.cerebras, keys.cerebrasModel, p)
+        }?.let { return@withContext it }
+        if (keys.gemini.isNotBlank()) attempt { p ->
+            callGeminiTextFast(keys.gemini, keys.geminiModel, p)
+        }?.let { return@withContext it }
         null
+    }
+
+    /**
+     * Wikipedia সার্চ থেকে প্রথম ফলাফলের সারাংশ আনে (ফ্রি, key লাগে না)।
+     * বাংলা Wikipedia আগে, না পেলে ইংরেজি। ব্যর্থ হলে null — ব্যাখ্যা তখন
+     * আগের মতোই শুধু AI দিয়ে হবে, কোনো কিছু আটকাবে না।
+     */
+    private fun fetchSearchGrounding(question: String, correctAnswer: String): String? {
+        val query = correctAnswer.trim().takeIf { it.length in 2..60 }
+            ?: question.trim().take(80)
+        if (query.isBlank()) return null
+        for (lang in listOf("bn", "en")) {
+            val url = "https://$lang.wikipedia.org/w/api.php?action=query" +
+                "&generator=search&gsrlimit=1&prop=extracts&exintro=1&explaintext=1" +
+                "&format=json&gsrsearch=" + java.net.URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder().url(url)
+                .addHeader("User-Agent", "SmartStudyBD/1.3 (Android exam-prep app; explanation grounding)")
+                .build()
+            val txt = runCatching {
+                httpFast.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string() else null
+                }
+            }.getOrNull() ?: continue
+            val pages = runCatching {
+                JSONObject(txt).optJSONObject("query")?.optJSONObject("pages")
+            }.getOrNull() ?: continue
+            val firstKey = pages.keys().asSequence().firstOrNull() ?: continue
+            val page = pages.optJSONObject(firstKey) ?: continue
+            val title = page.optString("title").trim()
+            val extract = page.optString("extract").trim()
+            if (extract.length >= 40) return "[$title] " + extract.take(700)
+        }
+        return null
+    }
+
+    /** ব্যাখ্যার মান-যাচাই — ট্রেনিংয়ের নিয়ম ভাঙলে বাতিল (আবার চেষ্টা হবে) */
+    private fun isAcceptableExplanation(text: String, isMath: Boolean): Boolean {
+        val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty() || lines.size > 16 || text.length > 2200) return false
+        if (text.contains("PEMDAS", ignoreCase = true)) return false
+        // একই লাইন দুবার = পুনরাবৃত্তি
+        if (lines.size != lines.distinct().size) return false
+        // মাঝপথে কাটা: শেষ লাইন অপারেটর/অসম্পূর্ণ চিহ্নে শেষ হলে বাতিল ("৫ - ০" ধরনের)
+        val last = lines.last().trimEnd('*', '💡')
+        if (last.isNotEmpty() && last.last() in "+-×÷=,:(") return false
+        if (isMath && !text.contains("∴") && !text.contains("নির্ণেয়")) return false
+        return true
     }
 
     private fun callOpenAiCompatibleTextFast(url: String, apiKey: String, model: String, prompt: String): String? {
@@ -266,7 +317,7 @@ object WrittenAnswerAiService {
         val payload = JSONObject().apply {
             put("model", model)
             put("messages", messages)
-            put("temperature", 0.3)
+            put("temperature", 0.1)
             // ── ৪০০ থেকে ৭০০-তে বাড়ানো হলো — গণিতের ধাপে-ধাপে সমাধান কখনো ১০ লাইনের
             // বেশি হতে পারে (explainQuestion()-এর প্রম্পট এখন সেটা অনুমতি দেয়),
             // মাঝপথে কেটে না যায় তার জন্য এই হেডরুম ──
@@ -298,7 +349,7 @@ object WrittenAnswerAiService {
         val payload = JSONObject().apply {
             put("contents", contents)
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.3)
+                put("temperature", 0.1)
                 put("maxOutputTokens", 900)
             })
         }
@@ -408,6 +459,54 @@ object WrittenAnswerAiService {
         return MEANING_KEYWORDS.any { hay.contains(it) }
     }
 
+
+    /**
+     * ── 🎓 ব্যাখ্যা "ট্রেনিং" (মালিকের নির্দেশ ২০২৬-১২-০৯) ──
+     * একটা প্রম্পটে AI বুঝবে না — তাই প্রতিটা ব্যাখ্যার আগে এই স্থায়ী প্রশিক্ষণ:
+     * কখন/কোথায়/কীভাবে উত্তর দিতে হবে, ভালো উদাহরণ, খারাপ উদাহরণ ও কেন খারাপ।
+     * ধাঁচ: Google AI Overview-এর মতো — সরাসরি, ছোট, ধাপে ধাপে।
+     */
+    private val EXPLANATION_TRAINING = """
+=== তোমার প্রশিক্ষণ: চাকরি-পরীক্ষার ব্যাখ্যা কীভাবে লিখবে ===
+তুমি বাংলাদেশের চাকরি-পরীক্ষার (১৬-২০ গ্রেড) শিক্ষক। শিক্ষার্থী মোবাইলে পড়ে, সময় কম।
+তাই ব্যাখ্যা হবে Google AI Overview-এর ধাঁচে: সরাসরি মূল কথা আগে, তারপর শুধু দরকারি ধাপ।
+
+সব বিষয়ের কঠোর নিয়ম:
+১. প্রথম লাইনেই মূল কথা/নিয়ম/সূত্র। ভূমিকা নয় ("এই প্রশ্নে...", "চলো দেখি" নিষেধ)।
+২. মোট ৪-৮ লাইন। একই কথা দুইভাবে বলা নিষেধ। নম্বর-দেওয়া শিরোনাম ("১. অর্থ/সংজ্ঞা",
+   "২. নিয়ম/ভাঙন", "৫. মনে রাখুন") লিখবে না — ওতে ব্যাখ্যা ফুলে যায়।
+৩. যা নিশ্চিত জানো না, তা বানিয়ে লিখবে না। লেখক/সাল/উৎস/সংজ্ঞা অনুমানে নয়।
+   সন্দেহ হলে শুধু নিশ্চিত অংশটুকু লেখো, বাকিটা বাদ দাও।
+৪. বাংলাদেশে প্রচলিত পরিভাষাই ব্যবহার করো। PEMDAS নয় — সরলের নিয়মে বলো "BODMAS/
+   বন্ধনী আগে, তারপর ভাগ-গুণ, শেষে যোগ-বিয়োগ"। অচেনা ইংরেজি টার্ম এলে পাশে সহজ মানে দাও।
+৫. ভুল অপশন নিয়ে আলাদা অনুচ্ছেদ নয় — দরকার হলে সব মিলিয়ে এক লাইনে।
+৬. শেষ লাইন হবে সম্পূর্ণ বাক্য/উত্তর। মাঝপথে থামা নিষেধ — লেখা শুরুর আগেই ঠিক করো
+   কয় লাইনে শেষ করবে, শেষ ধাপ পর্যন্ত পৌঁছে তবেই থামো।
+৭. প্রশ্ন বা অপশন আবার কপি করে লিখবে না। "অতএব এটাই সঠিক উত্তর" ধরনের উপসংহার নয়।
+
+খারাপ ব্যাখ্যার উদাহরণ (এমন লিখবে না):
+✗ "ঝরাপালক জীবনানন্দ দাশের একটি বিখ্যাত কবিতা, যা ১৯২৭ সালে প্রকাশিত... কবি এখানে
+   প্রকৃতির রূপ বর্ণনা করেছেন..." — কেন খারাপ: সাল/তথ্য বানানো, প্রশ্নের উত্তরের সাথে
+   সম্পর্ক নেই, লম্বা। ঠিক পথ: শুধু যা প্রশ্নে চাওয়া, নিশ্চিত তথ্য দিয়ে এক-দুই লাইনে।
+✗ একই নিয়ম তিনবার ঘুরিয়ে বলা + শেষে "মনে রাখুন" দিয়ে আবার সেই নিয়ম — পুনরাবৃত্তি।
+✗ গণিতে "...= ৫ - ০" লিখে থেমে যাওয়া — হিসাব অসম্পূর্ণ, উত্তরই নেই।
+
+ভালো ব্যাখ্যার নমুনা (এই মাপ ও ধাঁচ):
+বাংলা: "অনুসর্গ হলো অব্যয় পদ, যা বিশেষ্য/সর্বনামের পরে বসে কারক-সম্পর্ক বোঝায়।
+যেমন: দ্বারা, দিয়ে, থেকে, চেয়ে, জন্য। 'কলম দিয়ে লিখি' — এখানে 'দিয়ে' অনুসর্গ।"
+English: "university-এর উচ্চারণ 'ইউ' দিয়ে শুরু — vowel sound নয়, তাই an নয়, a হবে।
+He is a university student. মনে রাখো: শব্দ নয়, উচ্চারণের প্রথম ধ্বনি দেখতে হয়।"
+গণিত (মানদণ্ড ধাঁচ): "প্রদত্ত রাশি: ২০ ÷ ৪ + ৩ × ২
+= ৫ + ৩ × ২  [ভাগ আগে: ২০ ÷ ৪ = ৫]
+= ৫ + ৬  [গুণ: ৩ × ২ = ৬]
+= ১১  [যোগ]
+নির্ণেয় মান: ১১"
+অর্থাৎ প্রতিটা ধাপে পুরো রাশিটা আবার লিখবে, পাশে [কী কাজ করলে] ছোট করে।
+সাধারণ জ্ঞান: "বাংলাদেশের সংবিধান কার্যকর হয় ১৬ ডিসেম্বর ১৯৭২। গণপরিষদে গৃহীত
+হয়েছিল ৪ নভেম্বর ১৯৭২ — এই দুই তারিখ গুলিয়ে ফেলা সবচেয়ে সাধারণ ভুল।"
+=== প্রশিক্ষণ শেষ। এবার নিচের প্রশ্নের ব্যাখ্যা এই নিয়মেই লেখো ===
+""".trimIndent()
+
     private fun buildMeaningBasedPrompt(
         question: String, correctAnswer: String, subjectTopic: String, options: List<String>
     ): String {
@@ -415,29 +514,18 @@ object WrittenAnswerAiService {
         val optBlock = if (opts.isEmpty()) "(অপশন দেওয়া নেই)"
         else opts.mapIndexed { i, o -> "${'A' + i}) $o" }.joinToString("\n")
         return """
-তুমি একজন অভিজ্ঞ শিক্ষক। এটা একটা অর্থ/শব্দভাণ্ডার-ভিত্তিক প্রশ্ন (Idiom / Synonym / Antonym /
-বাগধারা / এক কথায় প্রকাশ / সমার্থক / বিপরীত শব্দ ধরনের)। এখানে কোনো গ্রামার-রুল বোঝানোর দরকার নেই —
-দরকার প্রশ্নে ও অপশনে থাকা শব্দ/বাগধারাগুলোর আসল অর্থ।
-
+এটা অর্থ/শব্দভাণ্ডারের প্রশ্ন (Idiom/Synonym/Antonym/বাগধারা/এক কথায় প্রকাশ)। গ্রামার-রুল নয়, অর্থই মূল।
 বিষয়/টপিক: ${subjectTopic.ifBlank { "(অজানা)" }}
 প্রশ্ন: $question
 অপশন:
 $optBlock
 সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে বুঝে ঠিক করো)" }}
 
-আউটপুট ফরম্যাট (ঠিক এই ক্রমে, ছোট ছোট লাইনে):
-১. প্রথম লাইন: **✅ সঠিক: <সঠিক উত্তর>** — তার বাংলা অর্থ (দরকারে ইংরেজি অর্থ/ব্যবহার বন্ধনীতে)।
-   বাগধারা/Idiom হলে ভাবার্থ + সম্ভব হলে ছোট একটা উদাহরণ বাক্য (বাংলা বা ছোট ইংরেজি)।
-২. তারপর প্রতিটা অপশন এক লাইনে: "• <অপশন> — বাংলা অর্থ"। সঠিকটাকে ✅ দিয়ে চিহ্নিত করো। ভুল
-   অপশনে অর্থের সাথে (দরকার হলে) এক ছোট বাক্যে বলো কেন এটা প্রশ্নের সাথে মেলে না।
-   প্রশ্নের নিজের মূল শব্দ/বাগধারাটারও অর্থ দাও (যদি অপশনের বাইরে হয়)।
-৩. শেষে ১ লাইনে "💡 মনে রাখুন: <মূল কথা>" লিখে শেষ করো — যেন শিক্ষার্থী এক নজরে মনে রাখতে পারে।
-
-ভাষার নিয়ম (খুব গুরুত্বপূর্ণ): পুরো ইংরেজি বাক্যে ব্যাখ্যা লিখবে না। ব্যাখ্যা/অর্থ বাংলায়, শব্দ ও
-বাগধারা ইংরেজিতে — প্রয়োজন অনুযায়ী বাংলা-ইংরেজি স্বাভাবিকভাবে মিশিয়ে, ঠিক যেভাবে ক্লাসে শিক্ষক
-বোঝান। অর্থ নিয়ে নিশ্চিত না হলে অনুমানে লিখো না — "অর্থ নিশ্চিত নয়" বলো।
-ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৮-১২ লাইনের বেশি না।
-শেষ লাইনের নিয়ম (কঠোর): ব্যাখ্যার শেষে "অতএব এটাই উত্তর", "তাই এটাই সঠিক উত্তর", "সুতরাং উত্তর ..." ধরনের উপসংহার/জাস্টিফিকেশন/পুনরাবৃত্তি লিখবে না। যুক্তি বা হিসাব শেষ হলেই থামো।
+লেখো এইভাবে, মোট ৫-৮ লাইন:
+• প্রথম লাইন: **✅ সঠিক: <উত্তর>** — বাংলা অর্থ (বাগধারা/Idiom হলে ভাবার্থ + ছোট উদাহরণ বাক্য)।
+• তারপর প্রতিটা অপশন এক লাইনে: "• <অপশন> — অর্থ"। সঠিকটায় ✅।
+• অর্থ নিশ্চিত না হলে বানাবে না — সেই অপশনে "অর্থ নিশ্চিত নয়" লেখো।
+ব্যাখ্যা বাংলায়, শব্দ/বাগধারা মূল ভাষায়। শিরোনাম-নম্বর নয়, পুনরাবৃত্তি নয়।
 """.trimIndent()
     }
 
@@ -470,36 +558,27 @@ $optBlock
     private fun buildMathExplainPrompt(
         question: String, correctAnswer: String, subjectTopic: String, options: List<String>
     ): String = """
-তুমি বাংলাদেশের চাকরি-পরীক্ষার অভিজ্ঞ গণিত শিক্ষক। নিচের অঙ্কের সমাধান ছোট করে,
-সমাধান-বইয়ের ধাঁচে লেখো। লম্বা ব্যাখ্যা নয় — শুধু সূত্র আর হিসাব।
-
+গণিতের সমাধান — মানদণ্ড ধাঁচ (Google-এর মতো): প্রদত্ত রাশি → প্রতিটা ধাপে পুরো
+রাশি আবার লিখে পাশে [কী কাজ করলে] → নির্ণেয় মান। লম্বা কথা নয়।
 বিষয়/টপিক: ${subjectTopic.ifBlank { "গণিত" }}
 প্রশ্ন: $question${optionsBlock(options)}
 সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে হিসাব করে বের করো)" }}
 
-ঠিক এই ক্রমে লেখো:
-১. মূল সূত্র/নিয়ম সবার আগে, এক লাইনে — যেমন:
-   ক্ষেত্রফল = দৈর্ঘ্য × প্রস্থ
-   সূত্র না থাকলে (সমীকরণ/সরলীকরণ) সরাসরি হিসাবের প্রথম ধাপ থেকে শুরু করো।
-   "এটি ... অঙ্ক" ধরনের ভূমিকা কখনো নয়। প্রশ্নটা আবার লিখবে না।
-   "ধরি," শুধু তখনই, যখন সত্যিই অজানা রাশি ধরতে হয় — দেওয়া মান আবার লিখতে নয়।
-২. তারপর মান বসিয়ে হিসাব — প্রতিটা ধাপ আলাদা লাইনে, "=" দিয়ে শুরু করে:
-   = ৪০ × ৩০.৩০
-   = ১২১২ বর্গ মি.
-   যত কম লাইনে হয় তত ভালো (সাধারণত ২-৪ লাইন)। কোনো ধাপ কেন করলে তা শুধু
-   দরকার হলে একই লাইনে ছোট করে বন্ধনীতে — আলাদা বাক্য নয়।
-৩. শেষ লাইন: "∴ উত্তর: <সঠিক উত্তর>"।
-৪. তারপর এক লাইনে "💡 মনে রাখুন: <মূল কৌশল>" — শুধু মনে রাখার মতো কৌশল থাকলেই।
+ঠিক এই আকারে লেখো:
+প্রদত্ত রাশি: <প্রশ্নের রাশি/মান হুবহু>
+= <পুরো রাশি নতুন রূপে>  [<কী কাজ করলে, ছোট করে>]
+= <পুরো রাশি পরের রূপে>  [<কী কাজ করলে>]
+নির্ণেয় মান: <উত্তর>
 
-ফরম্যাটের কঠোর নিয়ম:
-- ভগ্নাংশ সবসময় \frac{লব}{হর} আকারে লেখো — যেমন \frac{১}{x}, \frac{৮}{৭}।
-  "১/x" বা "১÷x" এক লাইনে কখনো নয়; অ্যাপ এটা বইয়ের মতো উপরে-নিচে বসাবে।
-- সব সংখ্যা বাংলা অঙ্কে (০১২৩৪৫৬৭৮৯), ইংরেজি সংখ্যা নয়। চলক x, y ইংরেজিতেই থাকবে।
-- গুণে ×, বর্গে ², বর্গমূলে √ ব্যবহার করো। "*" চিহ্ন কখনো নয়।
-- "=>" বা "->" কখনো নয় — ধাপ বোঝাতে নতুন লাইন ও ∴ ব্যবহার করো।
-- হিসাব নিজে যাচাই করে লেখো — শেষ উত্তর অবশ্যই উপরের সঠিক উত্তরের সাথে মিলবে;
-  না মিললে ধাপগুলো আবার ঠিক করে তবেই লেখো। ভুল হিসাব একদম চলবে না।
-- ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি সূত্র থেকে শুরু করো। মোট ৪-৭ লাইন।
+নিয়ম:
+- প্রতিটা ধাপে একটাই কাজ, আর পুরো রাশিটা আবার লিখবে — শুধু বদলানো অংশ নয়।
+- সূত্রের অঙ্কে (ক্ষেত্রফল/শতকরা/সুদ ইত্যাদি) প্রথমে "সূত্র: ..." এক লাইন, তারপর
+  একইভাবে ধাপে ধাপে মান বসিয়ে, শেষে "নির্ণেয় মান: ..."।
+- শেষ লাইনে পৌঁছাতেই হবে — মাঝপথে থামা যাবে না; ধাপ বেশি হলে ছোট ছোট করে হলেও শেষ করো।
+- সরলের নিয়ম বলতে হলে: "বন্ধনী → ভাগ-গুণ → যোগ-বিয়োগ" (PEMDAS শব্দটা নিষেধ)।
+- ভগ্নাংশ \frac{লব}{হর} আকারে; সব সংখ্যা বাংলা অঙ্কে; গুণে ×, বর্গে ², বর্গমূলে √;
+  "*" বা "=>" নয়। শেষ উত্তর উপরের সঠিক উত্তরের সাথে মিলিয়ে যাচাই করে লেখো।
+- মোট ৫-৯ লাইন। ভূমিকা নয়।
 """.trimIndent()
 
     /**
@@ -509,24 +588,17 @@ $optBlock
     private fun buildEnglishExplainPrompt(
         question: String, correctAnswer: String, subjectTopic: String, options: List<String>
     ): String = """
-তুমি একজন অভিজ্ঞ English শিক্ষক, বাংলা মাধ্যমের শিক্ষার্থীকে বোঝাচ্ছ। ব্যাখ্যা বাংলায়,
-শুধু English শব্দ/বাক্যাংশ English-এ — ঠিক যেভাবে বইয়ে ও ক্লাসে বোঝানো হয়।
-
+English প্রশ্ন — ব্যাখ্যা সহজ বাংলায়, English শব্দ/বাক্য English-এ।
 বিষয়/টপিক: ${subjectTopic.ifBlank { "English" }}
 প্রশ্ন: $question${optionsBlock(options)}
 সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে বুঝে ঠিক করো)" }}
 
-ঠিক এই ক্রমে লেখো, ছোট ছোট লাইনে:
-১. মানে: প্রশ্নের বাক্যটার বাংলা মানে এক লাইনে (শব্দ-ভিত্তিক প্রশ্ন হলে মূল শব্দের অর্থ)।
-২. নিয়ম: কোন নিয়মে এই উত্তর — সহজ বাংলায় এক-দুই লাইনে, দরকার হলে একটা ছোট
-   English উদাহরণসহ। কঠিন গ্রামার-টার্ম (noun phrase, object-of-preposition ইত্যাদি)
-   দিয়ে লম্বা টেকনিক্যাল ব্যাখ্যা নয়; টার্ম লাগলে পাশে সহজ বাংলায় মানে দাও।
-৩. প্রয়োগ: এই প্রশ্নে নিয়মটা কীভাবে খাটল — বাক্যের কোন অংশ দেখে বোঝা গেল।
-৪. ভুল অপশনগুলো কেন ভুল — প্রতিটা এক ছোট বাক্যাংশে (অপশন দেওয়া থাকলে)।
-৫. শেষ লাইন: "💡 মনে রাখুন: <মূল নিয়ম এক লাইনে>"।
-
-নিয়ম নিয়ে নিশ্চিত না হলে অনুমানে বানিয়ে লিখো না। পুরো English বাক্যে ব্যাখ্যা নয়।
-ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৬-১০ লাইন।
+ক্রম: (১) প্রথম লাইনে নিয়মটা এক বাক্যে। (২) এই বাক্যে নিয়মটা কীভাবে খাটল —
+বাক্যের কোন অংশ দেখে বোঝা গেল, এক-দুই লাইনে, দরকারে ছোট English উদাহরণ।
+(৩) ভুল অপশন কেন ভুল — সব মিলিয়ে এক লাইনে (অপশন থাকলে)।
+একই নিয়ম ঘুরিয়ে আবার বলবে না। কঠিন টার্ম (noun phrase ইত্যাদি) এড়িয়ে চলো;
+লাগলে পাশে সহজ মানে। বাক্যের বাংলা অনুবাদ শুধু তখনই, যখন মানে না বুঝলে নিয়ম
+বোঝা যায় না। মোট ৪-৬ লাইন।
 """.trimIndent()
 
     /**
@@ -536,54 +608,32 @@ $optBlock
     private fun buildBanglaExplainPrompt(
         question: String, correctAnswer: String, subjectTopic: String, options: List<String>
     ): String = """
-তুমি একজন অভিজ্ঞ বাংলা ব্যাকরণ/সাহিত্য শিক্ষক। বইয়ের মতো সহজ-সাবলীল বাংলায় বুঝিয়ে দাও।
-
+বাংলা ব্যাকরণ/সাহিত্য — প্রমিত সহজ বাংলায়।
 বিষয়/টপিক: ${subjectTopic.ifBlank { "বাংলা" }}
 প্রশ্ন: $question${optionsBlock(options)}
 সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — নিজে বুঝে ঠিক করো)" }}
 
-ঠিক এই ক্রমে লেখো, ছোট ছোট লাইনে:
-১. অর্থ/সংজ্ঞা: মূল শব্দ বা বিষয়টার অর্থ/সংজ্ঞা এক লাইনে।
-২. নিয়ম/ভাঙন: কেন এই উত্তর — কারক হলে কোন শব্দ কোন কারকে কেন, সমাস হলে ব্যাসবাক্যসহ
-   ভাঙন, সন্ধি হলে ভাঙন (যেমন: মৃৎ + ময় = মৃন্ময়), উপসর্গ/প্রত্যয় হলে অংশগুলো আলাদা করে,
-   সাহিত্য হলে লেখক/উৎস ও প্রসঙ্গ এক লাইনে।
-৩. উদাহরণ: একটা ছোট উদাহরণ বাক্য বা একই নিয়মের আরেকটা শব্দ।
-৪. ভুল অপশন কেন ভুল — এক লাইনে (অপশন দেওয়া থাকলে, দরকার মনে হলে)।
-৫. শেষ লাইন: "💡 মনে রাখুন: <মূল কথা এক লাইনে>"।
-
-বানান ও পরিভাষা প্রমিত বাংলায় লিখো। নিশ্চিত না হলে অনুমানে লিখো না।
-ভূমিকা/সম্ভাষণ ছাড়াই সরাসরি শুরু করো। মোট ৫-৯ লাইন।
+ক্রম: (১) প্রথম লাইনে সংজ্ঞা/অর্থ/মূল তথ্য। (২) কেন এই উত্তর — কারকে কোন শব্দ
+কেন, সমাসে ব্যাসবাক্য, সন্ধিতে ভাঙন (মৃৎ + ময় = মৃন্ময়), উপসর্গ/প্রত্যয়ে অংশ
+আলাদা করে; সাহিত্যে লেখক/উৎস শুধু নিশ্চিত জানলেই, অনুমানে সাল/তথ্য বানাবে না।
+(৩) একটা ছোট উদাহরণ। ভুল অপশন নিয়ে দরকার হলে এক লাইন।
+মোট ৪-৬ লাইন। শিরোনাম-নম্বর নয়, একই কথা দুবার নয়।
 """.trimIndent()
 
     // ── Fix 7: বইয়ের মতো সহজ-সাবলীল ব্যাখ্যা — মানে → নিয়ম → উদাহরণ → "মনে রাখুন:"
     // কঠিন গ্রামার-টার্ম (noun phrase, object-of-preposition ইত্যাদি) ভরা লম্বা
     // টেকনিক্যাল ব্যাখ্যা আর নয়; ছোট, সহজ বাংলায়, ধাপে ধাপে ──
     private fun buildExplainQuestionPrompt(question: String, correctAnswer: String, subjectTopic: String): String = """
-তুমি একজন অভিজ্ঞ, বন্ধুত্বপূর্ণ শিক্ষক। নিচের প্রশ্নটা একজন শিক্ষার্থীকে বুঝিয়ে দাও — বইয়ের মতো
-সহজ-সাবলীল বাংলায়, ধাপে ধাপে, যেন পড়েই পুরো ব্যাপারটা বুঝে যায়।
-
-বিষয়/টপিক (প্রসঙ্গের জন্য): ${subjectTopic.ifBlank { "(অজানা)" }}
+সাধারণ জ্ঞান/অন্য বিষয় — তথ্যই মূল, গল্প নয়।
+বিষয়/টপিক: ${subjectTopic.ifBlank { "(অজানা)" }}
 প্রশ্ন: $question
 সঠিক উত্তর: ${correctAnswer.ifBlank { "(দেওয়া নেই — প্রশ্ন থেকেই বুঝে ব্যাখ্যা করো)" }}
 
-ব্যাখ্যার ধরন (ঠিক এই ক্রমে, ছোট ছোট লাইনে):
-১. মানে — প্রথমে প্রশ্নটার মানে/ভাবার্থ এক লাইনে সহজ বাংলায় বলো (ইংরেজি প্রশ্ন হলে বাংলা অনুবাদসহ)।
-২. নিয়ম — কেন এই উত্তরটাই সঠিক, সেই নিয়মটা এক-দুই লাইনে সহজ ভাষায় বলো; দরকার হলে একটা ছোট উদাহরণ দাও।
-৩. উত্তর — তারপর সঠিক উত্তরটা লিখে দাও।
-৪. শেষ লাইন: "💡 মনে রাখুন: <এক লাইনে মূল কথা>" — যেন শিক্ষার্থী এক নজরে মনে রাখতে পারে।
-
-অঙ্ক/গণিতের প্রশ্ন হলে: ভূমিকা ছাড়াই মূল সূত্র সবার আগে লেখো (যেমন: ক্ষেত্রফল = দৈর্ঘ্য × প্রস্থ),
-তারপর মান বসিয়ে ছোট হিসাব, প্রতিটা ধাপ আলাদা লাইনে, শেষে "∴ উত্তর:" ও "💡 মনে রাখুন:" লাইন।
-ভগ্নাংশ \frac{লব}{হর} আকারে লিখবে, "১/x" এক লাইনে নয়। মোট ৪-৭ লাইন।
-
-ভাষার নিয়ম (খুব গুরুত্বপূর্ণ): কঠিন গ্রামার-টার্ম (noun phrase, object-of-preposition,
-prepositional phrase, গঠনতন্ত্র ইত্যাদি) দিয়ে লম্বা টেকনিক্যাল ব্যাখ্যা লিখবে না। ব্যাখ্যা
-বাংলায়, আর শুধু প্রয়োজনীয় শব্দ/উদাহরণ ইংরেজিতে — দুই ভাষা স্বাভাবিকভাবে মিশিয়ে, ঠিক যেভাবে
-বইয়ে লেখা থাকে। পুরো ইংরেজি বাক্যে ব্যাখ্যা লিখবে না।
-
-দৈর্ঘ্য: সাধারণ প্রশ্নে ৫-৮ লাইন, গণিতের ধাপে-ধাপে সমাধানে প্রয়োজনে বেশি হলেও চলবে — তবে
-অহেতুক লম্বা না করে। ভূমিকা/সম্ভাষণ ("চলো দেখি", "অবশ্যই" ইত্যাদি) ছাড়াই সরাসরি ব্যাখ্যা শুরু করো।
-শেষ লাইনের নিয়ম (কঠোর): ব্যাখ্যার শেষে "অতএব এটাই উত্তর", "তাই এটাই সঠিক উত্তর", "সুতরাং উত্তর ..." ধরনের উপসংহার/জাস্টিফিকেশন/পুনরাবৃত্তি লিখবে না — "💡 মনে রাখুন:" লাইনটাই শেষ লাইন।
+ক্রম: (১) প্রথম লাইনে মূল তথ্য/উত্তরের ভিত্তি। (২) তার সাথে জড়িত এক-দুইটা
+নিশ্চিত তথ্য যা পরীক্ষায় কাজে লাগে (তারিখ/নাম/সংখ্যা শুধু নিশ্চিত জানলেই)।
+(৩) কাছাকাছি ভুল ধারণা থাকলে এক লাইনে সতর্ক করো।
+অনুমানে তথ্য বানানো সম্পূর্ণ নিষেধ — নিশ্চিত না হলে সেই অংশ বাদ দাও।
+মোট ৩-৫ লাইন।
 """.trimIndent()
 
     /**

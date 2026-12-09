@@ -1177,6 +1177,7 @@ fun QuestionListScreen(
                                     onStudyDone = onStudyDoneWithScroll,
                                     onReport    = { reportIdx = vmIdx },
                                     currentUser = currentUser,
+                                    isAdminOverride = vmState.isAdmin,
                                     onAdminRefresh = { viewModel.adminRefreshContent() },
                                     // ── UX ফিক্স: Admin কন্ট্রোল ডিফল্ট-হাইড, "🔧 Admin Tools" টগল
                                     // (vmState.isAdminControlsExpanded) অন করলেই সব কার্ডে একসাথে
@@ -1227,6 +1228,7 @@ fun QuestionListScreen(
                             onStudyDone = onStudyDoneWithScroll,
                             onReport    = { reportIdx = vmIdx },
                             currentUser = currentUser,
+                                    isAdminOverride = vmState.isAdmin,
                             onAdminRefresh = { viewModel.adminRefreshContent() },
                             onAdminEdit = onAdminEdit,   // সবসময় পাস — edit পিল সবসময় দেখা যায়; null হলে Firebase-এ সরাসরি লিখত (ভুল পথ)
                             onAdminDelete = onAdminDelete,

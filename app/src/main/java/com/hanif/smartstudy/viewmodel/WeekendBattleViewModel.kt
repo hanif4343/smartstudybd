@@ -156,8 +156,7 @@ class WeekendBattleViewModel(app: Application) : AndroidViewModel(app) {
             var score = 0
             s.questions.forEach { q ->
                 val sel  = s.answers[q.id] ?: return@forEach
-                val text = when (sel) { 1 -> q.optionA; 2 -> q.optionB; 3 -> q.optionC; 4 -> q.optionD; else -> "" }
-                if (text.trim().equals(q.answer.trim(), ignoreCase = true)) score++
+                if (sel == q.correctOptionIndex()) score++
             }
 
             val total        = s.questions.size

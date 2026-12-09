@@ -26,9 +26,9 @@ import java.io.File
 object AiExplanationCache {
 
     private const val TAG = "AiExplanationCache"
-    // v3: পুরনো লম্বা/ভূমিকাসহ গণিত ব্যাখ্যার ক্যাশ বাতিল — সূত্র-আগে ছোট নিয়মে আবার তৈরি হবে
-    private const val FILE_NAME = "ai_explanations_local_v3.json"
-    private val OLD_FILE_NAMES = listOf("ai_explanations_local.json", "ai_explanations_local_v2.json")
+    // v4: ব্যাখ্যা-ট্রেনিং ওভারহল — পুরনো লম্বা/পুনরাবৃত্তি/ভুল-তথ্যের ব্যাখ্যা বাতিল, নতুন নিয়মে আবার তৈরি হবে
+    private const val FILE_NAME = "ai_explanations_local_v4.json"
+    private val OLD_FILE_NAMES = listOf("ai_explanations_local.json", "ai_explanations_local_v2.json", "ai_explanations_local_v3.json")
     private const val MAX_ENTRIES = 500 // অ্যাপের স্টোরেজ যেন অসীম বেড়ে না যায়
 
     private val mutex = Mutex()

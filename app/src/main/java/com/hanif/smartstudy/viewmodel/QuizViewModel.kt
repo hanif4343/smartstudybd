@@ -2165,7 +2165,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val selectedText = when (selectedOption) {
             1 -> q.optionA; 2 -> q.optionB; 3 -> q.optionC; 4 -> q.optionD; else -> ""
         }
-        val isCorrect = selectedText.trim().equals(resolveCorrectText(q).trim(), ignoreCase = true)
+        val correctIdx = q.correctOptionIndex()
+        val isCorrect = if (correctIdx in 1..4) selectedOption == correctIdx
+            else selectedText.trim().equals(resolveCorrectText(q).trim(), ignoreCase = true)
         questions[localIdx] = q.copy(answerState = AnswerState.McqSelected(selectedOption, isCorrect))
         _state.update { it.copy(questions = questions, answeredCount = it.answeredCount + 1) }
         _feedbackEvent.value = isCorrect
@@ -4264,17 +4266,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * তাহলে সেই position এর option text return করে।
      * অন্যথায় original answer text ই return করে।
      */
-    private fun resolveCorrectText(q: QuestionItem): String {
-        val raw = q.answer.trim()
-        val optionByIndex = when (raw.lowercase()) {
-            "ক", "a", "1" -> q.optionA
-            "খ", "b", "2" -> q.optionB
-            "গ", "c", "3" -> q.optionC
-            "ঘ", "d", "4" -> q.optionD
-            else           -> null
-        }
-        return if (optionByIndex != null && optionByIndex.isNotBlank()) optionByIndex else raw
-    }
+    // কেন্দ্রীয় নিয়ম (QuizModels.resolveCorrectOptionIndex): অপশনের লেখা হুবহু
+    // মিললে সেটাই সঠিক — "a" উত্তর মানে অপশনে "a" থাকলে সেটা, A নম্বর অপশন নয়।
+    private fun resolveCorrectText(q: QuestionItem): String = q.correctOptionText()
 
     private fun fuzzyMatch(userText: String, correctText: String): Int {
         if (userText.isBlank()) return 0

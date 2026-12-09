@@ -832,17 +832,9 @@ class ChallengeViewModel(app: Application) : AndroidViewModel(app) {
      * তাহলে সেই position এর option text return করে।
      * অন্যথায় original answer text ই return করে।
      */
-    private fun resolveCorrectText(q: QuestionItem): String {
-        val raw = q.answer.trim()
-        val optionByIndex = when (raw.lowercase()) {
-            "ক", "a", "1" -> q.optionA
-            "খ", "b", "2" -> q.optionB
-            "গ", "c", "3" -> q.optionC
-            "ঘ", "d", "4" -> q.optionD
-            else           -> null
-        }
-        return if (optionByIndex != null && optionByIndex.isNotBlank()) optionByIndex else raw
-    }
+    // কেন্দ্রীয় নিয়ম (QuizModels.resolveCorrectOptionIndex): অপশনের লেখা হুবহু
+    // মিললে সেটাই সঠিক — "a" উত্তর মানে অপশনে "a" থাকলে সেটা, A নম্বর অপশন নয়।
+    private fun resolveCorrectText(q: QuestionItem): String = q.correctOptionText()
 
     override fun onCleared() {
         super.onCleared()
