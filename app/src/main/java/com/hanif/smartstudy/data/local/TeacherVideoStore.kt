@@ -20,7 +20,7 @@ object TeacherVideoStore {
         val id: String = "",
         val title: String = "",
         val url: String = "",
-        val kind: String = "quiz",          // "quiz" | "qbank"
+        val kind: String = "study",
         val subjectName: String = "",
         val topicName: String = "",
         val category: String = "",          // QBank পদবী (ফিক্সড তালিকা থেকে)
@@ -31,6 +31,7 @@ object TeacherVideoStore {
 
     private val KEY_VIDEOS = stringPreferencesKey("teacher_videos_json")
     private val KEY_TOPICS = stringPreferencesKey("teacher_video_custom_topics_json")
+    private val KEY_SUBJECTS = stringPreferencesKey("teacher_video_subjects_json")
     private val gson = Gson()
     private val videoType = object : TypeToken<MutableList<Video>>() {}.type
     private val topicType = object : TypeToken<MutableList<CustomTopic>>() {}.type
@@ -61,6 +62,46 @@ object TeacherVideoStore {
         if (json.isNullOrBlank()) emptyList()
         else gson.fromJson<MutableList<CustomTopic>>(json, topicType) ?: emptyList()
     } catch (e: Exception) { emptyList() }
+
+    suspend fun loadSubjects(context: Context): List<String> = try {
+        val json = context.dataStore.data.first()[KEY_SUBJECTS]
+        val fromKey = if (json.isNullOrBlank()) emptyList()
+            else gson.fromJson<MutableList<String>>(json,
+                object : TypeToken<MutableList<String>>() {}.type) ?: emptyList()
+        (fromKey + loadCustomTopics(context).map { it.subjectName } +
+            loadVideos(context).map { it.subjectName })
+            .filter { it.isNotBlank() }.distinct().sorted()
+    } catch (e: Exception) { emptyList() }
+
+    suspend fun addSubject(context: Context, name: String) {
+        val list = loadSubjects(context).toMutableList()
+        if (name.isNotBlank() && name !in list) {
+            list.add(name)
+            context.dataStore.edit { it[KEY_SUBJECTS] = gson.toJson(list) }
+        }
+    }
+
+    suspend fun deleteSubject(context: Context, name: String) {
+        val subjects = loadSubjects(context).filterNot { it == name }
+        val topics = loadCustomTopics(context).filterNot { it.subjectName == name }
+        val videos = loadVideos(context).filterNot { it.subjectName == name }
+        context.dataStore.edit {
+            it[KEY_SUBJECTS] = gson.toJson(subjects)
+            it[KEY_TOPICS] = gson.toJson(topics)
+            it[KEY_VIDEOS] = gson.toJson(videos)
+        }
+    }
+
+    suspend fun deleteTopic(context: Context, subjectName: String, topicName: String) {
+        val topics = loadCustomTopics(context)
+            .filterNot { it.subjectName == subjectName && it.topicName == topicName }
+        val videos = loadVideos(context)
+            .filterNot { it.subjectName == subjectName && it.topicName == topicName }
+        context.dataStore.edit {
+            it[KEY_TOPICS] = gson.toJson(topics)
+            it[KEY_VIDEOS] = gson.toJson(videos)
+        }
+    }
 
     suspend fun addCustomTopic(context: Context, subjectName: String, topicName: String) {
         val list = loadCustomTopics(context).toMutableList()

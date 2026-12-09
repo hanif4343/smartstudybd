@@ -2,6 +2,7 @@ package com.hanif.smartstudy.ui.sharevideo
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,62 +14,179 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hanif.smartstudy.data.local.AppDatabase
 import com.hanif.smartstudy.data.local.TeacherVideoStore
-import com.hanif.smartstudy.util.QBankCategory
 import kotlinx.coroutines.launch
 
 /**
- * Facebook (বা যেকোনো অ্যাপ) থেকে Share করে আসা ভিডিও লিংক সেভ করার স্ক্রিন।
- * Quiz বিষয় → টপিক (না থাকলে এখান থেকেই নতুন টপিক তৈরি) অথবা QBank পদবী (ফিক্সড)।
+ * Study সেকশন — শিক্ষকের ভিডিওর আলাদা জায়গা। বিষয় → টপিক → ভিডিও কার্ড।
+ * বিষয়/টপিক নিজে যোগ করা যায়; কার্ডে চাপলে Facebook-এ খুলবে।
+ * Share স্ক্রিনও একই বিষয়/টপিক তালিকা ব্যবহার করে।
  */
-@OptIn(ExperimentalMaterial3Api::class)
+
+private suspend fun topicsOf(context: android.content.Context, subject: String): List<String> =
+    (TeacherVideoStore.loadCustomTopics(context).filter { it.subjectName == subject }.map { it.topicName } +
+        TeacherVideoStore.loadVideos(context).filter { it.subjectName == subject }.map { it.topicName })
+        .filter { it.isNotBlank() }.distinct().sorted()
+
+@Composable
+fun StudyVideoScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var subjects by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedSubject by remember { mutableStateOf<String?>(null) }
+    var topics by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedTopic by remember { mutableStateOf<String?>(null) }
+    var videos by remember { mutableStateOf<List<TeacherVideoStore.Video>>(emptyList()) }
+    var newSubject by remember { mutableStateOf("") }
+    var newTopic by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(reload, selectedSubject, selectedTopic) {
+        subjects = TeacherVideoStore.loadSubjects(context)
+        topics = selectedSubject?.let { topicsOf(context, it) } ?: emptyList()
+        videos = if (selectedSubject != null && selectedTopic != null)
+            TeacherVideoStore.loadVideos(context).filter {
+                it.subjectName == selectedSubject && it.topicName == selectedTopic
+            } else emptyList()
+    }
+    BackHandler(enabled = selectedTopic != null || selectedSubject != null) {
+        if (selectedTopic != null) selectedTopic = null else selectedSubject = null
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(
+            when {
+                selectedTopic != null -> "🎬 $selectedSubject › $selectedTopic"
+                selectedSubject != null -> "📖 $selectedSubject"
+                else -> "📖 Study — শিক্ষকের ভিডিও"
+            },
+            fontSize = 20.sp, fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Facebook-এ ভালো ভিডিও পেলে Share → Smart Study চেপে এখানে যোগ করুন।",
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(12.dp))
+
+        when {
+            selectedTopic != null -> {
+                if (videos.isEmpty()) Text("এই টপিকে এখনো ভিডিও নেই।")
+                LazyColumn(Modifier.weight(1f)) {
+                    items(videos) { v ->
+                        Card(
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
+                                }
+                            }
+                        ) {
+                            Row(Modifier.padding(12.dp)) {
+                                Text("▶", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(v.title, fontWeight = FontWeight.Bold)
+                                    Text(v.url, fontSize = 12.sp, maxLines = 1)
+                                }
+                                TextButton(onClick = {
+                                    scope.launch { TeacherVideoStore.deleteVideo(context, v.id); reload++ }
+                                }) { Text("মুছুন") }
+                            }
+                        }
+                    }
+                }
+            }
+            selectedSubject != null -> {
+                if (topics.isEmpty()) Text("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
+                LazyColumn(Modifier.weight(1f)) {
+                    items(topics) { topic ->
+                        ListItem(
+                            headlineContent = { Text(topic) },
+                            trailingContent = {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
+                                    }
+                                }) { Text("মুছুন") }
+                            },
+                            modifier = Modifier.clickable { selectedTopic = topic }
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newTopic, { newTopic = it }, label = { Text("নতুন টপিক") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                    Button(enabled = newTopic.isNotBlank(), onClick = {
+                        scope.launch {
+                            TeacherVideoStore.addCustomTopic(context, selectedSubject!!, newTopic.trim())
+                            newTopic = ""; reload++
+                        }
+                    }, modifier = Modifier.padding(top = 8.dp)) { Text("যোগ করুন") }
+                }
+            }
+            else -> {
+                if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
+                LazyColumn(Modifier.weight(1f)) {
+                    items(subjects) { subject ->
+                        ListItem(
+                            headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
+                            trailingContent = {
+                                TextButton(onClick = {
+                                    scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
+                                }) { Text("মুছুন") }
+                            },
+                            modifier = Modifier.clickable { selectedSubject = subject }
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newSubject, { newSubject = it }, label = { Text("নতুন বিষয়") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                    Button(enabled = newSubject.isNotBlank(), onClick = {
+                        scope.launch {
+                            TeacherVideoStore.addSubject(context, newSubject.trim())
+                            newSubject = ""; reload++
+                        }
+                    }, modifier = Modifier.padding(top = 8.dp)) { Text("যোগ করুন") }
+                }
+            }
+        }
+    }
+}
+
+/** Facebook থেকে Share করে আসা ভিডিও Study-তে সেভ করার স্ক্রিন। */
 @Composable
 fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
     val url = remember(sharedText) {
         Regex("https?://\\S+").find(sharedText)?.value?.trimEnd('.', ',', ')') ?: sharedText.trim()
     }
     var title by remember { mutableStateOf(sharedText.replace(url, "").trim().take(120)) }
-    var tab by remember { mutableStateOf(0) } // 0 = Quiz টপিক, 1 = QBank পদবী
-
     var subjects by remember { mutableStateOf<List<String>>(emptyList()) }
     var topicsBySubject by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var selectedSubject by remember { mutableStateOf<String?>(null) }
     var selectedTopic by remember { mutableStateOf<String?>(null) }
+    var newSubject by remember { mutableStateOf("") }
+    var creatingSubject by remember { mutableStateOf(false) }
     var newTopic by remember { mutableStateOf("") }
     var creatingTopic by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var savedMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        val dao = AppDatabase.getInstance(context).referenceDao()
-        val subs = dao.getSubjectsBySheet("Quiz")
-        val custom = TeacherVideoStore.loadCustomTopics(context)
-        val map = mutableMapOf<String, MutableList<String>>()
-        for (s in subs) {
-            map[s.name] = dao.getTopicsForSubject(s.subjectId).map { it.name }.toMutableList()
-        }
-        for (c in custom) {
-            val list = map.getOrPut(c.subjectName) { mutableListOf() }
-            if (c.topicName !in list) list.add(c.topicName)
-        }
-        subjects = map.keys.sorted()
-        topicsBySubject = map
+        subjects = TeacherVideoStore.loadSubjects(context)
+        topicsBySubject = subjects.associateWith { topicsOf(context, it) }
+        if (subjects.isEmpty()) creatingSubject = true
     }
 
-    val canSave = !saving && url.isNotBlank() && when (tab) {
-        0 -> selectedSubject != null &&
-            (if (creatingTopic) newTopic.isNotBlank() else selectedTopic != null)
-        else -> selectedCategory != null
-    }
+    val subjectFinal = if (creatingSubject) newSubject.trim() else selectedSubject
+    val topicFinal = if (creatingTopic) newTopic.trim() else selectedTopic
+    val canSave = !saving && url.isNotBlank() &&
+        !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Text("শিক্ষকের ভিডিও যোগ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(url, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
@@ -79,154 +197,92 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
             Spacer(Modifier.height(12.dp))
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Quiz টপিক") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("QBank পদবী") })
-            }
-            Spacer(Modifier.height(8.dp))
-
+            Text("বিষয় বাছুন", fontWeight = FontWeight.Bold)
             Box(Modifier.weight(1f)) {
-                if (tab == 0) {
-                    LazyColumn {
-                        if (subjects.isEmpty()) item {
-                            Text("বিষয়ের তালিকা লোড হচ্ছে… (প্রথমবার অ্যাপ খুলে Quiz-এ ঢুকলে তালিকা তৈরি হবে)")
-                        }
-                        items(subjects) { subject ->
-                            val expanded = selectedSubject == subject
-                            ListItem(
-                                headlineContent = {
-                                    Text(subject, fontWeight = if (expanded) FontWeight.Bold else FontWeight.Normal)
-                                },
-                                trailingContent = { Text(if (expanded) "▾" else "▸") },
-                                modifier = Modifier.clickable {
-                                    selectedSubject = if (expanded) null else subject
-                                    selectedTopic = null; creatingTopic = false
+                LazyColumn {
+                    items(subjects) { subject ->
+                        val expanded = !creatingSubject && selectedSubject == subject
+                        ListItem(
+                            headlineContent = {
+                                Text(subject, fontWeight = if (expanded) FontWeight.Bold else FontWeight.Normal)
+                            },
+                            trailingContent = { Text(if (expanded) "▾" else "▸") },
+                            modifier = Modifier.clickable {
+                                creatingSubject = false
+                                selectedSubject = if (expanded) null else subject
+                                selectedTopic = null; creatingTopic = false
+                            }
+                        )
+                        if (expanded) {
+                            topicsBySubject[subject].orEmpty().forEach { topic ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    selectedTopic = topic; creatingTopic = false
+                                }.padding(start = 32.dp)) {
+                                    RadioButton(selected = !creatingTopic && selectedTopic == topic,
+                                        onClick = { selectedTopic = topic; creatingTopic = false })
+                                    Text(topic, Modifier.padding(top = 12.dp))
                                 }
-                            )
-                            if (expanded) {
-                                val topics = topicsBySubject[subject].orEmpty()
-                                topics.forEach { topic ->
-                                    Row(Modifier.fillMaxWidth().clickable {
-                                        selectedTopic = topic; creatingTopic = false
-                                    }.padding(start = 32.dp)) {
-                                        RadioButton(selected = !creatingTopic && selectedTopic == topic,
-                                            onClick = { selectedTopic = topic; creatingTopic = false })
-                                        Text(topic, Modifier.padding(top = 12.dp))
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth().clickable { creatingTopic = true }
-                                    .padding(start = 32.dp)) {
-                                    RadioButton(selected = creatingTopic, onClick = { creatingTopic = true })
-                                    Text("+ নতুন টপিক তৈরি করুন", Modifier.padding(top = 12.dp),
-                                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                }
-                                if (creatingTopic) {
-                                    OutlinedTextField(
-                                        value = newTopic, onValueChange = { newTopic = it },
-                                        label = { Text("নতুন টপিকের নাম") },
-                                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 8.dp),
-                                        singleLine = true
-                                    )
-                                }
+                            }
+                            Row(Modifier.fillMaxWidth().clickable { creatingTopic = true }
+                                .padding(start = 32.dp)) {
+                                RadioButton(selected = creatingTopic, onClick = { creatingTopic = true })
+                                Text("+ নতুন টপিক তৈরি করুন", Modifier.padding(top = 12.dp),
+                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                            if (creatingTopic) {
+                                OutlinedTextField(
+                                    value = newTopic, onValueChange = { newTopic = it },
+                                    label = { Text("নতুন টপিকের নাম") },
+                                    modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 8.dp),
+                                    singleLine = true
+                                )
                             }
                         }
                     }
-                } else {
-                    LazyColumn {
-                        item { Text("পদবী ফিক্সড — তালিকা থেকে বাছুন", fontSize = 13.sp) }
-                        items(QBankCategory.ALL) { cat ->
-                            Row(Modifier.fillMaxWidth().clickable { selectedCategory = cat }) {
-                                RadioButton(selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat })
-                                Text(cat, Modifier.padding(top = 12.dp))
+                    item {
+                        Row(Modifier.fillMaxWidth().clickable { creatingSubject = true }) {
+                            RadioButton(selected = creatingSubject, onClick = { creatingSubject = true })
+                            Text("+ নতুন বিষয় তৈরি করুন", Modifier.padding(top = 12.dp),
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                        if (creatingSubject) {
+                            Column {
+                                OutlinedTextField(
+                                    value = newSubject, onValueChange = { newSubject = it },
+                                    label = { Text("নতুন বিষয়ের নাম") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = newTopic, onValueChange = { newTopic = it },
+                                    label = { Text("টপিকের নাম") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
                             }
                         }
                     }
                 }
             }
-
-            if (savedMsg != null) {
-                Text(savedMsg!!, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) { Text("বাতিল") }
                 Button(
-                    enabled = canSave,
-                    modifier = Modifier.weight(1f),
+                    enabled = canSave, modifier = Modifier.weight(1f),
                     onClick = {
                         saving = true
                         scope.launch {
-                            val video = if (tab == 0) {
-                                val topic = if (creatingTopic) newTopic.trim() else selectedTopic!!
-                                if (creatingTopic) TeacherVideoStore.addCustomTopic(
-                                    context, selectedSubject!!, topic)
-                                TeacherVideoStore.Video(
-                                    id = System.currentTimeMillis().toString(),
-                                    title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
-                                    kind = "quiz", subjectName = selectedSubject!!,
-                                    topicName = topic, createdAt = System.currentTimeMillis()
-                                )
-                            } else {
-                                TeacherVideoStore.Video(
-                                    id = System.currentTimeMillis().toString(),
-                                    title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
-                                    kind = "qbank", category = selectedCategory!!,
-                                    createdAt = System.currentTimeMillis()
-                                )
-                            }
-                            TeacherVideoStore.addVideo(context, video)
-                            savedMsg = "✅ সেভ হয়েছে"
+                            TeacherVideoStore.addSubject(context, subjectFinal!!)
+                            TeacherVideoStore.addCustomTopic(context, subjectFinal, topicFinal!!)
+                            TeacherVideoStore.addVideo(context, TeacherVideoStore.Video(
+                                id = System.currentTimeMillis().toString(),
+                                title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
+                                kind = "study", subjectName = subjectFinal,
+                                topicName = topicFinal, createdAt = System.currentTimeMillis()
+                            ))
                             saving = false
                             onDone()
                         }
                     }
                 ) { Text(if (saving) "সেভ হচ্ছে…" else "সেভ করুন") }
-            }
-        }
-    }
-}
-
-/** টপিক/পদবীর ভেতরে "শিক্ষকের ভিডিও" অংশ — কার্ডে চাপলে Facebook-এ খুলবে। */
-@Composable
-fun TeacherVideoSection(subject: String, subTopic: String, isQBank: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var videos by remember(subject, subTopic, isQBank) {
-        mutableStateOf<List<TeacherVideoStore.Video>>(emptyList())
-    }
-    LaunchedEffect(subject, subTopic, isQBank) {
-        videos = TeacherVideoStore.loadVideos(context).filter { v ->
-            if (isQBank) v.kind == "qbank" && v.category == QBankCategory.selected
-            else v.kind == "quiz" && v.subjectName == subject && v.topicName == subTopic
-        }
-    }
-    if (videos.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text("🎬 শিক্ষকের ভিডিও (${videos.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Spacer(Modifier.height(6.dp))
-        videos.forEach { v ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
-                    }
-                }
-            ) {
-                Row(Modifier.padding(12.dp)) {
-                    Text("▶", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(v.title, fontWeight = FontWeight.Bold)
-                        Text(v.url, fontSize = 12.sp, maxLines = 1)
-                    }
-                    TextButton(onClick = {
-                        scope.launch {
-                            TeacherVideoStore.deleteVideo(context, v.id)
-                            videos = videos.filterNot { it.id == v.id }
-                        }
-                    }) { Text("মুছুন") }
-                }
             }
         }
     }

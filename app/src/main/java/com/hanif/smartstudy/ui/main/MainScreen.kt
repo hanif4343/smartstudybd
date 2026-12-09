@@ -434,7 +434,7 @@ fun MainScreen(
             NavigationBar {
                 // ব্যবহারকারীর নির্দেশ অনুযায়ী bottom nav-এ শুধু Home / Quiz / QBank / History।
                 // Study ও Menu ট্যাব enum-এ রয়ে গেছে — Home-এর মেনু/কার্ড থেকে সেখানে যাওয়া যায়।
-                val visibleTabs = listOf(BottomTab.HOME, BottomTab.QUIZ, BottomTab.QBANK, BottomTab.HISTORY)
+                val visibleTabs = listOf(BottomTab.HOME, BottomTab.QUIZ, BottomTab.QBANK, BottomTab.STUDY, BottomTab.HISTORY)
                 visibleTabs.forEach { tab ->
                     NavigationBarItem(
                         selected = currentTab == tab,
@@ -579,73 +579,7 @@ fun MainScreen(
                         menuViewModel.adminMergeQBankTopicToQuiz(topicId, topicLabel, newSubject, newSubTopic)
                     }
                 )
-                BottomTab.STUDY -> CoreScreen(
-                    mode      = StudyMode.STUDY,
-                    viewModel = studyViewModel,
-                    // ── Study Nav Phase 4: Study টুলবার → Quiz (Practice) / Home (Wrong Review) ──
-                    onStudyAction = { action ->
-                        when (action) {
-                            is com.hanif.smartstudy.ui.quiz.StudyAction.Practice -> {
-                                currentTab = BottomTab.QUIZ
-                                if (action.count > 0) {
-                                    quizViewModel.startInstantTestFor(action.subject, action.topic, action.count)
-                                } else {
-                                    quizViewModel.openStudyTopicDirect(action.subject, action.topic)
-                                }
-                            }
-                            is com.hanif.smartstudy.ui.quiz.StudyAction.OpenWrongReview -> {
-                                currentTab = BottomTab.HOME
-                            }
-                            // ── Phase 6: Buddy Challenge (Study Buddy আগে থেকেই invite-এ বসানো) ──
-                            is com.hanif.smartstudy.ui.quiz.StudyAction.BuddyChallenge -> {
-                                if (menuState.challengesEnabled) {
-                                    currentTab = BottomTab.CHALLENGE
-                                    challengeViewModel.prepareStudyBuddyChallenge(action.buddyPhone, action.subject, action.topic)
-                                } else {
-                                    android.widget.Toast.makeText(context, "চ্যালেঞ্জ ফিচার এখন বন্ধ আছে", android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            // ── Phase 6: বন্ধু যে Topic পড়ছে সেখানে Join ──
-                            is com.hanif.smartstudy.ui.quiz.StudyAction.OpenTopic -> {
-                                studyViewModel.openStudyTopicDirect(action.subject, action.topic)
-                            }
-                        }
-                    },
-                    onAchievementUnlocked = onAchievementUnlocked,
-                    onStreakUpdated       = onStreakUpdated,
-                    onAdminEdit = { sheet, rowKey, fields, preview ->
-                        menuViewModel.adminEditQuestion(sheet, rowKey, fields, preview)
-                    },
-                    onAdminDelete = { sheet, rowKey, preview ->
-                        studyViewModel.removeQuestionLocally(rowKey)
-                        menuViewModel.adminDeleteQuestion(sheet, rowKey, preview)
-                    },
-                    onAdminRenameSubject = { sheet, old, new ->
-                        menuViewModel.adminRenameSubjectOrTopic(listOf(sheet), old, "", new, renameSubTopic = false)
-                    },
-                    onAdminDeleteSubject = { sheet, name ->
-                        menuViewModel.adminDeleteSubjectOrTopic(listOf(sheet), name, "", deleteSubTopic = false)
-                    },
-                    onAdminRenameSubTopic = { sheet, subject, old, new ->
-                        menuViewModel.adminRenameSubjectOrTopic(listOf(sheet), subject, old, new, renameSubTopic = true)
-                    },
-                    onAdminDeleteSubTopic = { sheet, subject, name ->
-                        menuViewModel.adminDeleteSubjectOrTopic(listOf(sheet), subject, name, deleteSubTopic = true)
-                    },
-                    onAdminMoveSubTopic = { sheet, subject, old, newSubject, newTopicName ->
-                        menuViewModel.adminMoveTopic(sheet, subject, old, newSubject, newTopicName)
-                    },
-                    onAdminMergeSubject = { sheet, src, tgt ->
-                        menuViewModel.adminMergeSubject(sheet, src, tgt)
-                    },
-                    onAdminMergeSubTopic = { sheet, subject, old, tSubject, tTopic ->
-                        menuViewModel.adminMergeSubTopic(sheet, subject, old, tSubject, tTopic)
-                    },
-                    onAdminMoveQuestions = { sheet, ids, newSubject, newSubTopic ->
-                        studyViewModel.removeQuestionsLocally(ids)
-                        menuViewModel.adminMoveQuestions(sheet, ids, newSubject, newSubTopic)
-                    }
-                )
+                BottomTab.STUDY -> com.hanif.smartstudy.ui.sharevideo.StudyVideoScreen()
                 BottomTab.HISTORY -> com.hanif.smartstudy.ui.history.HistoryScreen(
                     quizViewModel  = quizViewModel,
                     onOpenMenuPage = { page -> menuInitialPage = page; currentTab = BottomTab.MENU }
