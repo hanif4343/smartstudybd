@@ -136,6 +136,10 @@ fun VideoEmbedView(
 ) {
     var embedHtml by remember(url) { mutableStateOf<String?>(null) }
     var resolving by remember(url) { mutableStateOf(true) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { webViewRef?.destroy(); webViewRef = null }
+    }
     LaunchedEffect(url) {
         embedHtml = embedHtmlFor(url)
         resolving = false
@@ -172,10 +176,10 @@ fun VideoEmbedView(
                         loadDataWithBaseURL(
                             "https://www.facebook.com/", embedHtml!!, "text/html", "UTF-8", null
                         )
+                        webViewRef = this
                         onWebViewReady(this)
                     }
-                },
-                onRelease = { it.destroy() }
+                }
             )
         }
     }

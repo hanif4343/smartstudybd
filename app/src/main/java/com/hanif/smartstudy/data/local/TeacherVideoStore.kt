@@ -43,6 +43,8 @@ object TeacherVideoStore {
         val json = context.dataStore.data.first()[KEY_VIDEOS]
         if (json.isNullOrBlank()) emptyList()
         else (gson.fromJson<MutableList<Video>>(json, videoType) ?: mutableListOf())
+            // পুরনো JSON-এ coverPath field নেই — Gson সেটা null বসায়, normalize করে "" করো
+            .map { it.copy(coverPath = (it.coverPath as String?) ?: "") }
             .sortedByDescending { it.createdAt }
     } catch (e: Exception) { emptyList() }
 
