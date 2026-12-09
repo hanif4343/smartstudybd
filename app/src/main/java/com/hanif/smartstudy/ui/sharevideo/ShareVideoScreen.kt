@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Study সেকশন — শিক্ষকের ভিডিওর আলাদা জায়গা। বিষয় → টপিক → ভিডিও কার্ড।
- * বিষয়/টপিক নিজে যোগ করা যায়; কার্ডে চাপলে Facebook-এ খুলবে।
+ * বিষয়/টপিক নিজে যোগ করা যায়; কার্ডে চাপলে অ্যাপের ভেতরেই ভিডিও চলবে।
  * Share স্ক্রিনও একই বিষয়/টপিক তালিকা ব্যবহার করে।
  */
 
@@ -40,6 +40,12 @@ fun StudyVideoScreen() {
     var newSubject by remember { mutableStateOf("") }
     var newTopic by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
+    var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+
+    playing?.let { v ->
+        InAppVideoPlayer(title = v.title, url = v.url, onClose = { playing = null })
+        return
+    }
 
     LaunchedEffect(reload, selectedSubject, selectedTopic) {
         subjects = TeacherVideoStore.loadSubjects(context)
@@ -76,9 +82,7 @@ fun StudyVideoScreen() {
                     items(videos) { v ->
                         Card(
                             Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
-                                }
+                                playing = v
                             }
                         ) {
                             Row(Modifier.padding(12.dp)) {
