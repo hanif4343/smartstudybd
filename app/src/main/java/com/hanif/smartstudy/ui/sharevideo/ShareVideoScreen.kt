@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -108,7 +108,9 @@ fun StudyVideoScreen() {
         subjects = TeacherVideoStore.loadSubjects(context)
         allVideos = TeacherVideoStore.loadVideos(context)
         topics = selectedSubject?.let { topicsOf(context, it) } ?: emptyList()
-        topicCounts = subjects.associateWith { s -> topicsOf(context, s).size }
+        val counts = mutableMapOf<String, Int>()
+        for (s in subjects) counts[s] = topicsOf(context, s).size
+        topicCounts = counts
         videos = if (selectedSubject != null && selectedTopic != null)
             allVideos.filter { it.subjectName == selectedSubject && it.topicName == selectedTopic }
                 .sortedByDescending { it.createdAt }
@@ -224,7 +226,7 @@ fun StudyVideoScreen() {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    gridItems(subjects) { subject ->
+                    gridItemsIndexed(subjects) { _, subject ->
                         val (icon, color) = subjectStyle(subject)
                         val vCount = allVideos.count { it.subjectName == subject }
                         Card(
@@ -432,13 +434,20 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
         val questionNames = runCatching { repo.getRoomQuestionSubjects("Quiz") }.getOrDefault(emptyList())
         val localNames = TeacherVideoStore.loadSubjects(context)
         subjects = (serverNames + questionNames + localNames).distinct()
-        topicsBySubject = subjects.associateWith { subject ->
-            val refTopics = refSubjects.filter { it.name == subject }.flatMap { ent ->
-                runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }.getOrDefault(emptyList()).map { it.name }
+        val bySubject = mutableMapOf<String, List<String>>()
+        for (subject in subjects) {
+            val refTopics = mutableListOf<String>()
+            for (ent in refSubjects.filter { it.name == subject }) {
+                val rows = runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }
+                    .getOrDefault(emptyList())
+                refTopics.addAll(rows.map { it.name })
             }
-            val qTopics = runCatching { repo.getRoomQuestionSubTopics("Quiz", subject) }.getOrDefault(emptyList())
-            (refTopics + qTopics + topicsOf(context, subject)).filter { it.isNotBlank() }.distinct()
+            val qTopics = runCatching { repo.getRoomQuestionSubTopics("Quiz", subject) }
+                .getOrDefault(emptyList())
+            bySubject[subject] = (refTopics + qTopics + topicsOf(context, subject))
+                .filter { it.isNotBlank() }.distinct()
         }
+        topicsBySubject = bySubject
         loadingList = false
         if (subjects.isEmpty()) creatingSubject = true
     }
@@ -516,8 +525,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                     val wv = previewWebView
                     if (activity == null || wv == null) {
                         Toast.makeText(context, "ভিডিও তৈরি হলে আবার চেষ্টা করুন", Toast.LENGTH_SHORT).show()
-                        return@Button
-                    }
+                    } else {
                     capturing = true
                     scope.launch {
                         val path = captureCoverFrame(activity, wv, videoId)
@@ -532,6 +540,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                                 Toast.LENGTH_LONG
                             ).show()
                         }
+                    }
                     }
                 }
             ) {

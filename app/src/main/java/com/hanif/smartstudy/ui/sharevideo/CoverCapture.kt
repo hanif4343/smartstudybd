@@ -46,7 +46,11 @@ suspend fun captureCoverFrame(activity: Activity, view: View, coverId: String): 
         try {
             PixelCopy.request(
                 activity.window, rect, bitmap,
-                { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
+                object : PixelCopy.OnPixelCopyFinishedListener {
+                    override fun onPixelCopyFinished(result: Int) {
+                        if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS)
+                    }
+                },
                 Handler(Looper.getMainLooper())
             )
         } catch (e: Exception) {

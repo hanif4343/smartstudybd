@@ -292,10 +292,10 @@ fun InAppVideoPlayer(
                         if (activity == null || wv == null) return@Button
                         capturing = true
                         scope.launch {
-                            val path = captureCoverFrame(activity, wv, coverId)
+                            val path = captureCoverFrame(activity, wv, coverId!!)
                             capturing = false
                             if (path != null) {
-                                onCoverCaptured(path)
+                                onCoverCaptured!!(path)
                                 Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(
