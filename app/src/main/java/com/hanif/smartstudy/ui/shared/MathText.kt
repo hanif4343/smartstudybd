@@ -43,8 +43,8 @@ import com.hanif.smartstudy.ui.theme.NotoSansBengali
 
 // ── সহজ ডিটেকশন ──
 // সাধারণ ভগ্নাংশ (1/x, ৮/৭, ১÷x, (a+b)/(c-d)) — তারিখ (১২/০৫/২০২৬) ও শব্দ/শব্দ (MCQ/লিখিত) নয়
-private const val FRAC_NUM = """[0-9০-৯]+(?:\.[0-9০-৯]+)?"""
-private const val FRAC_OPERAND =
+private val FRAC_NUM = """[0-9০-৯]+(?:\.[0-9০-৯]+)?"""
+private val FRAC_OPERAND =
     """(?:√\s*(?:$FRAC_NUM|[A-Za-z])|\([^()]{1,30}\)|$FRAC_NUM|[A-Za-z])(?:\^\([^()]{1,12}\)|[²³⁴⁵⁶⁷⁸⁹⁰ⁿ])?"""
 private val PLAIN_FRAC_RE = Regex(
     """(?<![0-9০-৯A-Za-z/÷])($FRAC_OPERAND)\s*[/÷]\s*($FRAC_OPERAND)(?![0-9০-৯/÷])"""
@@ -350,7 +350,7 @@ fun MathText(
     // ভগ্নাংশ: বইয়ের মতো উপরে লব, মাঝে অনুভূমিক দাগ, নিচে হর — লাইনের মাঝখানে বসে
     val inlineContent = remember(parsed, baseSize, fontWeight, resolvedColor) {
         parsed.second.mapIndexed { idx, (num, den) ->
-            val displayLen = maxOf(num, den) { it.replace(Regex("""[\^()]"""), "").length }
+            val displayLen = maxOf(num.replace(Regex("""[\^()]"""), "").length, den.replace(Regex("""[\^()]"""), "").length)
             val widthEm = (0.60f * displayLen + 0.40f).coerceIn(1.05f, 6.5f)
             "frac$idx" to InlineTextContent(
                 Placeholder(widthEm.em, 2.25.em, PlaceholderVerticalAlign.TextCenter)
