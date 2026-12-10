@@ -206,6 +206,7 @@ fun HomeScreen(
             onOpenMenu     = onOpenMenu,
             onOpenStudy    = onOpenStudyTab,
             onOpenStats    = { onOpenMenuPage("stats") },
+            onOpenAdmin    = { onOpenMenuPage("admin") },
             onToggleDark   = {
                 val on = !darkMode.value
                 darkMode.value = on
@@ -407,6 +408,7 @@ private fun HomeStudentCard(
     onOpenMenu: () -> Unit,
     onOpenStudy: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenAdmin: () -> Unit = {},
     onToggleDark: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
@@ -486,6 +488,11 @@ private fun HomeStudentCard(
                             text = { Text("Settings", fontFamily = NotoSansBengali) },
                             leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                             onClick = { menuOpen = false; onOpenSettings() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Admin সেটিং", fontFamily = NotoSansBengali) },
+                            leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenAdmin() }
                         )
                         DropdownMenuItem(
                             text = { Text("Profile / Menu", fontFamily = NotoSansBengali) },
