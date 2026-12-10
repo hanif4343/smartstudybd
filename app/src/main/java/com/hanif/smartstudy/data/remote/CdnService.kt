@@ -128,7 +128,7 @@ object CdnService {
     suspend fun fetchManifest(): Manifest? = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext null
         try {
-            val resp = client.newCall(requestBuilder("/manifest.json").get().build()).execute()
+            val resp = client.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
             val body = resp.body?.string() ?: ""
             resp.close()
             if (!resp.isSuccessful || body.isBlank()) {
@@ -154,11 +154,18 @@ object CdnService {
      * @return null মানে fetch ব্যর্থ (network/404/parse) — caller Room cache
      * থেকে দেখাবে, কোনো GAS fallback নেই।
      */
-    suspend inline fun <reified T> fetchReferenceJson(fileName: String): List<T>? =
+    suspend inline fun <reified T> fetchReferenceJson(fileName: String, version: Int = 0): List<T>? =
         withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext null
             try {
-                val resp = client.newCall(requestBuilder("/$fileName").get().build()).execute()
+                // FIX (QBank সংখ্যা আপডেট হচ্ছিল না): exam-appearances.json এখন
+                // ৩৬ হাজার+ সারির বড় ফাইল — দ্রুত ক্লায়েন্টের ৬ সেকেন্ড readTimeout-এ
+                // মোবাইল ডাটায় মাঝপথে কেটে যেত, ফলে Room-এর পুরনো তালিকাই থেকে যেত
+                // আর নতুন publish-এর পত্র/সংখ্যা অ্যাপে আসত না। বড় ফাইলে bulkClient
+                // (৩০ সেকেন্ড)। সাথে manifest version query (?v=) — Worker-এর TTL
+                // cache পেরিয়ে নতুন publish-এর ফাইলই আসবে, পুরনো cached কপি নয়।
+                val path = if (version > 0) "/$fileName?v=$version" else "/$fileName"
+                val resp = bulkClient.newCall(requestBuilder(path).get().build()).execute()
                 val body = resp.body?.string() ?: ""
                 resp.close()
                 if (!resp.isSuccessful || body.isBlank()) {

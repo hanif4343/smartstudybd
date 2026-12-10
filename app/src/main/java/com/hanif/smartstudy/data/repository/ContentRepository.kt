@@ -308,14 +308,17 @@ class ContentRepository(private val context: Context) {
         }
         if (!isOnline()) return@withContext false
 
+        // নতুন publish এলে manifest version বদলায় — সেই version query দিয়ে
+        // reference ফাইল আনলে Worker-এর পুরনো cached কপি আসবে না।
+        val refVersion = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()?.version ?: 0
         val subjects = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.SubjectRef>("reference/subjects.json")
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.SubjectRef>("reference/subjects.json", refVersion)
         if (subjects == null) {
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Subjects আনা যায়নি [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
             return@withContext false
         }
         val topics = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.TopicRef>("reference/topics.json")
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.TopicRef>("reference/topics.json", refVersion)
             ?: run {
                 com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Topics আনা যায়নি [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
                 return@withContext false
@@ -324,11 +327,11 @@ class ContentRepository(private val context: Context) {
         // ব্যর্থ হলেও পুরো sync আটকে দেওয়ার দরকার নেই, শুধু সেই অংশটা Room-এ
         // আগের মতোই থেকে যাবে (খালি লিস্টে ওভাররাইট না করে) ──
         val tags = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.TagRef>("reference/tags.json")
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.TagRef>("reference/tags.json", refVersion)
         val posts = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.PostRef>("reference/posts.json")
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.PostRef>("reference/posts.json", refVersion)
         val institutions = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.InstitutionRef>("reference/institutions.json")
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.InstitutionRef>("reference/institutions.json", refVersion)
         if (tags == null || posts == null || institutions == null) {
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "কিছু reference তালিকা (tags/posts/institutions) আনা যায়নি")
         }
@@ -803,9 +806,10 @@ class ContentRepository(private val context: Context) {
      */
     suspend fun syncExamAppearances(): Boolean = withContext(Dispatchers.IO) {
         if (!isOnline()) return@withContext false
+        val appVersion = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()?.version ?: 0
         val appearances = com.hanif.smartstudy.data.remote.CdnService
-            .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>("exam-appearances.json")
-        if (appearances == null) {
+            .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>("exam-appearances.json", appVersion)
+        if (appearances.isNullOrEmpty()) {
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Exam Appearances তালিকা আনা যায়নি")
             return@withContext false
         }

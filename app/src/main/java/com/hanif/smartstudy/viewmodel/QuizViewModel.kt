@@ -3385,6 +3385,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (repo.getRoomPosts().isNotEmpty()) {
             buildQBankPostsFromRoom()
             viewModelScope.launch {
+                // নতুন পত্রের পদবী/প্রতিষ্ঠানও লাগতে পারে — reference-ও পেছনে sync
+                // (নিজের ১০-মিনিট gate আছে, বারবার নেটওয়ার্ক কল হবে না)।
+                repo.syncReferenceData()
                 if (repo.syncExamAppearances()) buildQBankPostsFromRoom()
             }
             return
