@@ -4,10 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalContext
 import com.hanif.smartstudy.data.model.*
@@ -651,7 +662,12 @@ fun CoreScreen(
                 refType         = "institutions",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("institutions", id, emoji) },
                 // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
+                headerSlot      = {
+                    Column {
+                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
+                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
+                    }
+                },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -742,7 +758,12 @@ fun CoreScreen(
                 onRenameSubject = { old, new -> viewModel.adminRenameQBankYear(old, new) },
                 onDeleteSubject = { name -> viewModel.adminDeleteQBankYear(name) },
                 // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
+                headerSlot      = {
+                    Column {
+                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
+                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
+                    }
+                },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -801,7 +822,12 @@ fun CoreScreen(
                 refType         = "posts",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("posts", id, emoji) },
                 // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
+                headerSlot      = {
+                    Column {
+                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
+                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
+                    }
+                },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -918,6 +944,69 @@ fun CoreScreen(
                     }
                 } else null
             )
+        }
+    }
+}
+
+/**
+ * ── QBank sync অবস্থার ছোট বার (ক্যাটাগরি গ্রিডের উপরে):
+ * লোকাল sync হওয়া manifest version, সার্ভারের version (জানা থাকলে),
+ * শেষ সফল sync-এর সময়, ব্যর্থ হলে আসল কারণ, আর "এখনই sync করো"
+ * বাটন — চলাকালীন স্পিনার+অবস্থা, শেষে সফল/ব্যর্থ বার্তা। ──
+ */
+@Composable
+private fun QBankSyncStatusBar(
+    state: com.hanif.smartstudy.viewmodel.QuizUiState,
+    onSyncNow: () -> Unit
+) {
+    val lastSyncText = if (state.qbankLastSyncAt > 0L) {
+        val fmt = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.ENGLISH)
+        fmt.format(java.util.Date(state.qbankLastSyncAt))
+    } else "কখনো হয়নি"
+    val versionText = buildString {
+        append("ডেটা version: ${state.qbankSyncLocalVersion}")
+        state.qbankSyncServerVersion?.let { append("  •  সার্ভার: $it") }
+        append("  •  শেষ sync: $lastSyncText")
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = versionText,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.qbankSyncing) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("sync হচ্ছে…", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            } else {
+                TextButton(onClick = onSyncNow) {
+                    Text("🔄 এখনই sync করো", fontSize = 12.sp)
+                }
+            }
+        }
+        state.qbankSyncMsg?.takeIf { it.isNotBlank() }?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 11.sp,
+                color = if (msg.startsWith("✅")) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+            )
+        }
+        // ব্যর্থতার আসল কারণ — সফল বার্তা থাকলে পুরনো কারণ আর দেখানো হয় না
+        if (!state.qbankSyncing && state.qbankSyncMsg?.startsWith("✅") != true) {
+            state.qbankSyncError?.takeIf { it.isNotBlank() }?.let { err ->
+                Text(
+                    text = "⚠️ শেষ sync ব্যর্থ: $err",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }

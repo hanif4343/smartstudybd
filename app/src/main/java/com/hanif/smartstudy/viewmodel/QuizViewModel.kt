@@ -189,7 +189,17 @@ data class QuizUiState(
     // (Quiz-এর Subject/SubTopic-এর মতোই) — action চলাকালীন/শেষে এই মেসেজটা toast-এর
     // মতো দেখানো হয় (orderSavedMsg-এর প্যাটার্নেই, শুধু আলাদা ফিল্ড যাতে দুটো একসাথে
     // ওভাররাইট না করে)। ──
-    val qbankAdminMsg : String? = null
+    val qbankAdminMsg : String? = null,
+    // ── QBank sync অবস্থা (QBank স্ক্রিনের উপরে ছোট করে দেখানো হয়):
+    // লোকাল sync হওয়া manifest version, সার্ভারের version (জানা থাকলে),
+    // শেষ সফল sync-এর সময় (epoch ms, 0 = কখনো হয়নি), শেষ ব্যর্থতার
+    // আসল কারণ, sync চলছে কিনা, আর বাটন চাপার পরের সফল/ব্যর্থ বার্তা ──
+    val qbankSyncLocalVersion : Int     = 0,
+    val qbankSyncServerVersion: Int?    = null,
+    val qbankLastSyncAt       : Long    = 0L,
+    val qbankSyncError        : String? = null,
+    val qbankSyncing          : Boolean = false,
+    val qbankSyncMsg          : String? = null
 )
 
 class QuizViewModel(app: Application) : AndroidViewModel(app) {
@@ -496,8 +506,21 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // চলে (subject/subTopic টেক্সট-কলাম-নির্ভর পুরনো ভাঙা সিস্টেম না) — তাই QBank
             // মোডে ঢোকার সাথে সাথেই এটাও প্রি-লোড করে রাখা, নাহলে প্রথমবার "পদবী" চিপ
             // দেখানোর সময় তালিকা খালি থাকতো যতক্ষণ না ইউজার চিপে আলাদাভাবে ট্যাপ করতো ──
-            if (newMode == StudyMode.QBANK) rebuildQBankPosts()
+            if (newMode == StudyMode.QBANK) { refreshQBankSyncStatus(); rebuildQBankPosts() }
             _state.update { it.copy(isLoading = false) }
+        }
+    }
+
+    /** Repository-তে সংরক্ষিত QBank sync অবস্থা UI state-এ তোলা */
+    fun refreshQBankSyncStatus() {
+        val s = repo.qbankSyncStatus()
+        _state.update {
+            it.copy(
+                qbankSyncLocalVersion  = s.localVersion,
+                qbankSyncServerVersion = s.serverVersion,
+                qbankLastSyncAt        = s.lastSyncAt,
+                qbankSyncError         = s.lastError
+            )
         }
     }
 
@@ -513,14 +536,50 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onQBankTabEntered() {
         if (_state.value.mode != StudyMode.QBANK) return
+        refreshQBankSyncStatus()
         if (qbankTabSyncJob?.isActive == true) return
         qbankTabSyncJob = viewModelScope.launch {
+            _state.update { it.copy(qbankSyncing = true) }
             try {
                 if (repo.syncQBankIfManifestNewer()) {
                     rebuildCurrentTopLevelList()
                 }
             } catch (e: Exception) {
                 Log.w("QuizVM", "onQBankTabEntered sync failed: ${e.message}")
+            } finally {
+                _state.update { it.copy(qbankSyncing = false) }
+                refreshQBankSyncStatus()
+            }
+        }
+    }
+
+    /**
+     * ── "এখনই sync করো" বাটন: version মিললেও জোর করে
+     * manifest+reference+exam-appearances পুরোটা sync করে, চলাকালীন
+     * অবস্থা ও শেষে সফল/ব্যর্থ (কারণসহ) QBank স্ক্রিনেই দেখায়। ──
+     */
+    fun forceQBankSync() {
+        if (_state.value.mode != StudyMode.QBANK) return
+        if (_state.value.qbankSyncing) return
+        qbankTabSyncJob = viewModelScope.launch {
+            _state.update { it.copy(qbankSyncing = true, qbankSyncMsg = "sync হচ্ছে…") }
+            var ok = false
+            try {
+                ok = repo.syncQBankIfManifestNewer(force = true)
+                // আংশিক ডেটা এলেও তালিকা টাটকা করে দেখাও
+                rebuildCurrentTopLevelList()
+            } catch (e: Exception) {
+                Log.w("QuizVM", "forceQBankSync failed: ${e.message}")
+            } finally {
+                _state.update { it.copy(qbankSyncing = false) }
+                refreshQBankSyncStatus()
+                val s = repo.qbankSyncStatus()
+                _state.update {
+                    it.copy(qbankSyncMsg = if (ok)
+                        "✅ sync সফল — version ${s.localVersion}"
+                    else
+                        "❌ sync ব্যর্থ${s.lastError?.let { e -> ": $e" } ?: ""}")
+                }
             }
         }
     }
@@ -3079,6 +3138,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
                 if (repo.syncQBankIfManifestNewer()) buildQBankInstitutionsFromRoom()
+                refreshQBankSyncStatus()
             }
             return
         }
@@ -3209,6 +3269,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
                 if (repo.syncQBankIfManifestNewer()) buildQBankYearsFromRoom()
+                refreshQBankSyncStatus()
             }
             return
         }
@@ -3420,6 +3481,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 // যেত। এখন manifest version সংরক্ষিতের চেয়ে বড় হলেই
                 // appearances+reference sync (gate উপেক্ষা), নইলে কিছুই নয়।
                 if (repo.syncQBankIfManifestNewer()) buildQBankPostsFromRoom()
+                refreshQBankSyncStatus()
             }
             return
         }

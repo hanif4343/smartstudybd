@@ -132,19 +132,19 @@ object CdnService {
      *  "সফল" ধরত, ফলে নতুন publish-এর সংখ্যা ফোনে আসতই না। manifest ছোট
      *  ফাইল বলে সফল পথে ধীর হয় না; শুধু ব্যর্থ পথে বেশি অপেক্ষা করে। */
     suspend fun fetchManifest(): Manifest? = withContext(Dispatchers.IO) {
-        if (!isConfigured()) return@withContext null
+        if (!isConfigured()) { lastDiag = "CDN_NOT_CONFIGURED (WORKER_URL/APP_SECRET ফাঁকা)"; return@withContext null }
         try {
             val resp = bulkClient.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
             val body = resp.body?.string() ?: ""
             resp.close()
             if (!resp.isSuccessful || body.isBlank()) {
-                lastDiag = "HTTP_${resp.code}"
+                lastDiag = "manifest.json HTTP_${resp.code}${if (body.isBlank()) " (খালি body)" else ""}"
                 Log.w(TAG, "fetchManifest: HTTP ${resp.code}")
                 return@withContext null
             }
             gson.fromJson(body, Manifest::class.java)
         } catch (e: Exception) {
-            lastDiag = "EXC_${e.javaClass.simpleName}_${e.message}"
+            lastDiag = "manifest.json EXC_${e.javaClass.simpleName}: ${e.message}"
             Log.w(TAG, "fetchManifest error: ${e.message}")
             null
         }
@@ -162,7 +162,7 @@ object CdnService {
      */
     suspend inline fun <reified T> fetchReferenceJson(fileName: String, version: Int = 0): List<T>? =
         withContext(Dispatchers.IO) {
-            if (!isConfigured()) return@withContext null
+            if (!isConfigured()) { lastDiag = "$fileName CDN_NOT_CONFIGURED (WORKER_URL/APP_SECRET ফাঁকা)"; return@withContext null }
             try {
                 // FIX (QBank সংখ্যা আপডেট হচ্ছিল না): exam-appearances.json এখন
                 // ৩৬ হাজার+ সারির বড় ফাইল — দ্রুত ক্লায়েন্টের ৬ সেকেন্ড readTimeout-এ
@@ -175,7 +175,7 @@ object CdnService {
                 val body = resp.body?.string() ?: ""
                 resp.close()
                 if (!resp.isSuccessful || body.isBlank()) {
-                    lastDiag = "HTTP_${resp.code}"
+                    lastDiag = "$fileName HTTP_${resp.code}${if (body.isBlank()) " (খালি body)" else ""}"
                     Log.w(TAG, "fetchReferenceJson<$fileName>: HTTP ${resp.code}")
                     return@withContext null
                 }
@@ -185,7 +185,7 @@ object CdnService {
                     catch (e: Exception) { null }
                 }
             } catch (e: Exception) {
-                lastDiag = "EXC_${e.javaClass.simpleName}_${e.message}"
+                lastDiag = "$fileName EXC_${e.javaClass.simpleName}: ${e.message}"
                 Log.w(TAG, "fetchReferenceJson<$fileName> error: ${e.message}")
                 null
             }

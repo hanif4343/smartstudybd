@@ -97,18 +97,55 @@ class ContentRepository(private val context: Context) {
 
     private fun storedManifestVersion(): Int = manifestPrefs.getInt("last_synced_manifest_version", 0)
 
+    // ── QBank sync অবস্থা (UI-তে দেখানোর জন্য, স্থায়ী): লোকাল sync হওয়া
+    // version, শেষবার সার্ভারে দেখা version, শেষ সফল sync-এর সময়, আর
+    // শেষ ব্যর্থতার আসল কারণ (exception/HTTP কোডসহ)। আগে ব্যর্থতা শুধু
+    // Log-এ যেত — ফোনে সংখ্যা পুরনো থাকলেও কারণ বোঝার উপায় ছিল না। ──
+    data class QBankSyncStatus(
+        val localVersion : Int = 0,
+        val serverVersion: Int? = null,
+        val lastSyncAt   : Long = 0L,
+        val lastError    : String? = null
+    )
+
+    fun qbankSyncStatus(): QBankSyncStatus = QBankSyncStatus(
+        localVersion  = storedManifestVersion(),
+        serverVersion = manifestPrefs.getInt("last_seen_server_version", 0).takeIf { it > 0 },
+        lastSyncAt    = manifestPrefs.getLong("last_qbank_sync_at", 0L),
+        lastError     = manifestPrefs.getString("last_qbank_sync_error", null)?.takeIf { it.isNotBlank() }
+    )
+
+    private fun recordSyncError(msg: String) {
+        Log.w("Repo", "QBank sync ব্যর্থ: $msg")
+        manifestPrefs.edit().putString("last_qbank_sync_error", msg).apply()
+    }
+
+    private fun recordServerVersion(v: Int) {
+        if (v > 0) manifestPrefs.edit().putInt("last_seen_server_version", v).apply()
+    }
+
     /** manifest আনা — ব্যর্থ হলে ছোট বিরতি দিয়ে মোট ৩ বার চেষ্টা।
      *  সব ব্যর্থ হলে null: caller পুরনো cached ডেটাকে টাটকা ধরবে না,
-     *  সংরক্ষিত version-ও বদলাবে না — পরের ঢোকায় আবার retry হবে। */
+     *  সংরক্ষিত version-ও বদলাবে না — পরের ঢোকায় আবার retry হবে।
+     *  ব্যর্থতার আসল কারণ (CdnService.lastDiag — HTTP কোড/exception
+     *  message) সংরক্ষিত থাকে, QBank স্ক্রিনে দেখানো হয়। */
     private suspend fun fetchManifestWithRetry(): com.hanif.smartstudy.data.remote.CdnService.Manifest? {
         repeat(3) { attempt ->
             val manifest = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()
             if (manifest != null && manifest.version > 0) {
                 _manifestCache = manifest
                 _manifestCachedAt = System.currentTimeMillis()
+                recordServerVersion(manifest.version)
                 return manifest
             }
-            Log.w("Repo", "fetchManifestWithRetry: attempt ${attempt + 1}/3 failed [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
+            val diag = com.hanif.smartstudy.data.remote.CdnService.lastDiag
+            Log.w("Repo", "fetchManifestWithRetry: attempt ${attempt + 1}/3 failed [$diag]")
+            if (attempt == 2) {
+                recordSyncError(
+                    if (manifest != null) "manifest এসেছে কিন্তু version=${manifest.version} (অবৈধ)"
+                    else "manifest আনা যায়নি: $diag"
+                )
+            }
             if (attempt < 2) delay(1_000L)
         }
         return null
@@ -119,33 +156,58 @@ class ContentRepository(private val context: Context) {
      * manifest version যাচাই করে, সংরক্ষিত version-এর চেয়ে বড় হলেই
      * appearances + reference sync করে (reference-এর ১০-মিনিট gate
      * উপেক্ষা করে — নতুন publish এলে gate-এর জন্য অপেক্ষা নয়)।
-     * @return true মানে নতুন ডেটা sync হয়েছে — caller তালিকা rebuild করবে।
-     *         version একই/ছোট, অফলাইন, বা manifest/sync ব্যর্থ হলে false
-     *         (ব্যর্থ হলে সংরক্ষিত version অপরিবর্তিত, পরের ঢোকায় retry)।
+     * force=true ("এখনই sync করো" বাটন) হলে version একই হলেও জোর করে
+     * manifest+reference+exam-appearances পুরোটা আবার sync হয়।
+     * @return true মানে sync সফল (নতুন ডেটা এসেছে বা force-sync সম্পূর্ণ)
+     *         — caller তালিকা rebuild করবে। ব্যর্থ হলে false, সংরক্ষিত
+     *         version অপরিবর্তিত, আর কারণ qbankSyncStatus().lastError-এ
+     *         সংরক্ষিত থাকে (exception লুকানো হয় না)।
      */
-    suspend fun syncQBankIfManifestNewer(): Boolean = withContext(Dispatchers.IO) {
-        if (!isOnline()) return@withContext false
+    suspend fun syncQBankIfManifestNewer(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            recordSyncError("ইন্টারনেট সংযোগ নেই (বা অফলাইন মোড চালু)")
+            return@withContext false
+        }
         qbankManifestSyncMutex.withLock {
-            val manifest = fetchManifestWithRetry() ?: run {
-                Log.w("Repo", "syncQBankIfManifestNewer: manifest আনা যায়নি — পুরনো ডেটা টাটকা ধরা হলো না, পরের ঢোকায় retry হবে")
-                return@withLock false
-            }
-            val stored = storedManifestVersion()
-            // Room একদম খালি হলে (প্রথমবার/ডেটা মোছা) version মিললেও sync লাগবে
-            val roomEmpty = refDao.getAllPosts().isEmpty()
-            if (manifest.version <= stored && !roomEmpty) {
-                Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} <= সংরক্ষিত $stored — sync লাগবে না")
-                return@withLock false
-            }
-            Log.d("Repo", "syncQBankIfManifestNewer: সার্ভার version ${manifest.version}, সংরক্ষিত $stored — appearances+reference sync হচ্ছে (gate উপেক্ষা)")
-            val refOk = syncReferenceData(force = true, manifestVersion = manifest.version)
-            val appOk = syncExamAppearances(manifestVersion = manifest.version)
-            if (refOk && appOk) {
-                manifestPrefs.edit().putInt("last_synced_manifest_version", manifest.version).apply()
-                Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} sync সফল, সংরক্ষণ করা হলো")
-                true
-            } else {
-                Log.w("Repo", "syncQBankIfManifestNewer: sync অসম্পূর্ণ (refOk=$refOk appOk=$appOk) — version সংরক্ষণ হয়নি, পরের ঢোকায় retry হবে")
+            try {
+                val manifest = fetchManifestWithRetry() ?: run {
+                    Log.w("Repo", "syncQBankIfManifestNewer: manifest আনা যায়নি — পুরনো ডেটা টাটকা ধরা হলো না, পরের ঢোকায় retry হবে")
+                    return@withLock false
+                }
+                val stored = storedManifestVersion()
+                // Room একদম খালি হলে (প্রথমবার/ডেটা মোছা) version মিললেও sync লাগবে
+                val roomEmpty = refDao.getAllPosts().isEmpty()
+                if (!force && manifest.version <= stored && !roomEmpty) {
+                    Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} <= সংরক্ষিত $stored — sync লাগবে না")
+                    // সার্ভার-লোকাল মিলে গেছে — আগের ব্যর্থতার লেখা আর দেখানোর দরকার নেই
+                    manifestPrefs.edit().remove("last_qbank_sync_error").apply()
+                    return@withLock false
+                }
+                Log.d("Repo", "syncQBankIfManifestNewer: সার্ভার version ${manifest.version}, সংরক্ষিত $stored, force=$force — appearances+reference sync হচ্ছে (gate উপেক্ষা)")
+                val refOk = syncReferenceData(force = true, manifestVersion = manifest.version)
+                val appOk = syncExamAppearances(manifestVersion = manifest.version)
+                if (refOk && appOk) {
+                    manifestPrefs.edit()
+                        .putInt("last_synced_manifest_version", manifest.version)
+                        .putLong("last_qbank_sync_at", System.currentTimeMillis())
+                        .remove("last_qbank_sync_error")
+                        .apply()
+                    Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} sync সফল, সংরক্ষণ করা হলো")
+                    true
+                } else {
+                    // syncReferenceData/syncExamAppearances নিজের ব্যর্থতার কারণ
+                    // ইতিমধ্যে recordSyncError-এ রেখেছে — এখানে শুধু কোন অংশ
+                    // ব্যর্থ তা জুড়ে দেওয়া হয়, আসল কারণ মুছে ফেলা হয় না।
+                    val prev = qbankSyncStatus().lastError
+                    recordSyncError("sync অসম্পূর্ণ (reference=${if (refOk) "OK" else "ব্যর্থ"}, exam-appearances=${if (appOk) "OK" else "ব্যর্থ"})" +
+                        (if (!prev.isNullOrBlank()) " — $prev" else ""))
+                    Log.w("Repo", "syncQBankIfManifestNewer: sync অসম্পূর্ণ (refOk=$refOk appOk=$appOk) — version সংরক্ষণ হয়নি, পরের ঢোকায় retry হবে")
+                    false
+                }
+            } catch (e: Exception) {
+                // Room/parse ইত্যাদির exception আগে caller-এর catch-এ গিয়ে
+                // শুধু Log-এ হারিয়ে যেত — এখন আসল কারণ সংরক্ষিত+UI-তে দেখানো হয়
+                recordSyncError("sync exception: ${e.javaClass.simpleName}: ${e.message}")
                 false
             }
         }
@@ -379,7 +441,7 @@ class ContentRepository(private val context: Context) {
             }
             // Room এখনো খালি — গ্যাপের মধ্যে থাকলেও প্রথমবারের জন্য fetch করতেই হবে
         }
-        if (!isOnline()) return@withContext false
+        if (!isOnline()) { recordSyncError("reference sync: ইন্টারনেট সংযোগ নেই (বা অফলাইন মোড চালু)"); return@withContext false }
 
         // নতুন publish এলে manifest version বদলায় — সেই version query দিয়ে
         // reference ফাইল আনলে Worker-এর পুরনো cached কপি আসবে না।
@@ -394,12 +456,14 @@ class ContentRepository(private val context: Context) {
         val subjects = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.SubjectRef>("reference/subjects.json", refVersion)
         if (subjects == null) {
+            recordSyncError("reference/subjects.json আনা যায়নি: ${com.hanif.smartstudy.data.remote.CdnService.lastDiag}")
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Subjects আনা যায়নি [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
             return@withContext false
         }
         val topics = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.TopicRef>("reference/topics.json", refVersion)
             ?: run {
+                recordSyncError("reference/topics.json আনা যায়নি: ${com.hanif.smartstudy.data.remote.CdnService.lastDiag}")
                 com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Topics আনা যায়নি [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
                 return@withContext false
             }
@@ -413,7 +477,19 @@ class ContentRepository(private val context: Context) {
         val institutions = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.InstitutionRef>("reference/institutions.json", refVersion)
         if (tags == null || posts == null || institutions == null) {
+            // FIX: আগে এটা non-critical ধরে sync "সফল" হতো — পুরনো
+            // posts/institutions তালিকা নিয়েই manifest version সংরক্ষিত
+            // হয়ে যেত, ফলে আর কখনো retry হতো না আর QBank সংখ্যা পুরনো
+            // থেকে যেত। এখন ব্যর্থ = পুরো sync ব্যর্থ, version বদলায় না,
+            // পরের ঢোকায়/বাটনে আবার চেষ্টা হয়। Room-এ কিছুই লেখা হয়নি।
+            val missing = listOfNotNull(
+                if (tags == null) "tags" else null,
+                if (posts == null) "posts" else null,
+                if (institutions == null) "institutions" else null
+            ).joinToString("/")
+            recordSyncError("reference/$missing.json আনা যায়নি: ${com.hanif.smartstudy.data.remote.CdnService.lastDiag}")
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "কিছু reference তালিকা (tags/posts/institutions) আনা যায়নি")
+            return@withContext false
         }
 
         refDao.replaceAll(
@@ -885,7 +961,7 @@ class ContentRepository(private val context: Context) {
      * অপরিবর্তিত থাকে + local notification।
      */
     suspend fun syncExamAppearances(manifestVersion: Int? = null): Boolean = withContext(Dispatchers.IO) {
-        if (!isOnline()) return@withContext false
+        if (!isOnline()) { recordSyncError("exam-appearances sync: ইন্টারনেট সংযোগ নেই (বা অফলাইন মোড চালু)"); return@withContext false }
         // FIX (QBank সংখ্যা পুরনো থাকা): manifest আনা না গেলে version=0 ধরে
         // Worker-এর পুরনো cached exam-appearances.json টেনে সফল ধরা হয় না —
         // সরাসরি ব্যর্থ (false), যাতে সংরক্ষিত version না বদলায় ও পরের
@@ -898,6 +974,10 @@ class ContentRepository(private val context: Context) {
         val appearances = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>("exam-appearances.json", appVersion)
         if (appearances.isNullOrEmpty()) {
+            recordSyncError(
+                if (appearances == null) "exam-appearances.json আনা যায়নি: ${com.hanif.smartstudy.data.remote.CdnService.lastDiag}"
+                else "exam-appearances.json এসেছে কিন্তু খালি (০ সারি)"
+            )
             com.hanif.smartstudy.util.CdnFailureNotifier.notify(context, "Exam Appearances তালিকা আনা যায়নি")
             return@withContext false
         }
