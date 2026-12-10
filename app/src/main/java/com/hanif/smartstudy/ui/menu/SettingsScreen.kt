@@ -155,8 +155,7 @@ fun SettingsScreen(
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick  = { vm.startDownloadAllContent() },
-                            enabled  = !state.isDownloadingAll,
+                            onClick  = { if (state.isDownloadingAll) vm.cancelDownloadAllContent() else vm.startDownloadAllContent() },
                             shape    = RoundedCornerShape(12.dp),
                             colors   = ButtonDefaults.buttonColors(containerColor = Indigo600)
                         ) {
@@ -164,13 +163,37 @@ fun SettingsScreen(
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    if (state.downloadAllTotal > 0) "${state.downloadAllDone}/${state.downloadAllTotal}" else "শুরু হচ্ছে…",
+                                    if (state.downloadAllTotal > 0) "⏸️ বিরতি দিন (${state.downloadAllDone}/${state.downloadAllTotal})" else "⏸️ বিরতি দিন",
                                     fontFamily = NotoSansBengali, fontSize = 13.sp, color = Color.White
                                 )
                             } else {
                                 Text("📥 ডাউনলোড শুরু করুন", fontFamily = NotoSansBengali, fontSize = 13.sp)
                             }
                         }
+                    }
+                    // ── মোবাইল ডাটায় ডাউনলোডের অনুমতি (ডিফল্ট বন্ধ — শুধু Wi-Fi-তে নামবে) ──
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment     = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "📶 মোবাইল ডাটায় ডাউনলোডের অনুমতি দিন",
+                            fontFamily = NotoSansBengali, fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Switch(
+                            checked = state.allowMobileDataDownload,
+                            onCheckedChange = { vm.setAllowMobileDataDownload(it) }
+                        )
+                    }
+                    if (state.lastDownloadAllAt > 0L) {
+                        Text(
+                            "শেষ ডাউনলোড: " + java.text.SimpleDateFormat("dd/MM/yyyy, HH:mm", java.util.Locale("bn", "BD"))
+                                .format(java.util.Date(state.lastDownloadAllAt)),
+                            fontFamily = NotoSansBengali, fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(0.6f)
+                        )
                     }
                     if (state.isDownloadingAll && state.downloadAllTotal > 0) {
                         LinearProgressIndicator(

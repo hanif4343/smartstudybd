@@ -175,6 +175,13 @@ class SessionManager(private val context: Context) {
         // এখন persistent listener না, one-shot fetch (get().await()) — RTDB-তে চালু
         // থাকা কানেকশন-সংখ্যা/bandwidth অনেক কম লাগে ──
         val KEY_TYPING_LEADERBOARD_ENABLED = booleanPreferencesKey("live_feature_typing_leaderboard_enabled")
+
+        // ── QBank টপিক টেস্ট + Display Mode (প্রশ্ন দেখানোর ধরন) + সব ডাউনলোড ──
+        // মালিক একাই ব্যবহার করেন — সেটিংসগুলো এই ফোনেই (DataStore) থাকে।
+        val KEY_QUESTION_PRESENTATION_MODE = stringPreferencesKey("question_presentation_mode") // "scroll" | "paginated"
+        val KEY_ANSWER_FEEDBACK            = stringPreferencesKey("answer_feedback")            // "immediate" | "on_submit"
+        val KEY_MOBILE_DATA_DOWNLOAD       = booleanPreferencesKey("mobile_data_download_allowed")
+        val KEY_LAST_DOWNLOAD_ALL_AT       = longPreferencesKey("last_download_all_at")
         
         // Reminder Keys (Updated for DataStore Consistency)
         val KEY_REMINDER_ON      = booleanPreferencesKey("reminder_on")
@@ -317,6 +324,50 @@ class SessionManager(private val context: Context) {
 
     suspend fun setDarkMode(on: Boolean) {
         context.dataStore.edit { it[KEY_DARK_MODE] = on }
+    }
+
+    // ── Display Mode: প্রশ্ন একটা একটা (Paginated) না স্ক্রলে (Continuous) ──
+    // ডিফল্ট "scroll" = এখন যেভাবে আছে, ঠিক সেভাবেই চলবে।
+    fun getQuestionPresentationMode(): String = runBlocking {
+        cachedPrefs()[KEY_QUESTION_PRESENTATION_MODE] ?: "scroll"
+    }
+
+    fun questionPresentationModeFlow(): Flow<String> = context.dataStore.data.map { it[KEY_QUESTION_PRESENTATION_MODE] ?: "scroll" }
+
+    suspend fun setQuestionPresentationMode(mode: String) {
+        context.dataStore.edit { it[KEY_QUESTION_PRESENTATION_MODE] = mode }
+    }
+
+    // ── Answer Feedback: উত্তর দিলেই ঠিক/ভুল দেখাবে না সব শেষে জমা দিয়ে ──
+    // ডিফল্ট "immediate" = এখন যেভাবে আছে।
+    fun getAnswerFeedback(): String = runBlocking {
+        cachedPrefs()[KEY_ANSWER_FEEDBACK] ?: "immediate"
+    }
+
+    fun answerFeedbackFlow(): Flow<String> = context.dataStore.data.map { it[KEY_ANSWER_FEEDBACK] ?: "immediate" }
+
+    suspend fun setAnswerFeedback(feedback: String) {
+        context.dataStore.edit { it[KEY_ANSWER_FEEDBACK] = feedback }
+    }
+
+    // ── মোবাইল ডাটায় "সব ডাউনলোড" অনুমতি (ডিফল্ট বন্ধ — শুধু Wi-Fi) ──
+    fun isMobileDataDownloadAllowed(): Boolean = runBlocking {
+        cachedPrefs()[KEY_MOBILE_DATA_DOWNLOAD] ?: false
+    }
+
+    fun mobileDataDownloadFlow(): Flow<Boolean> = context.dataStore.data.map { it[KEY_MOBILE_DATA_DOWNLOAD] ?: false }
+
+    suspend fun setMobileDataDownloadAllowed(on: Boolean) {
+        context.dataStore.edit { it[KEY_MOBILE_DATA_DOWNLOAD] = on }
+    }
+
+    // ── শেষ "সব ডাউনলোড" সফল হওয়ার সময় (epoch ms, 0 = কখনো হয়নি) ──
+    fun getLastDownloadAllAt(): Long = runBlocking {
+        cachedPrefs()[KEY_LAST_DOWNLOAD_ALL_AT] ?: 0L
+    }
+
+    suspend fun setLastDownloadAllAt(at: Long) {
+        context.dataStore.edit { it[KEY_LAST_DOWNLOAD_ALL_AT] = at }
     }
 
     fun getThemeColor(): String = runBlocking {

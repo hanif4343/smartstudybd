@@ -626,6 +626,7 @@ class ContentRepository(private val context: Context) {
 
     // ── Room-cached reference data — instant, কোনো নেটওয়ার্ক কল ছাড়াই ──
     suspend fun getRoomSubjectsRef()                     = refDao.getAllSubjects()
+    suspend fun getRoomTopicsRef()                       = refDao.getAllTopics()
     suspend fun getRoomSubjectsRefBySheet(sheet: String)  = refDao.getSubjectsBySheet(sheet)
     // ── FIX ("ফাঁকা টপিক/সাবজেক্ট দেখানোর দরকার কী?") — দেখো ReferenceDao-এর
     // getSubjectIdsWithContentQuiz/Qbank/Study এর নোট। sheet স্ট্রিং ("Quiz"/"QBank"/

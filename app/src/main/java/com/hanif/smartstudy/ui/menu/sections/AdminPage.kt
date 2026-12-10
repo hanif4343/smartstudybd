@@ -65,7 +65,7 @@ fun AdminPage(
                 contentColor     = Color.White,
                 edgePadding      = 0.dp
             ) {
-                listOf("⏳ Sync", "📥 ইমপোর্ট", "✅ চেকলিস্ট")
+                listOf("⏳ Sync", "📥 ইমপোর্ট", "✅ চেকলিস্ট", "⚙️ সেটিংস")
                     .forEachIndexed { i, label ->
                         Tab(selected = tab == i, onClick = { tab = i },
                             text = { Text(label, fontFamily = NotoSansBengali, fontSize = 11.sp,
@@ -84,6 +84,7 @@ fun AdminPage(
                 0 -> PendingSyncTab(state, vm)
                 1 -> ImportApprovalTab()
                 2 -> ProductionChecklistTab()
+                3 -> AdminSettingsTab(state, vm)
             }
         }
     }

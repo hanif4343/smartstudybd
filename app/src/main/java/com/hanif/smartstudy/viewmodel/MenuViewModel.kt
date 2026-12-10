@@ -4,7 +4,10 @@ import android.app.Application
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.google.firebase.messaging.FirebaseMessaging
 import com.hanif.smartstudy.BuildConfig
 import com.hanif.smartstudy.data.local.ContentCache
@@ -57,6 +60,11 @@ data class MenuUiState(
     val downloadAllDone      : Int           = 0,
     val downloadAllTotal     : Int           = 0,
     val downloadAllResultMsg : String?       = null,
+    // ── Display Mode + Answer Feedback (Admin Settings) + সব ডাউনলোড ──
+    val questionPresentationMode : String  = "scroll",    // "scroll" | "paginated"
+    val answerFeedback           : String  = "immediate", // "immediate" | "on_submit"
+    val allowMobileDataDownload  : Boolean = false,
+    val lastDownloadAllAt        : Long    = 0L,
     // Settings → "Data Source" ড্রপডাউন — Firebase | Google Sheet
     val dataSourceMode  : com.hanif.smartstudy.data.model.DataSourceMode =
         com.hanif.smartstudy.data.model.DataSourceMode.FIREBASE,
@@ -351,6 +359,12 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
             val typingRaceOn  = session.getTypingRaceEnabled()
             val typingLeaderboardOn = session.getTypingLeaderboardEnabled()
 
+            // ── Display Mode + Answer Feedback + সব ডাউনলোড ──
+            val presMode  = session.getQuestionPresentationMode()
+            val feedback  = session.getAnswerFeedback()
+            val mobileDl  = session.isMobileDataDownloadAllowed()
+            val lastDlAt  = session.getLastDownloadAllAt()
+
             val aiKeys = session.getAiApiKeys()
 
             val weakTopics = prefs.all.entries
@@ -419,7 +433,11 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
                     challengesEnabled  = challengesOn,
                     buddyEnabled       = buddyOn,
                     typingRaceEnabled  = typingRaceOn,
-                    typingLeaderboardEnabled = typingLeaderboardOn
+                    typingLeaderboardEnabled = typingLeaderboardOn,
+                    questionPresentationMode = presMode,
+                    answerFeedback           = feedback,
+                    allowMobileDataDownload  = mobileDl,
+                    lastDownloadAllAt        = lastDlAt
                 )
             }
 
@@ -616,24 +634,107 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
     // অ্যাপ ব্যবহার করা যায়। দ্বিতীয়বার চাপলে শুধু নতুন/পরিবর্তিত topic-ই আসবে
     // (ContentRepository.downloadAllContent()-এর hash-check এর কারণে) — তাই নিশ্চিন্তে
     // মাঝে মাঝে চাপা যায়, প্রতিবার সব আবার নামবে না।
+    // ── WorkManager-এ চলে (আগে viewModelScope-এ চলত — অ্যাপ বন্ধ হলেই মারা যেত)।
+    // প্রগ্রেস WorkInfo থেকে আসে; "বিরতি দিন" চাপলে cancel হয়, আবার চাপলে hash-check
+    // দিয়ে যেখানে থেমেছিল সেখান থেকেই চলবে (রিজিউম)। ──
+    private var downloadWorkObserver: Observer<List<WorkInfo>>? = null
+    private var downloadWorkLiveData: androidx.lifecycle.LiveData<List<WorkInfo>>? = null
+
+    override fun onCleared() {
+        downloadWorkObserver?.let { obs -> downloadWorkLiveData?.removeObserver(obs) }
+        downloadWorkObserver = null
+        downloadWorkLiveData = null
+        super.onCleared()
+    }
+
     fun startDownloadAllContent() {
         if (_state.value.isDownloadingAll) return
-        viewModelScope.launch {
-            _state.update { it.copy(isDownloadingAll = true, downloadAllDone = 0, downloadAllTotal = 0, downloadAllResultMsg = null) }
-            val repo = com.hanif.smartstudy.data.repository.ContentRepository(getApplication())
-            val result = repo.downloadAllContent { done, total ->
-                _state.update { it.copy(downloadAllDone = done, downloadAllTotal = total) }
-            }
-            _state.update {
-                it.copy(
-                    isDownloadingAll = false,
-                    downloadAllResultMsg = when {
-                        !result.startedOk -> "❌ ইন্টারনেট সংযোগ নেই — অনলাইনে থেকে আবার চেষ্টা করুন"
-                        result.failed == 0 -> "✅ ${result.total}টা টপিক ডাউনলোড সম্পূর্ণ — এখন অফলাইনেও সবকিছু পড়া যাবে"
-                        else -> "⚠️ ${result.total - result.failed}/${result.total} টপিক ডাউনলোড হয়েছে, ${result.failed}টা ব্যর্থ — আবার চেষ্টা করলে শুধু বাকিগুলোই আসবে"
+        val app = getApplication<Application>()
+        _state.update { it.copy(isDownloadingAll = true, downloadAllDone = 0, downloadAllTotal = 0, downloadAllResultMsg = null) }
+        com.hanif.smartstudy.worker.ContentDownloadWorker.enqueueFull(app, _state.value.allowMobileDataDownload)
+        observeDownloadWork()
+    }
+
+    /** "বিরতি দিন" — চলমান ফুল-ডাউনলোড থামাও (আবার চাপলে বাকিটুকুই নামবে)। */
+    fun cancelDownloadAllContent() {
+        com.hanif.smartstudy.worker.ContentDownloadWorker.cancelFull(getApplication())
+        _state.update {
+            it.copy(
+                isDownloadingAll = false,
+                downloadAllResultMsg = "⏸️ ডাউনলোড থামানো হয়েছে — আবার চাপলে যেখানে থেমেছিল সেখান থেকেই চলবে"
+            )
+        }
+    }
+
+    private fun observeDownloadWork() {
+        val app = getApplication<Application>()
+        val live = WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWorkLiveData(com.hanif.smartstudy.worker.ContentDownloadWorker.WORK_FULL)
+        downloadWorkObserver?.let { live.removeObserver(it) }
+        val obs = Observer<List<WorkInfo>> { infos ->
+            val info = infos.firstOrNull() ?: return@Observer
+            val done = info.progress.getInt(com.hanif.smartstudy.worker.ContentDownloadWorker.KEY_DONE, 0)
+            val total = info.progress.getInt(com.hanif.smartstudy.worker.ContentDownloadWorker.KEY_TOTAL, 0)
+            when (info.state) {
+                WorkInfo.State.RUNNING -> _state.update {
+                    it.copy(isDownloadingAll = true, downloadAllDone = done, downloadAllTotal = total)
+                }
+                WorkInfo.State.SUCCEEDED -> {
+                    val downloaded = info.outputData.getInt(com.hanif.smartstudy.worker.ContentDownloadWorker.KEY_DOWNLOADED, 0)
+                    val failed = info.outputData.getInt(com.hanif.smartstudy.worker.ContentDownloadWorker.KEY_FAILED, 0)
+                    val tot = info.outputData.getInt(com.hanif.smartstudy.worker.ContentDownloadWorker.KEY_TOTAL, 0)
+                    val now = System.currentTimeMillis()
+                    viewModelScope.launch { session.setLastDownloadAllAt(now) }
+                    _state.update {
+                        it.copy(
+                            isDownloadingAll = false,
+                            downloadAllDone = downloaded, downloadAllTotal = tot,
+                            lastDownloadAllAt = now,
+                            downloadAllResultMsg = if (failed == 0)
+                                "✅ $tot টা টপিক ডাউনলোড সম্পূর্ণ — এখন অফলাইনেও সবকিছু পড়া যাবে"
+                            else
+                                "⚠️ ${tot - failed}/$tot টপিক ডাউনলোড হয়েছে, $failed টা ব্যর্থ — আবার চেষ্টা করলে শুধু বাকিগুলোই আসবে"
+                        )
                     }
-                )
+                }
+                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
+                    if (_state.value.isDownloadingAll) {
+                        _state.update {
+                            it.copy(
+                                isDownloadingAll = false,
+                                downloadAllResultMsg = "⏸️ ডাউনলোড থামানো হয়েছে — আবার চাপলে যেখানে থেমেছিল সেখান থেকেই চলবে"
+                            )
+                        }
+                    }
+                }
+                else -> Unit
             }
+        }
+        downloadWorkObserver = obs
+        downloadWorkLiveData = live
+        live.observeForever(obs)
+    }
+
+    // ── Display Mode + Answer Feedback (Admin Settings) ──
+
+    fun setQuestionPresentationMode(mode: String) {
+        viewModelScope.launch {
+            session.setQuestionPresentationMode(mode)
+            _state.update { it.copy(questionPresentationMode = mode) }
+        }
+    }
+
+    fun setAnswerFeedback(feedback: String) {
+        viewModelScope.launch {
+            session.setAnswerFeedback(feedback)
+            _state.update { it.copy(answerFeedback = feedback) }
+        }
+    }
+
+    fun setAllowMobileDataDownload(on: Boolean) {
+        viewModelScope.launch {
+            session.setMobileDataDownloadAllowed(on)
+            _state.update { it.copy(allowMobileDataDownload = on) }
         }
     }
 

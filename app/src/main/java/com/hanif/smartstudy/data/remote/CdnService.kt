@@ -67,6 +67,14 @@ object CdnService {
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
+    // ── বাল্ক ডাউনলোড ক্লায়েন্ট: ~১ MB টপিক-ফাইল ৬ সেকেন্ডে শেষ না হলে timeout
+    // হয়ে যেত (বিশেষ করে মোবাইল ডাটায়)। শুধু বড় ফাইল (টপিক/পেপার/derived MCQ)
+    // এই ক্লায়েন্টে আসে; manifest/reference আগের দ্রুত ক্লায়েন্টেই থাকে। ──
+    @PublishedApi internal val bulkClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
     @PublishedApi internal val gson = CaseInsensitiveGson.instance
 
     fun isConfigured(): Boolean = WORKER_URL.isNotBlank() && APP_SECRET.isNotBlank()
@@ -187,7 +195,7 @@ object CdnService {
         withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext null
             try {
-                val resp = client.newCall(requestBuilder("/qbank-papers/$paperKey.json?v=$hash").get().build()).execute()
+                val resp = bulkClient.newCall(requestBuilder("/qbank-papers/$paperKey.json?v=$hash").get().build()).execute()
                 val body = resp.body?.string() ?: ""
                 resp.close()
                 if (!resp.isSuccessful || body.isBlank()) {
@@ -212,7 +220,7 @@ object CdnService {
         withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext null
             try {
-                val resp = client.newCall(requestBuilder("/derived-mcqs/$paperKey.json?v=$version").get().build()).execute()
+                val resp = bulkClient.newCall(requestBuilder("/derived-mcqs/$paperKey.json?v=$version").get().build()).execute()
                 val body = resp.body?.string() ?: ""
                 resp.close()
                 if (!resp.isSuccessful || body.isBlank()) return@withContext null
@@ -232,7 +240,7 @@ object CdnService {
             if (!isConfigured()) return@withContext null
             try {
                 val url = "/$sheetPath/$topicId.json?v=${hash}"
-                val resp = client.newCall(requestBuilder(url).get().build()).execute()
+                val resp = bulkClient.newCall(requestBuilder(url).get().build()).execute()
                 val body = resp.body?.string() ?: ""
                 resp.close()
                 if (!resp.isSuccessful || body.isBlank()) {

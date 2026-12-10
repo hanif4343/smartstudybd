@@ -1,0 +1,216 @@
+package com.hanif.smartstudy.ui.quiz
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hanif.smartstudy.data.model.AnswerState
+import com.hanif.smartstudy.data.model.QuestionItem
+import com.hanif.smartstudy.data.model.StudyMode
+import com.hanif.smartstudy.data.model.User
+import com.hanif.smartstudy.ui.shared.QuestionCard
+import com.hanif.smartstudy.ui.theme.Indigo600
+import com.hanif.smartstudy.ui.theme.NotoSansBengali
+import com.hanif.smartstudy.viewmodel.QuizUiState
+import com.hanif.smartstudy.viewmodel.QuizViewModel
+
+private fun pgBn(n: Int): String =
+    n.toString().map { if (it in '0'..'9') '০' + (it - '0') else it }.joinToString("")
+
+/**
+ * Paginated Mode — টেস্টে একবারে একটা প্রশ্ন (Next বোতামে পরেরটা)।
+ *
+ * শুধু তখনই ব্যবহার হয় যখন টেস্টের পুরো প্রশ্ন-লিস্ট লোড আছে (totalQuestions==0
+ * বা questions.size-এর সমান) — পেজ-করা (৫০ করে) ব্রাউজিংয়ে নয়, সেখানে
+ * আগের মতোই Scroll (QuestionListScreen) চলে।
+ *
+ * Answer Feedback:
+ * - Immediate: ট্যাপ করলেই answerMcq → সাথে সাথে ঠিক/ভুল + ব্যাখ্যা (আগের মতো)।
+ * - On Submission: ট্যাপ করলে উত্তর জমিয়ে রাখা হয় (pendingMcqSelections),
+ *   ফলাফল কিছু দেখায় না; বাছা অপশনটায় শুধু নীল বর্ডার থাকে। সাবমিটে
+ *   (বা টাইমার শেষে অটো-সাবমিটে) submitQuiz() সব apply করে ফলাফল দেয়।
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PaginatedTestScreen(
+    viewModel: QuizViewModel,
+    mode: StudyMode,
+    state: QuizUiState,
+    onBack: () -> Unit,
+    currentUser: User?,
+    onAdminEdit: ((sheet: String, rowKey: String, fields: Map<String, String>, preview: String) -> Unit)? = null,
+    onAdminDelete: ((sheet: String, rowKey: String, preview: String) -> Unit)? = null
+) {
+    val questions = state.questions
+    val total = questions.size
+    // প্রশ্ন-সেট বদলালে (নতুন টেস্ট/retry) আবার ০ থেকে
+    var idx by remember(questions.firstOrNull()?.id) { mutableStateOf(0) }
+    var showSubmitDialog by remember { mutableStateOf(false) }
+    var reportIdx by remember { mutableStateOf(-1) }
+    val isOnSubmit = state.answerFeedback == "on_submit"
+    val safeIdx = idx.coerceIn(0, (total - 1).coerceAtLeast(0))
+    val q: QuestionItem? = questions.getOrNull(safeIdx)
+    val answeredCount = questions.count { it.answerState !is AnswerState.Unanswered } +
+        state.pendingMcqSelections.keys.count { id -> questions.any { it.id == id && it.answerState is AnswerState.Unanswered } }
+    val unansweredCount = total - answeredCount
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            state.navPath.subTopic ?: state.navPath.subject ?: "টেস্ট",
+                            fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
+                        )
+                        Text(
+                            "${pgBn(safeIdx + 1)}/${pgBn(total)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}টি",
+                            fontSize = 11.sp, fontFamily = NotoSansBengali,
+                            color = MaterialTheme.colorScheme.onSurface.copy(0.6f)
+                        )
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
+                actions = {
+                    Text(
+                        "%d:%02d".format(state.timerSec / 60, state.timerSec % 60),
+                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                        color = if (state.timerSec <= 60) Color(0xFFDC2626) else Indigo600,
+                        modifier = Modifier.padding(end = 14.dp)
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        },
+        bottomBar = {
+            Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { if (safeIdx > 0) idx = safeIdx - 1 },
+                        enabled = safeIdx > 0,
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                    ) { Text("← আগের", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    Button(
+                        onClick = {
+                            if (safeIdx < total - 1) idx = safeIdx + 1
+                            else showSubmitDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
+                        modifier = Modifier.weight(1.4f)
+                    ) {
+                        Text(
+                            if (safeIdx < total - 1) "পরের →" else "✅ সাবমিট",
+                            fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        if (q == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("প্রশ্ন পাওয়া যায়নি", fontFamily = NotoSansBengali)
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            LinearProgressIndicator(
+                progress = { (safeIdx + 1) / total.toFloat() },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = Indigo600
+            )
+            if (isOnSubmit) {
+                Text(
+                    "On Submission মোড: উত্তর দিলে এখনই ফলাফল দেখাবে না — সব শেষে সাবমিট করলে ফলাফল আসবে।",
+                    fontSize = 11.sp, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurface.copy(0.6f), lineHeight = 16.sp
+                )
+            }
+            val pendingSel = if (isOnSubmit) (state.pendingMcqSelections[q.id] ?: 0) else 0
+            QuestionCard(
+                index = safeIdx,
+                item = q,
+                mode = mode,
+                totalCount = total,
+                onMcqAnswer = { opt ->
+                    if (isOnSubmit) viewModel.setPendingMcqAnswer(q.id, opt)
+                    else viewModel.answerMcq(safeIdx, opt)
+                },
+                onWritten = { _ -> 0 },
+                onBookmark = { viewModel.toggleBookmark(q.id) },
+                onReport = { reportIdx = safeIdx },
+                currentUser = currentUser,
+                isAdminOverride = state.isAdmin,
+                onAdminEdit = onAdminEdit,
+                onAdminDelete = onAdminDelete,
+                // On Submission-এ বাছা অপশনটা নীল বর্ডারে দেখানো হয় (উত্তর না খুলে)
+                kbOption = pendingSel
+            )
+        }
+    }
+
+    if (showSubmitDialog) {
+        AlertDialog(
+            onDismissRequest = { showSubmitDialog = false },
+            title = { Text("সাবমিট করবেন?", fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    if (unansweredCount > 0) "${pgBn(unansweredCount)}টি প্রশ্নের উত্তর এখনো বাকি — সেগুলো স্কিপ হিসেবে ধরা হবে।"
+                    else "সব প্রশ্নের উত্তর দেওয়া হয়েছে।",
+                    fontFamily = NotoSansBengali
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showSubmitDialog = false; viewModel.submitQuiz() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600)
+                ) { Text("সাবমিট করুন", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubmitDialog = false }) {
+                    Text("পরে", fontFamily = NotoSansBengali)
+                }
+            }
+        )
+    }
+
+    if (reportIdx >= 0) {
+        AlertDialog(
+            onDismissRequest = { reportIdx = -1 },
+            title = { Text("প্রশ্নে সমস্যা জানান", fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold) },
+            text = { Text("কী সমস্যা আছে এই প্রশ্নে?", fontFamily = NotoSansBengali) },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ভুল উত্তর", "ভুল প্রশ্ন", "অন্যান্য").forEach { issue ->
+                        Button(
+                            onClick = { viewModel.reportQuestion(reportIdx, issue); reportIdx = -1 },
+                            colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(issue, fontFamily = NotoSansBengali) }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reportIdx = -1 }) { Text("বাতিল", fontFamily = NotoSansBengali) }
+            }
+        )
+    }
+}

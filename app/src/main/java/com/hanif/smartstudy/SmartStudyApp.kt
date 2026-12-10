@@ -59,6 +59,11 @@ class SmartStudyApp : Application() {
         // Phase 3: Periodic content sync + offline queue flush
         SyncWorker.schedulePeriodic(this)
 
+        // ── "সব ডাউনলোড" অটো-আপডেট: অ্যাপ খুললে একবার + ৬ ঘণ্টা পরপর —
+        // শুধু Wi-Fi-তে, শুধু বদলানো টপিক নামে (hash-check)। ──
+        com.hanif.smartstudy.worker.ContentDownloadWorker.enqueueAutoUpdate(this)
+        com.hanif.smartstudy.worker.ContentDownloadWorker.schedulePeriodicAutoUpdate(this)
+
         // FCM token collect করে Firebase RTDB এ save করো
         FcmHelper.collectAndSave(this)
 

@@ -153,6 +153,8 @@ fun CoreScreen(
                       state.ownScopeActive ||
                       state.isQBankMtZone ||
                       state.activeQBankMt != null ||
+                      state.isQBankTopicTestZone ||
+                      state.activeQBankTopicTest != null ||
                       state.isModelTestZone ||
                       state.isModelTestSubjectPicker ||
                       state.showResult ||
@@ -168,7 +170,8 @@ fun CoreScreen(
         // মতোই generic navigateBack() ব্যবহার হয়। ──
         val useQBankFilterBack = mode == StudyMode.QBANK &&
             !state.isMockZone && !state.isModelTestZone &&
-            !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null && !state.showResult
+            !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null &&
+            !state.isQBankTopicTestZone && state.activeQBankTopicTest == null && !state.showResult
         if (useQBankFilterBack) {
             viewModel.qbankFilterBack()
             // ক্যাটাগরির প্রশ্নপত্র-তালিকায় (depth0) থাকলে এক ব্যাকেই ক্যাটাগরি-হোমে
@@ -240,6 +243,15 @@ fun CoreScreen(
                 wCount       = state.wmtCount,
                 onKind       = { viewModel.setQBankMtKind(it) },
                 onWCount     = { viewModel.setWrittenMtCount(it) }
+            )
+        }
+
+        // ── QBank টপিক টেস্ট: বিষয় → টপিক → দৈর্ঘ্য → সিরিয়াল টেস্ট (প্রশ্নপত্র নয়) ──
+        state.isQBankTopicTestZone -> {
+            QBankTopicTestScreen(
+                viewModel = viewModel,
+                state     = state,
+                onBack    = { viewModel.navigateBack() }
             )
         }
 
@@ -325,7 +337,9 @@ fun CoreScreen(
             ResultModal(
                 result  = state.result!!,
                 onRetry = {
-                    if (state.activeQBankMt != null) {
+                    if (state.activeQBankTopicTest != null) {
+                        viewModel.retryQBankTopicTest()
+                    } else if (state.activeQBankMt != null) {
                         viewModel.retryQBankMt()
                     } else if (state.activeModelTest != null) {
                         viewModel.retryModelTest()
@@ -372,9 +386,14 @@ fun CoreScreen(
                     // এখানেও চেক করে সঠিক ফাংশন কল হচ্ছে। ──
                     val useQBankFilterBack = mode == StudyMode.QBANK &&
                         !state.isMockZone && !state.isModelTestZone &&
-                        !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null
+                        !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null &&
+                        !state.isQBankTopicTestZone && state.activeQBankTopicTest == null
                     if (useQBankFilterBack) viewModel.qbankFilterBack() else viewModel.navigateBack()
-                }
+                },
+                onRetryWrong = if (state.activeQBankTopicTest != null) {
+                    { viewModel.retryQBankTopicTestWrongOnly() }
+                } else null,
+                wrongCount = state.result!!.reviewItems.count { it.status == "wrong" }
             )
         }
 
@@ -438,6 +457,21 @@ fun CoreScreen(
 
         // ── Question List (depth 2) ──
         state.navPath.depth() == 2 -> {
+            // ── Display Mode: Paginated — টেস্ট চলাকালীন (পুরো প্রশ্ন-লিস্ট লোড
+            // থাকলে) একবারে একটা প্রশ্ন; পেজ-করা ব্রাউজিংয়ে আগের মতোই Scroll ──
+            val isFullListTest = state.isQuizActive &&
+                (state.totalQuestions == 0 || state.totalQuestions == state.questions.size)
+            if (state.questionPresentationMode == "paginated" && isFullListTest && state.questions.isNotEmpty()) {
+                PaginatedTestScreen(
+                    viewModel = viewModel,
+                    mode = mode,
+                    state = state,
+                    onBack = { viewModel.navigateBack() },
+                    currentUser = currentUser,
+                    onAdminEdit = onAdminEdit,
+                    onAdminDelete = onAdminDelete
+                )
+            } else {
             // ── QBank: ইউজার কোন প্রশ্নপত্রে আছে — প্রশ্ন-কার্ডের \"আরও এসেছে\" চিপ থেকে
             // বর্তমান প্রশ্নপত্রের appearance বাদ দিতে (দেখো ExamAppearanceInfo.kt) ──
             val appearanceCtx = if (mode == StudyMode.QBANK) when (state.qbankFilterMode) {
@@ -479,7 +513,8 @@ fun CoreScreen(
                 onBack              = {
                     val useQBankFilterBack = mode == StudyMode.QBANK &&
                         !state.isMockZone && !state.isModelTestZone &&
-                        !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null && !state.showResult
+                        !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null &&
+                        state.activeQBankTopicTest == null && !state.showResult
                     if (useQBankFilterBack) viewModel.qbankFilterBack() else viewModel.navigateBack()
                 },
                 onSubmit            = { viewModel.submitQuiz() },
@@ -521,6 +556,7 @@ fun CoreScreen(
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { listContent() }
                 }
             } else listContent()
+            }
         }
 
         // ── SubTopic List (depth 1) — Phase 6: এখন লেজি (Topics reference-টেবিল
@@ -614,6 +650,8 @@ fun CoreScreen(
                 emojiOverrides  = state.emojiOverrides,
                 refType         = "institutions",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("institutions", id, emoji) },
+                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
+                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -703,6 +741,8 @@ fun CoreScreen(
                 isAdmin         = state.isAdmin,
                 onRenameSubject = { old, new -> viewModel.adminRenameQBankYear(old, new) },
                 onDeleteSubject = { name -> viewModel.adminDeleteQBankYear(name) },
+                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
+                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -760,6 +800,8 @@ fun CoreScreen(
                 emojiOverrides  = state.emojiOverrides,
                 refType         = "posts",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("posts", id, emoji) },
+                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
+                headerSlot      = { QBankTopicTestEntryButton { viewModel.openQBankTopicTest() } },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },

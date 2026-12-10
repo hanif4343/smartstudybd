@@ -37,7 +37,10 @@ import com.hanif.smartstudy.util.AdManager
 fun ResultModal(
     result   : QuizResult,
     onRetry  : () -> Unit,
-    onHome   : () -> Unit
+    onHome   : () -> Unit,
+    // ── QBank টপিক টেস্ট: "ভুলগুলো আবার দিন" — শুধু ভুল প্রশ্ন দিয়ে নতুন টেস্ট ──
+    onRetryWrong : (() -> Unit)? = null,
+    wrongCount   : Int = 0
 ) {
     val context    = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -211,6 +214,21 @@ fun ResultModal(
                         colors   = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9))
                     ) {
                         Text("📤 Share", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                // ── "ভুলগুলো আবার দিন" — শুধু টপিক টেস্টের রেজাল্টে, ভুল থাকলেই ──
+                if (onRetryWrong != null && wrongCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick  = onRetryWrong,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape    = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            "❌ ভুলগুলো আবার দিন ($wrongCount)",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFDC2626)
+                        )
                     }
                 }
             }

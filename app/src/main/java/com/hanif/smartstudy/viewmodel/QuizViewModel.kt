@@ -24,6 +24,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
+/** QBank টপিক টেস্ট — পিকার ডাটা: বিষয় + তার টপিকগুলো (QBank প্রশ্নসংখ্যাসহ) */
+data class QBankTopicEntry(val topicId: String, val name: String, val qbankCount: Int)
+data class QBankTopicSubject(val subjectId: String, val name: String, val topics: List<QBankTopicEntry>)
+/** চলমান টপিক টেস্ট — back/retry-এর জন্য */
+data class QBankTopicTestActive(
+    val subjectId: String, val subjectName: String,
+    val topicId: String, val topicName: String,
+    val requested: Int, val questionIds: List<String>
+)
+
 data class QuizUiState(
     val mode          : StudyMode        = StudyMode.QUIZ,
     // ── Quiz "Set Own Subject" — SSC / HSC / একটা বিষয়ের key (QuizOwnPick.Option.key), null = সব ──
@@ -71,6 +81,23 @@ data class QuizUiState(
     val qbmtPlan             : com.hanif.smartstudy.util.QBankModelTestEngine.Plan? = null,
     val qbmtError            : String?            = null,
     val activeQBankMt        : com.hanif.smartstudy.util.QBankModelTestEngine.Active? = null,
+    // ── QBank টপিক টেস্ট (বিষয় → টপিক → টেস্ট) — প্রশ্নপত্র নয়, টপিক ধরে সিরিয়াল টেস্ট ──
+    val isQBankTopicTestZone  : Boolean              = false,
+    val qbttSubjects          : List<QBankTopicSubject> = emptyList(),
+    val qbttSelectedSubjectId : String?             = null,
+    val qbttSelectedSubjectName: String             = "",
+    val qbttSelectedTopicId   : String?             = null,
+    val qbttSelectedTopicName : String              = "",
+    val qbttMcqCount          : Int                 = 0,
+    val qbttLength            : Int                 = 20,   // 10 / 20 / 50, -1 = সব
+    val qbttLoading           : Boolean             = false,
+    val qbttError             : String?             = null,
+    val activeQBankTopicTest  : QBankTopicTestActive? = null,
+    // ── Display Mode সেটিং (Admin Settings থেকে, DataStore) ──
+    val questionPresentationMode: String             = "scroll",    // "scroll" | "paginated"
+    val answerFeedback          : String            = "immediate", // "immediate" | "on_submit"
+    // ── On Submission: জমানো উত্তর (questionId → option 1..4), সাবমিটে apply হয় ──
+    val pendingMcqSelections    : Map<String, Int>  = emptyMap(),
     val paperTestLoading     : Boolean            = false,
     val paperTestProgress    : String?            = null,
     val paperTestReturn      : List<QuestionItem> = emptyList(),
@@ -365,6 +392,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (savedYFrac >= 0f) {
             _state.update { it.copy(floatingNavYFrac = savedYFrac) }
         }
+        // ── Display Mode সেটিং (Admin Settings) — DataStore থেকে লাইভ শোনা ──
+        // ডিফল্ট scroll/immediate = এখনকার আচরণ, তাই সেটিং না বদলালে কিছুই বদলায় না।
+        viewModelScope.launch {
+            session.questionPresentationModeFlow().collect { mode ->
+                _state.update { it.copy(questionPresentationMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            session.answerFeedbackFlow().collect { fb ->
+                _state.update { it.copy(answerFeedback = fb) }
+            }
+        }
     }
 
     /** ফ্লোটিং তীর বাটন ড্র্যাগ শেষে (drag-end) কল হয় — প্রতি পিক্সেলে না, তাই বারবার disk-write হয় না। */
@@ -425,7 +464,10 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 qbankPosts = emptyList(),
                 qbankSelectedPost = null,
                 qbankInstitutionsUnderPost = emptyList(),
-                qbankSearchQuery = ""
+                qbankSearchQuery = "",
+                // ── মোড বদলালে টপিক-টেস্ট জোনও বন্ধ (অন্য ট্যাবের VM আলাদা, তবুও নিরাপদে) ──
+                isQBankTopicTestZone = false,
+                activeQBankTopicTest = null
             )
         }
 
@@ -1340,6 +1382,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            // ── QBank টপিক টেস্ট: চলমান টেস্ট/রেজাল্ট থেকে back → আবার সেটআপ স্ক্রিনে ──
+            _state.value.activeQBankTopicTest != null -> {
+                timerJob?.cancel()
+                _state.update {
+                    it.copy(showResult = false, isQuizActive = false, result = null, questions = emptyList(),
+                            navPath = NavPath(), timerSec = 0, activeQBankTopicTest = null, isQBankTopicTestZone = true)
+                }
+            }
+            // QBank টপিক টেস্ট সেটআপ স্ক্রিন → বন্ধ, QBank লিস্টে ফিরে যাও
+            _state.value.isQBankTopicTestZone -> _state.update {
+                it.copy(isQBankTopicTestZone = false, qbttLoading = false, qbttError = null,
+                        qbttSelectedTopicId = null, qbttSelectedSubjectId = null, qbttMcqCount = 0)
+            }
             // QBank Model Test সেটআপ স্ক্রিন → বন্ধ, QBank লিস্টে ফিরে যাও
             _state.value.isQBankMtZone -> _state.update {
                 it.copy(isQBankMtZone = false, qbmtLoading = false, qbmtError = null)
@@ -2056,6 +2111,157 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         startQBankMt()
     }
 
+    fun setPendingMcqAnswer(questionId: String, option: Int) {
+        _state.update { it.copy(pendingMcqSelections = it.pendingMcqSelections + (questionId to option)) }
+    }
+
+    // ═════════ QBank টপিক টেস্ট ═════════
+
+    /** QBank → টপিক টেস্ট জোন খোলা — বিষয়+টপিক তালিকা reference-টেবিল থেকে (ডাউনলোড ছাড়াই) */
+    fun openQBankTopicTest() {
+        _state.update { it.copy(mode = StudyMode.QBANK, isQBankTopicTestZone = true, navPath = NavPath(), qbttLoading = true, qbttError = null) }
+        viewModelScope.launch {
+            try {
+                val subjects = repo.getRoomSubjectsRefBySheet("QBank")
+                val bySubject = repo.getRoomTopicsRef()
+                    .filter { it.rowCountQbank > 0 }
+                    .groupBy { it.subjectId }
+                val list = subjects.mapNotNull { s ->
+                    val ts = (bySubject[s.subjectId] ?: emptyList())
+                        .sortedBy { it.sortOrder }
+                        .map { QBankTopicEntry(it.topicId, it.name, it.rowCountQbank) }
+                    if (ts.isEmpty()) null else QBankTopicSubject(s.subjectId, s.name, ts)
+                }
+                _state.update { it.copy(qbttSubjects = list, qbttLoading = false) }
+            } catch (e: Exception) {
+                Log.w("QuizVM", "openQBankTopicTest failed: ${e.message}")
+                _state.update { it.copy(qbttLoading = false, qbttError = "টপিক তালিকা আনতে সমস্যা হয়েছে। ইন্টারনেট দেখে আবার চেষ্টা করুন।") }
+            }
+        }
+    }
+
+    fun closeQBankTopicTestZone() {
+        _state.update {
+            it.copy(isQBankTopicTestZone = false, qbttSelectedSubjectId = null, qbttSelectedTopicId = null,
+                    qbttMcqCount = 0, qbttError = null)
+        }
+    }
+
+    fun setQBankTopicTestLength(n: Int) {
+        _state.update { it.copy(qbttLength = n) }
+    }
+
+    /** সেটআপে বাছা টপিক ছেড়ে আবার টপিক-তালিকায় ফেরা (জোন বন্ধ না করে) */
+    fun clearQBankTopicTestTopic() {
+        _state.update { it.copy(qbttSelectedTopicId = null, qbttSelectedSubjectId = null, qbttMcqCount = 0, qbttError = null) }
+    }
+
+    /** QBank টপিকের audience tag — লিখিত মডেল টেস্টের (loadWrittenMtPool) মতোই */
+    private suspend fun qbankAudienceTag(): String {
+        val user = session.getCurrentUser().withQuizOwnAudience(StudyMode.QBANK)
+        return com.hanif.smartstudy.util.AudienceFilter.audienceGroupOf(user)
+            .let { t -> if (user?.isAdmin() == true) quizAdminTag(user, StudyMode.QBANK).ifBlank { t } else t }
+    }
+
+    /** টপিক বাছাই — MCQ সংখ্যা জানতে (Room-এ না থাকলে) টপিকটা আগে ক্যাশে নামানো হয় */
+    fun selectQBankTopicTestTopic(subjectId: String, subjectName: String, topicId: String, topicName: String) {
+        _state.update {
+            it.copy(qbttSelectedSubjectId = subjectId, qbttSelectedSubjectName = subjectName,
+                    qbttSelectedTopicId = topicId, qbttSelectedTopicName = topicName,
+                    qbttLoading = true, qbttError = null, qbttMcqCount = 0)
+        }
+        viewModelScope.launch {
+            try {
+                val tag = qbankAudienceTag()
+                var mcqs = repo.getRoomAllQuestionsByTopic("QBank", topicId, tag).filter { it.isMcq() }
+                if (mcqs.isEmpty()) {
+                    // Room-এ এখনো নেই — CDN থেকে এই টপিকটা নামাও, তারপর আবার দেখো
+                    repo.cacheNextTopicBatch("QBank", topicId)
+                    mcqs = repo.getRoomAllQuestionsByTopic("QBank", topicId, tag).filter { it.isMcq() }
+                }
+                if (mcqs.isEmpty()) {
+                    _state.update { it.copy(qbttLoading = false, qbttError = "এই টপিকে এখনো কোনো MCQ প্রশ্ন পাওয়া যায়নি।") }
+                } else {
+                    _state.update { it.copy(qbttLoading = false, qbttMcqCount = mcqs.size, qbttLength = minOf(_state.value.qbttLength, mcqs.size)) }
+                }
+            } catch (e: Exception) {
+                Log.w("QuizVM", "selectQBankTopicTestTopic failed: ${e.message}")
+                _state.update { it.copy(qbttLoading = false, qbttError = "প্রশ্ন আনতে সমস্যা হয়েছে। ইন্টারনেট দেখে আবার চেষ্টা করুন।") }
+            }
+        }
+    }
+
+    /** "▶ শুরু" — বাছা টপিকের MCQ সিরিয়ালি (Room ORDER BY fbKey = শিটের ক্রম) */
+    fun startQBankTopicTest() {
+        val st = _state.value
+        val topicId = st.qbttSelectedTopicId ?: return
+        if (st.qbttMcqCount <= 0) return
+        viewModelScope.launch {
+            try {
+                val tag = qbankAudienceTag()
+                val mcqs = repo.getRoomAllQuestionsByTopic("QBank", topicId, tag).filter { it.isMcq() }
+                if (mcqs.isEmpty()) {
+                    _state.update { it.copy(qbttError = "এই টপিকে এখনো কোনো MCQ প্রশ্ন পাওয়া যায়নি।") }
+                    return@launch
+                }
+                val take = if (st.qbttLength <= 0) mcqs.size else minOf(st.qbttLength, mcqs.size)
+                val bookmarks = _state.value.bookmarkedIds
+                val qs = mcqs.take(take).map {
+                    it.copy(answerState = AnswerState.Unanswered, isBookmarked = bookmarks.contains(it.id), isWeakTopic = isWeak(it.subTopic))
+                }
+                _state.update {
+                    it.copy(
+                        isQBankTopicTestZone = false, mode = StudyMode.QBANK,
+                        questions = qs, totalQuestions = 0, currentPage = 0,
+                        isQuizActive = true, showResult = false, result = null, answeredCount = 0,
+                        navPath = NavPath(st.qbttSelectedSubjectName, "${st.qbttSelectedTopicName} · টপিক টেস্ট"),
+                        activeQBankTopicTest = QBankTopicTestActive(
+                            subjectId = st.qbttSelectedSubjectId ?: "", subjectName = st.qbttSelectedSubjectName,
+                            topicId = topicId, topicName = st.qbttSelectedTopicName,
+                            requested = take, questionIds = qs.map { q -> q.id }
+                        )
+                    )
+                }
+                startTimer(qs.size)
+            } catch (e: Exception) {
+                Log.w("QuizVM", "startQBankTopicTest failed: ${e.message}")
+                _state.update { it.copy(qbttError = "টেস্ট শুরু করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।") }
+            }
+        }
+    }
+
+    /** ResultModal-এর "আবার চেষ্টা" — একই টপিক, একই দৈর্ঘ্যে আবার */
+    fun retryQBankTopicTest() {
+        val active = _state.value.activeQBankTopicTest ?: return
+        _state.update { it.copy(showResult = false, result = null, activeQBankTopicTest = null) }
+        _state.update {
+            it.copy(qbttSelectedTopicId = active.topicId, qbttSelectedTopicName = active.topicName,
+                    qbttSelectedSubjectId = active.subjectId, qbttSelectedSubjectName = active.subjectName,
+                    qbttLength = active.requested, qbttMcqCount = active.questionIds.size)
+        }
+        startQBankTopicTest()
+    }
+
+    /** "ভুলগুলো আবার দিন" — শুধু ভুল হওয়া প্রশ্নগুলো দিয়ে নতুন টেস্ট */
+    fun retryQBankTopicTestWrongOnly() {
+        val result = _state.value.result ?: return
+        val active = _state.value.activeQBankTopicTest ?: return
+        // reviewItems-এর number = প্রশ্নের ক্রম (1-based) — সেটা দিয়েই মেলানো হয়
+        // (ResultReviewItem-এ আলাদা id নেই; প্রশ্নের লেখা দিয়ে মেলালে একই লেখার
+        // দুটো প্রশ্ন গুলিয়ে যেত)।
+        val wrongNumbers = result.reviewItems.filter { it.status == "wrong" }.map { it.number }.toSet()
+        if (wrongNumbers.isEmpty()) return
+        val qs = _state.value.questions.filterIndexed { idx, _ -> (idx + 1) in wrongNumbers }
+            .map { it.copy(answerState = AnswerState.Unanswered) }
+        if (qs.isEmpty()) return
+        _state.update {
+            it.copy(showResult = false, result = null, questions = qs, totalQuestions = 0, currentPage = 0,
+                    isQuizActive = true, answeredCount = 0,
+                    activeQBankTopicTest = active.copy(requested = qs.size, questionIds = qs.map { q -> q.id }))
+        }
+        startTimer(qs.size)
+    }
+
     /** ResultModal-এর "আবার চেষ্টা" — Model Test হলে একই টেস্ট আবার শুরু করে */
     fun retryModelTest() {
         val mt = _state.value.activeModelTest ?: return
@@ -2158,6 +2364,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 .map { it.copy(isWeakTopic = isWeak(it.subTopic)) }
             _state.update {
                 it.copy(isMockZone = false, questions = questions, isQuizActive = true,
+                        totalQuestions = 0,
                         showResult = false, result = null, answeredCount = 0,
                         // NOTE: আগে এখানে NavPath("Mock Test") (শুধু subject, subTopic=null)
                         // ব্যবহার হতো — NavPath.depth() তখন 1 হতো, ফলে CoreScreen ভুলবশত
@@ -2363,6 +2570,17 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     fun submitQuiz() {
         timerJob?.cancel()
+
+        // ── On Submission: জমানো উত্তরগুলো এখন apply করো (টাইমার শেষে অটো-সাবমিটেও যেন না হারায়) ──
+        val pending = _state.value.pendingMcqSelections
+        if (pending.isNotEmpty()) {
+            _state.value.questions.forEachIndexed { idx, q ->
+                pending[q.id]?.let { opt ->
+                    if (q.answerState is AnswerState.Unanswered) answerMcq(idx, opt)
+                }
+            }
+            _state.update { it.copy(pendingMcqSelections = emptyMap()) }
+        }
 
         // ── স্ট্রিক্ট টাইমার: সময় শেষ হয়ে অটো-সাবমিট হয়ে গেলেও যেসব written প্রশ্নে
         // ইউজার টাইপ করছিল কিন্তু এখনো "উত্তর জমা দিন" চাপেনি, তাদের ড্রাফট টেক্সট
@@ -2626,7 +2844,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val totalSec = questionCount * 60
         answerStore.clear()   // নতুন কুইজ শুরু — আগের কুইজের জমানো উত্তর বাদ
         timerJob?.cancel()
-        _state.update { it.copy(timerSec = totalSec, totalTimeSec = totalSec, isQuizActive = true) }
+        _state.update { it.copy(timerSec = totalSec, totalTimeSec = totalSec, isQuizActive = true, pendingMcqSelections = emptyMap()) }
         timerJob = viewModelScope.launch {
             while (isActive && _state.value.timerSec > 0) {
                 delay(1000)
