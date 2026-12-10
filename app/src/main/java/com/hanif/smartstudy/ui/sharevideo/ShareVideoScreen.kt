@@ -217,52 +217,40 @@ fun StudyVideoScreen() {
             }
             else -> {
                 if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(subjects.chunked(2)) { pair ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                LazyColumn(Modifier.weight(1f)) {
+                    items(subjects) { subject ->
+                        val (icon, color) = subjectStyle(subject)
+                        val vCount = allVideos.count { it.subjectName == subject }
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                                .clickable { selectedSubject = subject }
                         ) {
-                            for (subject in pair) {
-                                val (icon, color) = subjectStyle(subject)
-                                val vCount = allVideos.count { it.subjectName == subject }
-                                Card(
-                                    shape = RoundedCornerShape(20.dp),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                                    modifier = Modifier.weight(1f).clickable { selectedSubject = subject }
-                                ) {
-                                    Column(Modifier.padding(16.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))
-                                                    .background(color.copy(alpha = 0.15f)),
-                                                contentAlignment = Alignment.Center
-                                            ) { Text(icon, fontSize = 26.sp) }
-                                            Spacer(Modifier.weight(1f))
-                                            TextButton(
-                                                onClick = {
-                                                    scope.launch {
-                                                        TeacherVideoStore.deleteSubject(context, subject)
-                                                        reload++
-                                                    }
-                                                },
-                                                contentPadding = PaddingValues(4.dp)
-                                            ) { Text("মুছুন", fontSize = 12.sp) }
-                                        }
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(subject, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-                                        Text(
-                                            "${topicCounts[subject] ?: 0}টি টপিক · $vCountটি ভিডিও",
-                                            fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                            Row(
+                                Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))
+                                        .background(color.copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) { Text(icon, fontSize = 26.sp) }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(subject, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                    Text(
+                                        "${topicCounts[subject] ?: 0}টি টপিক · $vCountটি ভিডিও",
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        TeacherVideoStore.deleteSubject(context, subject)
+                                        reload++
+                                    }
+                                }) { Text("মুছুন", fontSize = 12.sp) }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
