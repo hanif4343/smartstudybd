@@ -159,6 +159,15 @@ fun MainScreen(
         studyViewModel.setMode(StudyMode.STUDY)
     }
 
+    // ── FIX (QBank সংখ্যা পুরনো থাকা): bottom tab-এ QBank-এ ঢুকলেই
+    // manifest version যাচাই — আগে setMode শুধু cold-open-এ একবার চলত,
+    // ট্যাব বদলে ফিরলে কোনো sync/rebuild হতো না বলে নতুন publish-এর
+    // সংখ্যা ফোনে আসত না। version নতুন হলেই sync+rebuild হবে
+    // (দেখো QuizViewModel.onQBankTabEntered)। ──
+    LaunchedEffect(currentTab) {
+        if (currentTab == BottomTab.QBANK) qbankViewModel.onQBankTabEntered()
+    }
+
     // ── Private technique background sync — app খোলার সময় একবার (idempotent,
     // বারবার চালালেও সমস্যা নেই — শুধু synced=false থাকা entry-গুলোই পাঠায়)।
     // ব্যর্থ হলে (অফলাইন ইত্যাদি) চুপচাপ থেমে যায়, পরের বার app খুললে বা

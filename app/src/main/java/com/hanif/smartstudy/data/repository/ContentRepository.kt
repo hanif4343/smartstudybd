@@ -33,6 +33,7 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -76,6 +77,78 @@ class ContentRepository(private val context: Context) {
         @Volatile private var _manifestCache: com.hanif.smartstudy.data.remote.CdnService.Manifest? = null
         @Volatile private var _manifestCachedAt: Long = 0L
         private const val MANIFEST_TTL_MS = 5 * 60_000L
+
+        // ── FIX (QBank সংখ্যা পুরনো থাকা): QBank ট্যাবে ঢোকার manifest-যাচাই
+        // একসাথে দুই জায়গা থেকে (cold-open rebuild + ট্যাব-ঢোকা) চললে যেন
+        // একই appearances/reference দুইবার না নামে — দ্বিতীয়টা অপেক্ষা করে
+        // সংরক্ষিত version আপডেট দেখে নিজে থেকেই থেমে যাবে। ──
+        private val qbankManifestSyncMutex = Mutex()
+    }
+
+    // ── FIX (QBank সংখ্যা পুরনো থাকা): শেষ সফলভাবে sync হওয়া manifest
+    // version স্থায়ীভাবে (SharedPreferences) রাখা হয়। আগে কোনো সংরক্ষণ/
+    // তুলনাই ছিল না — manifest fetch ব্যর্থ হলে version=0 ধরে Worker-এর
+    // পুরনো cached ফাইল টেনে সফল ধরা হতো, আর সার্ভারে নতুন publish এলেও
+    // ফোন পুরনো সংখ্যাতেই আটকে থাকত। এখন: সার্ভারের version সংরক্ষিতের
+    // চেয়ে বড় হলেই কেবল appearances+reference sync হয় (১০-মিনিট gate
+    // উপেক্ষা করে), দুটোই সফল হলেই version সংরক্ষিত হয়; ব্যর্থ হলে
+    // সংরক্ষিত version বদলায় না বলে পরের QBank-ঢোকায় আবার চেষ্টা হয়। ──
+    private val manifestPrefs get() = context.getSharedPreferences("cdn_manifest_prefs", Context.MODE_PRIVATE)
+
+    private fun storedManifestVersion(): Int = manifestPrefs.getInt("last_synced_manifest_version", 0)
+
+    /** manifest আনা — ব্যর্থ হলে ছোট বিরতি দিয়ে মোট ৩ বার চেষ্টা।
+     *  সব ব্যর্থ হলে null: caller পুরনো cached ডেটাকে টাটকা ধরবে না,
+     *  সংরক্ষিত version-ও বদলাবে না — পরের ঢোকায় আবার retry হবে। */
+    private suspend fun fetchManifestWithRetry(): com.hanif.smartstudy.data.remote.CdnService.Manifest? {
+        repeat(3) { attempt ->
+            val manifest = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()
+            if (manifest != null && manifest.version > 0) {
+                _manifestCache = manifest
+                _manifestCachedAt = System.currentTimeMillis()
+                return manifest
+            }
+            Log.w("Repo", "fetchManifestWithRetry: attempt ${attempt + 1}/3 failed [${com.hanif.smartstudy.data.remote.CdnService.lastDiag}]")
+            if (attempt < 2) delay(1_000L)
+        }
+        return null
+    }
+
+    /**
+     * QBank ট্যাবে ঢুকলেই (আর QBank তালিকা rebuild হলেই) ডাকা হয়:
+     * manifest version যাচাই করে, সংরক্ষিত version-এর চেয়ে বড় হলেই
+     * appearances + reference sync করে (reference-এর ১০-মিনিট gate
+     * উপেক্ষা করে — নতুন publish এলে gate-এর জন্য অপেক্ষা নয়)।
+     * @return true মানে নতুন ডেটা sync হয়েছে — caller তালিকা rebuild করবে।
+     *         version একই/ছোট, অফলাইন, বা manifest/sync ব্যর্থ হলে false
+     *         (ব্যর্থ হলে সংরক্ষিত version অপরিবর্তিত, পরের ঢোকায় retry)।
+     */
+    suspend fun syncQBankIfManifestNewer(): Boolean = withContext(Dispatchers.IO) {
+        if (!isOnline()) return@withContext false
+        qbankManifestSyncMutex.withLock {
+            val manifest = fetchManifestWithRetry() ?: run {
+                Log.w("Repo", "syncQBankIfManifestNewer: manifest আনা যায়নি — পুরনো ডেটা টাটকা ধরা হলো না, পরের ঢোকায় retry হবে")
+                return@withLock false
+            }
+            val stored = storedManifestVersion()
+            // Room একদম খালি হলে (প্রথমবার/ডেটা মোছা) version মিললেও sync লাগবে
+            val roomEmpty = refDao.getAllPosts().isEmpty()
+            if (manifest.version <= stored && !roomEmpty) {
+                Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} <= সংরক্ষিত $stored — sync লাগবে না")
+                return@withLock false
+            }
+            Log.d("Repo", "syncQBankIfManifestNewer: সার্ভার version ${manifest.version}, সংরক্ষিত $stored — appearances+reference sync হচ্ছে (gate উপেক্ষা)")
+            val refOk = syncReferenceData(force = true, manifestVersion = manifest.version)
+            val appOk = syncExamAppearances(manifestVersion = manifest.version)
+            if (refOk && appOk) {
+                manifestPrefs.edit().putInt("last_synced_manifest_version", manifest.version).apply()
+                Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} sync সফল, সংরক্ষণ করা হলো")
+                true
+            } else {
+                Log.w("Repo", "syncQBankIfManifestNewer: sync অসম্পূর্ণ (refOk=$refOk appOk=$appOk) — version সংরক্ষণ হয়নি, পরের ঢোকায় retry হবে")
+                false
+            }
+        }
     }
 
     /**
@@ -296,7 +369,7 @@ class ContentRepository(private val context: Context) {
      * ব্যর্থ হলে (network/CDN down) কোনো GAS fallback হয় না, Room-এর পুরনো ডেটা
      * অপরিবর্তিত থাকে + local notification দেখানো হয়।
      */
-    suspend fun syncReferenceData(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+    suspend fun syncReferenceData(force: Boolean = false, manifestVersion: Int? = null): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         if (!force && (now - _lastRefSyncAt) < REF_SYNC_MIN_GAP_MS) {
             val hasCached = refDao.getAllSubjects().isNotEmpty()
@@ -310,7 +383,14 @@ class ContentRepository(private val context: Context) {
 
         // নতুন publish এলে manifest version বদলায় — সেই version query দিয়ে
         // reference ফাইল আনলে Worker-এর পুরনো cached কপি আসবে না।
-        val refVersion = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()?.version ?: 0
+        // FIX (QBank সংখ্যা পুরনো থাকা): manifest আনা না গেলে আর version=0
+        // ধরে পুরনো cached ফাইল টেনে সফল ধরা হয় না — সরাসরি ব্যর্থ (false),
+        // _lastRefSyncAt-ও বসে না বলে পরের চেষ্টায় gate আটকাবে না (retry)।
+        val refVersion = manifestVersion ?: fetchManifestWithRetry()?.version ?: run {
+            Log.w("Repo", "syncReferenceData: manifest আনা যায়নি — পুরনো reference টাটকা ধরা হলো না")
+            return@withContext false
+        }
+        if (refVersion <= 0) return@withContext false
         val subjects = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.SubjectRef>("reference/subjects.json", refVersion)
         if (subjects == null) {
@@ -804,9 +884,17 @@ class ContentRepository(private val context: Context) {
      * এখন CDN-only, কোনো GAS fallback নেই। ব্যর্থ হলে Room-এর পুরনো টেবিল
      * অপরিবর্তিত থাকে + local notification।
      */
-    suspend fun syncExamAppearances(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun syncExamAppearances(manifestVersion: Int? = null): Boolean = withContext(Dispatchers.IO) {
         if (!isOnline()) return@withContext false
-        val appVersion = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()?.version ?: 0
+        // FIX (QBank সংখ্যা পুরনো থাকা): manifest আনা না গেলে version=0 ধরে
+        // Worker-এর পুরনো cached exam-appearances.json টেনে সফল ধরা হয় না —
+        // সরাসরি ব্যর্থ (false), যাতে সংরক্ষিত version না বদলায় ও পরের
+        // QBank-ঢোকায় আবার retry হয়।
+        val appVersion = manifestVersion ?: fetchManifestWithRetry()?.version ?: run {
+            Log.w("Repo", "syncExamAppearances: manifest আনা যায়নি — পুরনো appearances টাটকা ধরা হলো না")
+            return@withContext false
+        }
+        if (appVersion <= 0) return@withContext false
         val appearances = com.hanif.smartstudy.data.remote.CdnService
             .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>("exam-appearances.json", appVersion)
         if (appearances.isNullOrEmpty()) {
@@ -1269,7 +1357,10 @@ class ContentRepository(private val context: Context) {
     private suspend fun getCachedManifest(): com.hanif.smartstudy.data.remote.CdnService.Manifest? {
         val now = System.currentTimeMillis()
         _manifestCache?.let { if (now - _manifestCachedAt < MANIFEST_TTL_MS) return it }
-        val fresh = com.hanif.smartstudy.data.remote.CdnService.fetchManifest() ?: return _manifestCache
+        // FIX (QBank সংখ্যা পুরনো থাকা): fetch ব্যর্থ হলে মেয়াদ-পেরোনো cached
+        // manifest ফেরত দিয়ে সেটাকে টাটকা ধরা হয় না — null ফেরত যায়,
+        // _manifestCachedAt-ও বদলায় না বলে পরের কলে আবার retry হয়।
+        val fresh = fetchManifestWithRetry() ?: return null
         _manifestCache = fresh
         _manifestCachedAt = now
         return fresh

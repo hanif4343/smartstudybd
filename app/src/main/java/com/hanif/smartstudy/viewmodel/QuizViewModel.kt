@@ -384,6 +384,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     // ── FIX ("QBank প্রতিষ্ঠান/পদের ভিতর ঢুকলে ২-৩ সেকেন্ড 'কোনো প্রশ্ন নেই' দেখায়,
     // তারপর নিজে থেকেই ঠিক হয়ে যায়") — নিচে selectQBankYear()-এ ব্যবহার হয় ──
     private var qbankYearLoadToken: Long = 0L
+    // ── FIX (QBank সংখ্যা পুরনো থাকা): ট্যাবে ঢোকার manifest-যাচাই একবারে
+    // একটাই চলবে — বারবার ট্যাব বদলালে আগেরটা শেষ না হওয়া পর্যন্ত নতুন নয় ──
+    private var qbankTabSyncJob: Job? = null
     private val prefs = app.getSharedPreferences("quiz_prefs", android.content.Context.MODE_PRIVATE)
 
     init {
@@ -495,6 +498,30 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // দেখানোর সময় তালিকা খালি থাকতো যতক্ষণ না ইউজার চিপে আলাদাভাবে ট্যাপ করতো ──
             if (newMode == StudyMode.QBANK) rebuildQBankPosts()
             _state.update { it.copy(isLoading = false) }
+        }
+    }
+
+    /**
+     * ── FIX (QBank সংখ্যা পুরনো থাকা): bottom tab-এ QBank-এ ঢুকলেই
+     * MainScreen থেকে ডাকা হয়। আগে setMode() শুধু cold-open-এ একবার
+     * চলত — ট্যাব বদলে QBank-এ ফিরলে কোনো sync/rebuild-ই হতো না, তাই
+     * নতুন publish-এর পরেও পুরনো সংখ্যাই থেকে যেত। এখন প্রতিবার ঢুকলে
+     * manifest version যাচাই হয়; সংরক্ষিতের চেয়ে বড় হলেই appearances+
+     * reference sync (১০-মিনিট gate উপেক্ষা) হয়ে তালিকা rebuild হয়।
+     * version একই হলে শুধু ছোট manifest যাচাই — ভারী ফাইল নামে না।
+     * manifest ব্যর্থ হলে পুরনোকে টাটকা ধরা হয় না, পরের ঢোকায় retry। ──
+     */
+    fun onQBankTabEntered() {
+        if (_state.value.mode != StudyMode.QBANK) return
+        if (qbankTabSyncJob?.isActive == true) return
+        qbankTabSyncJob = viewModelScope.launch {
+            try {
+                if (repo.syncQBankIfManifestNewer()) {
+                    rebuildCurrentTopLevelList()
+                }
+            } catch (e: Exception) {
+                Log.w("QuizVM", "onQBankTabEntered sync failed: ${e.message}")
+            }
         }
     }
 
@@ -3050,7 +3077,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (repo.getRoomInstitutions().isNotEmpty()) {
             buildQBankInstitutionsFromRoom()
             viewModelScope.launch {
-                if (repo.syncExamAppearances()) buildQBankInstitutionsFromRoom()
+                // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
+                if (repo.syncQBankIfManifestNewer()) buildQBankInstitutionsFromRoom()
             }
             return
         }
@@ -3179,7 +3207,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (repo.getRoomAppearanceYearCounts().isNotEmpty()) {
             buildQBankYearsFromRoom()
             viewModelScope.launch {
-                if (repo.syncExamAppearances()) buildQBankYearsFromRoom()
+                // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
+                if (repo.syncQBankIfManifestNewer()) buildQBankYearsFromRoom()
             }
             return
         }
@@ -3385,10 +3414,12 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (repo.getRoomPosts().isNotEmpty()) {
             buildQBankPostsFromRoom()
             viewModelScope.launch {
-                // নতুন পত্রের পদবী/প্রতিষ্ঠানও লাগতে পারে — reference-ও পেছনে sync
-                // (নিজের ১০-মিনিট gate আছে, বারবার নেটওয়ার্ক কল হবে না)।
-                repo.syncReferenceData()
-                if (repo.syncExamAppearances()) buildQBankPostsFromRoom()
+                // FIX (QBank সংখ্যা পুরনো থাকা): আগে এখানে reference-এর
+                // ১০-মিনিট gate আর manifest-ব্যর্থতায় version=0 ধরে পুরনো
+                // cached appearances টেনে "সফল" ধরায় নতুন publish আটকে
+                // যেত। এখন manifest version সংরক্ষিতের চেয়ে বড় হলেই
+                // appearances+reference sync (gate উপেক্ষা), নইলে কিছুই নয়।
+                if (repo.syncQBankIfManifestNewer()) buildQBankPostsFromRoom()
             }
             return
         }

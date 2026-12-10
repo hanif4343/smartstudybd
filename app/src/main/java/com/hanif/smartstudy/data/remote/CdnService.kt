@@ -68,8 +68,9 @@ object CdnService {
         .build()
 
     // ── বাল্ক ডাউনলোড ক্লায়েন্ট: ~১ MB টপিক-ফাইল ৬ সেকেন্ডে শেষ না হলে timeout
-    // হয়ে যেত (বিশেষ করে মোবাইল ডাটায়)। শুধু বড় ফাইল (টপিক/পেপার/derived MCQ)
-    // এই ক্লায়েন্টে আসে; manifest/reference আগের দ্রুত ক্লায়েন্টেই থাকে। ──
+    // হয়ে যেত (বিশেষ করে মোবাইল ডাটায়)। বড় ফাইল (টপিক/পেপার/derived MCQ/
+    // reference/appearances) আর manifest এই ক্লায়েন্টে আসে — manifest
+    // timeout হলে পুরো আপডেট-যাচাই ব্যর্থ হয় বলে সেটাকেও ৩০ সেকেন্ড দেওয়া। ──
     @PublishedApi internal val bulkClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -124,11 +125,16 @@ object CdnService {
 
     /** manifest.json — no-cache (Worker-সাইডে সবসময় fresh), তাই এখানেও কোনো
      *  local caching নেই — caller (ContentRepository) ৫-মিনিট TTL দিয়ে
-     *  in-memory cache রাখে (App খোলা/periodic/pull-to-refresh নীতি অনুযায়ী)। */
+     *  in-memory cache রাখে (App খোলা/periodic/pull-to-refresh নীতি অনুযায়ী)।
+     *  FIX (QBank সংখ্যা পুরনো থাকা): manifest-ও bulkClient-এ (৩০ সেকেন্ড
+     *  readTimeout) — আগে দ্রুত ক্লায়েন্টের ৬ সেকেন্ডে মোবাইল ডাটায় timeout
+     *  হয়ে যেত, caller version=0 ধরে Worker-এর পুরনো cached ফাইলই টেনে
+     *  "সফল" ধরত, ফলে নতুন publish-এর সংখ্যা ফোনে আসতই না। manifest ছোট
+     *  ফাইল বলে সফল পথে ধীর হয় না; শুধু ব্যর্থ পথে বেশি অপেক্ষা করে। */
     suspend fun fetchManifest(): Manifest? = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext null
         try {
-            val resp = client.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
+            val resp = bulkClient.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
             val body = resp.body?.string() ?: ""
             resp.close()
             if (!resp.isSuccessful || body.isBlank()) {
