@@ -141,32 +141,14 @@ fun StudyVideoScreen() {
                 if (topics.isEmpty()) Text("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
                 LazyColumn(Modifier.weight(1f)) {
                     items(topics) { topic ->
-                        val count = allVideos.count {
-                            it.subjectName == selectedSubject && it.topicName == topic
-                        }
-                        val hasNew = allVideos.any {
-                            it.subjectName == selectedSubject && it.topicName == topic && isNew(it.createdAt)
-                        }
                         ListItem(
-                            leadingContent = {
-                                Text(subjectStyle(selectedSubject!!).first, fontSize = 24.sp)
-                            },
-                            headlineContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(topic, fontWeight = FontWeight.Bold)
-                                    if (hasNew) { Spacer(Modifier.width(8.dp)); NewBadge() }
-                                }
-                            },
-                            supportingContent = { Text("$countটি ভিডিও") },
+                            headlineContent = { Text(topic) },
                             trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
-                                        }
-                                    }) { Text("মুছুন") }
-                                    Text("›", fontSize = 22.sp)
-                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
+                                    }
+                                }) { Text("মুছুন") }
                             },
                             modifier = Modifier.clickable { selectedTopic = topic }
                         )
@@ -189,22 +171,12 @@ fun StudyVideoScreen() {
                 if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
                 LazyColumn(Modifier.weight(1f)) {
                     items(subjects) { subject ->
-                        val vCount = allVideos.count { it.subjectName == subject }
                         ListItem(
-                            leadingContent = {
-                                Text(subjectStyle(subject).first, fontSize = 28.sp)
-                            },
                             headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
-                            supportingContent = {
-                                Text("${topicCounts[subject] ?: 0}টি টপিক · $vCountটি ভিডিও")
-                            },
                             trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = {
-                                        scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
-                                    }) { Text("মুছুন") }
-                                    Text("›", fontSize = 22.sp)
-                                }
+                                TextButton(onClick = {
+                                    scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
+                                }) { Text("মুছুন") }
                             },
                             modifier = Modifier.clickable { selectedSubject = subject }
                         )
