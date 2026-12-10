@@ -92,7 +92,11 @@ fun StudyVideoScreen() {
     playing?.let { v ->
         InAppVideoPlayer(
             title = v.title.ifBlank { v.topicName }, url = v.url,
-            onClose = { playing = null; reload++ }
+            onClose = { playing = null; reload++ },
+            coverId = v.id,
+            onCoverCaptured = { path ->
+                scope.launch { TeacherVideoStore.updateVideoCover(context, v.id, path) }
+            }
         )
         return
     }
@@ -137,14 +141,32 @@ fun StudyVideoScreen() {
                 if (topics.isEmpty()) Text("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
                 LazyColumn(Modifier.weight(1f)) {
                     items(topics) { topic ->
+                        val count = allVideos.count {
+                            it.subjectName == selectedSubject && it.topicName == topic
+                        }
+                        val hasNew = allVideos.any {
+                            it.subjectName == selectedSubject && it.topicName == topic && isNew(it.createdAt)
+                        }
                         ListItem(
-                            headlineContent = { Text(topic) },
+                            leadingContent = {
+                                Text(subjectStyle(selectedSubject!!).first, fontSize = 24.sp)
+                            },
+                            headlineContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(topic, fontWeight = FontWeight.Bold)
+                                    if (hasNew) { Spacer(Modifier.width(8.dp)); NewBadge() }
+                                }
+                            },
+                            supportingContent = { Text("$countটি ভিডিও") },
                             trailingContent = {
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
-                                    }
-                                }) { Text("মুছুন") }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
+                                        }
+                                    }) { Text("মুছুন") }
+                                    Text("›", fontSize = 22.sp)
+                                }
                             },
                             modifier = Modifier.clickable { selectedTopic = topic }
                         )
@@ -167,12 +189,22 @@ fun StudyVideoScreen() {
                 if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
                 LazyColumn(Modifier.weight(1f)) {
                     items(subjects) { subject ->
+                        val vCount = allVideos.count { it.subjectName == subject }
                         ListItem(
+                            leadingContent = {
+                                Text(subjectStyle(subject).first, fontSize = 28.sp)
+                            },
                             headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
+                            supportingContent = {
+                                Text("${topicCounts[subject] ?: 0}টি টপিক · $vCountটি ভিডিও")
+                            },
                             trailingContent = {
-                                TextButton(onClick = {
-                                    scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
-                                }) { Text("মুছুন") }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
+                                    }) { Text("মুছুন") }
+                                    Text("›", fontSize = 22.sp)
+                                }
                             },
                             modifier = Modifier.clickable { selectedSubject = subject }
                         )
@@ -195,34 +227,55 @@ fun StudyVideoScreen() {
     }
 }
 
-/** ভিডিও কার্ড — প্লে বাটন, নতুন ব্যাজ। */
+/** ভিডিও কার্ড — কভার ছবি (ধরা ফ্রেম থাকলে সেটাই, নাহলে thumbnail), প্লে বাটন, নতুন ব্যাজ। */
 @Composable
 private fun VideoCard(
     v: TeacherVideoStore.Video,
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var thumbnail by remember(v.url) { mutableStateOf<String?>(null) }
+    LaunchedEffect(v.url) { if (v.coverPath.isBlank()) thumbnail = fetchThumbnail(v.url) }
     Card(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().clickable { onPlay() }
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("▶", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        v.title.ifBlank { v.topicName },
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2
+        Column {
+            Box(
+                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF1E3A8A)),
+                contentAlignment = Alignment.Center
+            ) {
+                val coverFile = v.coverPath.takeIf { it.isNotBlank() }?.let { File(it) }
+                    ?.takeIf { it.exists() }
+                if (coverFile != null) {
+                    AsyncImage(
+                        model = coverFile, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     )
-                    if (isNew(v.createdAt)) { Spacer(Modifier.width(8.dp)); NewBadge() }
+                } else if (thumbnail != null) {
+                    AsyncImage(
+                        model = thumbnail, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
                 }
-                Text(
-                    v.topicName, fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-                )
+                Text("▶", color = Color.White, fontSize = 40.sp)
             }
-            TextButton(onClick = onDelete) { Text("মুছুন") }
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            v.title.ifBlank { v.topicName },
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2
+                        )
+                        if (isNew(v.createdAt)) { Spacer(Modifier.width(8.dp)); NewBadge() }
+                    }
+                    Text(
+                        v.topicName, fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                    )
+                }
+                TextButton(onClick = onDelete) { Text("মুছুন") }
+            }
         }
     }
 }
@@ -292,8 +345,9 @@ private fun PrettyDropdown(
 }
 
 /** Facebook থেকে Share করে আসা ভিডিও Study-তে সেভ করার স্ক্রিন।
- *  বিষয়/টপিক সার্ভারের (Quiz) তালিকা থেকে ড্রপডাউনে আসে — হাতে লিখতে হয় না;
- *  চাইলে নতুন বিষয়/টপিক তৈরিও করা যায়। */
+ *  উপরে ভিডিও প্রিভিউ চলে — অংক স্পষ্ট জায়গায় pause করে
+ *  "এই ফ্রেমটা কভার করো" ট্যাপ করলেই সেই ফ্রেম কার্ডের কভার।
+ *  নাম ঐচ্ছিক (ছবিই পরিচয়)। বিষয়/টপিক সার্ভারের তালিকা থেকে ড্রপডাউনে। */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
@@ -302,8 +356,11 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     val url = remember(sharedText) {
         Regex("https?://\\S+").find(sharedText)?.value?.trimEnd('.', ',', ')') ?: sharedText.trim()
     }
+    val videoId = remember { System.currentTimeMillis().toString() }
     var title by remember { mutableStateOf(sharedText.replace(url, "").trim().take(120)) }
-    var thumbnail by remember { mutableStateOf<String?>(null) }
+    var coverPath by remember { mutableStateOf("") }
+    var capturing by remember { mutableStateOf(false) }
+    var previewWebView by remember { mutableStateOf<WebView?>(null) }
     var subjects by remember { mutableStateOf<List<String>>(emptyList()) }
     var topicsBySubject by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var loadingList by remember { mutableStateOf(true) }
@@ -316,33 +373,38 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        thumbnail = fetchThumbnail(url)
-        // সার্ভারের বিষয়/টপিক (Room-এ sync করা Quiz reference) + নিজের যোগ করা
         val repo = ContentRepository(context.applicationContext)
         val refSubjects = runCatching { repo.getRoomSubjectsRefBySheet("Quiz") }.getOrDefault(emptyList())
         val serverNames = refSubjects.map { it.name }.filter { it.isNotBlank() }
         val questionNames = runCatching { repo.getRoomQuestionSubjects("Quiz") }.getOrDefault(emptyList())
         val localNames = TeacherVideoStore.loadSubjects(context)
         subjects = (serverNames + questionNames + localNames).distinct()
-        topicsBySubject = subjects.associateWith { subject ->
-            val refTopics = refSubjects.filter { it.name == subject }.flatMap { ent ->
-                runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }.getOrDefault(emptyList()).map { it.name }
+        val bySubject = mutableMapOf<String, List<String>>()
+        for (subject in subjects) {
+            val refTopics = mutableListOf<String>()
+            for (ent in refSubjects.filter { it.name == subject }) {
+                val rows = runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }
+                    .getOrDefault(emptyList())
+                refTopics.addAll(rows.map { it.name })
             }
-            val qTopics = runCatching { repo.getRoomQuestionSubTopics("Quiz", subject) }.getOrDefault(emptyList())
-            (refTopics + qTopics + topicsOf(context, subject)).filter { it.isNotBlank() }.distinct()
+            val qTopics = runCatching { repo.getRoomQuestionSubTopics("Quiz", subject) }
+                .getOrDefault(emptyList())
+            bySubject[subject] = (refTopics + qTopics + topicsOf(context, subject))
+                .filter { it.isNotBlank() }.distinct()
         }
+        topicsBySubject = bySubject
         loadingList = false
         if (subjects.isEmpty()) creatingSubject = true
     }
 
     val subjectFinal = if (creatingSubject) newSubject.trim() else selectedSubject
     val topicFinal = if (creatingSubject || creatingTopic) newTopic.trim() else selectedTopic
+    // নাম ঐচ্ছিক — বিষয় ও টপিক বাছলেই সেভ চালু
     val canSave = !saving && url.isNotBlank() &&
         !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            // উপরে: শিরোনাম + ডানদিকে বাতিল/সেভ (বাংলায়)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -354,12 +416,14 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                         saving = true
                         scope.launch {
                             TeacherVideoStore.addSubject(context, subjectFinal!!)
-                            TeacherVideoStore.addCustomTopic(context, subjectFinal, topicFinal!!)
+                            TeacherVideoStore.addCustomTopic(context, subjectFinal!!, topicFinal!!)
                             TeacherVideoStore.addVideo(context, TeacherVideoStore.Video(
-                                id = System.currentTimeMillis().toString(),
-                                title = title.ifBlank { "শিক্ষকের ভিডিও" }, url = url,
-                                kind = "study", subjectName = subjectFinal,
-                                topicName = topicFinal, createdAt = System.currentTimeMillis()
+                                id = videoId,
+                                title = title.trim(), url = url,
+                                kind = "study", subjectName = subjectFinal!!,
+                                topicName = topicFinal!!,
+                                createdAt = System.currentTimeMillis(),
+                                coverPath = coverPath
                             ))
                             saving = false
                             onDone()
@@ -369,38 +433,87 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
 
-            // Thumbnail প্রিভিউ কার্ড
+            // ভিডিও প্রিভিউ — অংক স্পষ্ট জায়গায় pause করে ফ্রেম ধরুন
             Card(
                 shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .background(Brush.linearGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0EA5E9)))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (thumbnail != null) {
-                        AsyncImage(model = thumbnail, contentDescription = null,
-                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(20.dp))) {
+                    VideoEmbedView(
+                        url = url,
+                        modifier = Modifier.fillMaxSize(),
+                        onWebViewReady = { previewWebView = it }
+                    )
+                    if (coverPath.isNotBlank()) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF16A34A))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text("কভার বসেছে ✅", color = Color.White,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
-                    Box(
-                        Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center
-                    ) { Text("▶", color = Color.White, fontSize = 28.sp) }
                 }
-                Column(Modifier.padding(14.dp)) {
-                    Text(title.ifBlank { "শিক্ষকের ভিডিও" }, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2)
-                    Spacer(Modifier.height(2.dp))
-                    Text(url, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(
+                enabled = !capturing,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val activity = context.findActivity()
+                    val wv = previewWebView
+                    if (activity == null || wv == null) {
+                        Toast.makeText(context, "ভিডিও তৈরি হলে আবার চেষ্টা করুন", Toast.LENGTH_SHORT).show()
+                    } else {
+                    capturing = true
+                    scope.launch {
+                        val path = captureCoverFrame(activity, wv, videoId)
+                        capturing = false
+                        if (path != null) {
+                            coverPath = path
+                            Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "ফ্রেম ধরা যায়নি — ভিডিও pause করে আবার চেষ্টা করুন",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    }
                 }
+            ) {
+                Text(
+                    if (capturing) "ধরা হচ্ছে…" else "📸 এই ফ্রেমটা কভার করো",
+                    color = Color.White, fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                "অংক স্পষ্ট দেখা যাচ্ছে এমন জায়গায় ভিডিও pause করে বাটনটা চাপুন — ওই ছবিটাই কার্ডের কভার হবে।",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            if (coverPath.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                AsyncImage(
+                    model = File(coverPath), contentDescription = "কভার",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                        .clip(RoundedCornerShape(16.dp))
+                )
             }
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = title, onValueChange = { title = it },
-                label = { Text("ভিডিওর নাম") },
-                placeholder = { Text("যেমন: Gerund vs Participle") },
+                label = { Text("ভিডিওর নাম (ঐচ্ছিক)") },
+                placeholder = { Text("খালি রাখলেও চলবে — ছবিই পরিচয়") },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
@@ -415,7 +528,6 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
 
-            // বিষয় ড্রপডাউন (সার্ভার থেকে)
             if (!creatingSubject) {
                 PrettyDropdown(
                     label = "বিষয় বাছুন", value = selectedSubject,
@@ -438,7 +550,6 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
 
-            // টপিক ড্রপডাউন (বাছা বিষয়ের, সার্ভার থেকে)
             if (creatingSubject || creatingTopic) {
                 Text("টপিক", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
@@ -463,7 +574,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             if (!canSave) Text(
-                "নাম, বিষয় ও টপিক বাছলেই সেভ চালু হবে।",
+                "বিষয় ও টপিক বাছলেই সেভ চালু হবে।",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
