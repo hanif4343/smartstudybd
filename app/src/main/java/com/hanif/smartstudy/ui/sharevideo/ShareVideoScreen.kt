@@ -114,32 +114,14 @@ fun StudyVideoScreen() {
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selectedSubject != null) {
-                TextButton(onClick = {
-                    if (selectedTopic != null) selectedTopic = null else selectedSubject = null
-                }) { Text("←", fontSize = 20.sp) }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        selectedTopic != null -> selectedTopic!!
-                        selectedSubject != null -> selectedSubject!!
-                        else -> "Study — শিক্ষকের ভিডিও"
-                    },
-                    fontSize = 20.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    when {
-                        selectedTopic != null ->
-                            "$selectedSubject · ${videos.size}টি ভিডিও · নতুন সবার উপরে"
-                        selectedSubject != null -> "${topics.size}টি টপিক"
-                        else -> "Facebook-এ ভালো ভিডিও পেলে Share → Smart Study"
-                    },
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        Text(
+            when {
+                selectedTopic != null -> "🎬 $selectedSubject › $selectedTopic"
+                selectedSubject != null -> "📖 $selectedSubject"
+                else -> "📖 Study — শিক্ষকের ভিডিও"
+            },
+            fontSize = 20.sp, fontWeight = FontWeight.Bold
+        )
         Spacer(Modifier.height(14.dp))
 
         when {
@@ -153,49 +135,19 @@ fun StudyVideoScreen() {
             }
             selectedSubject != null -> {
                 if (topics.isEmpty()) Text("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(Modifier.weight(1f)) {
                     items(topics) { topic ->
-                        val count = allVideos.count {
-                            it.subjectName == selectedSubject && it.topicName == topic
-                        }
-                        val hasNew = allVideos.any {
-                            it.subjectName == selectedSubject && it.topicName == topic && isNew(it.createdAt)
-                        }
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().clickable { selectedTopic = topic }
-                        ) {
-                            Row(
-                                Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val (icon, color) = subjectStyle(selectedSubject!!)
-                                Box(
-                                    Modifier.size(44.dp).clip(CircleShape)
-                                        .background(color.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
-                                ) { Text(icon, fontSize = 20.sp) }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(topic, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                        if (hasNew) { Spacer(Modifier.width(8.dp)); NewBadge() }
-                                    }
-                                    Text(
-                                        "$countটি ভিডিও", fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                        ListItem(
+                            headlineContent = { Text(topic) },
+                            trailingContent = {
                                 TextButton(onClick = {
                                     scope.launch {
-                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic)
-                                        reload++
+                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
                                     }
                                 }) { Text("মুছুন") }
-                                Text("›", fontSize = 22.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                            },
+                            modifier = Modifier.clickable { selectedTopic = topic }
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -215,39 +167,15 @@ fun StudyVideoScreen() {
                 if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
                 LazyColumn(Modifier.weight(1f)) {
                     items(subjects) { subject ->
-                        val (icon, color) = subjectStyle(subject)
-                        val vCount = allVideos.count { it.subjectName == subject }
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                                .clickable { selectedSubject = subject }
-                        ) {
-                            Row(
-                                Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))
-                                        .background(color.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
-                                ) { Text(icon, fontSize = 26.sp) }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(subject, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                    Text(
-                                        "${topicCounts[subject] ?: 0}টি টপিক · $vCountটি ভিডিও",
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                        ListItem(
+                            headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
+                            trailingContent = {
                                 TextButton(onClick = {
-                                    scope.launch {
-                                        TeacherVideoStore.deleteSubject(context, subject)
-                                        reload++
-                                    }
-                                }) { Text("মুছুন", fontSize = 12.sp) }
-                            }
-                        }
+                                    scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
+                                }) { Text("মুছুন") }
+                            },
+                            modifier = Modifier.clickable { selectedSubject = subject }
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
