@@ -332,6 +332,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     var title by remember { mutableStateOf(sharedText.replace(url, "").trim().take(120)) }
     var coverPath by remember { mutableStateOf("") }
     var capturing by remember { mutableStateOf(false) }
+    var cropTempPath by remember { mutableStateOf<String?>(null) }
     var previewWebView by remember { mutableStateOf<WebView?>(null) }
     var subjects by remember { mutableStateOf<List<String>>(emptyList()) }
     var topicsBySubject by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
@@ -343,6 +344,12 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     var newTopic by remember { mutableStateOf("") }
     var creatingTopic by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+
+    // ক্রপ এডিটর খোলা থাকলে ব্যাক চাপলে এডিটরই বন্ধ হবে (temp মুছে), স্ক্রিন নয়
+    BackHandler(enabled = cropTempPath != null) {
+        cropTempPath?.let { runCatching { File(it).delete() } }
+        cropTempPath = null
+    }
 
     LaunchedEffect(Unit) {
         val repo = ContentRepository(context.applicationContext)
@@ -445,11 +452,10 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                     } else {
                     capturing = true
                     scope.launch {
-                        val path = captureCoverFrame(activity, wv, videoId)
+                        val path = captureCoverFrameTemp(activity, wv, videoId)
                         capturing = false
                         if (path != null) {
-                            coverPath = path
-                            Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                            cropTempPath = path
                         } else {
                             Toast.makeText(
                                 context,
@@ -467,7 +473,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 )
             }
             Text(
-                "অংক স্পষ্ট দেখা যাচ্ছে এমন জায়গায় ভিডিও pause করে বাটনটা চাপুন — ওই ছবিটাই কার্ডের কভার হবে।",
+                "অংক স্পষ্ট দেখা যাচ্ছে এমন জায়গায় ভিডিও pause করে বাটনটা চাপুন — ক্রপ স্ক্রিন খুলবে, সেখানে ঠিক করে নিন কোন অংশটা কভার হবে।",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
             )
@@ -550,5 +556,22 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    // ক্রপ এডিটর — ফ্রেম ধরার পর সরাসরি সেভ না করে এখানে ঠিক করা হয়
+    cropTempPath?.let { temp ->
+        CoverCropEditor(
+            coverId = videoId,
+            tempPath = temp,
+            onConfirm = { finalPath ->
+                cropTempPath = null
+                coverPath = finalPath
+                Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+            },
+            onCancel = {
+                runCatching { File(temp).delete() }
+                cropTempPath = null
+            }
+        )
     }
 }

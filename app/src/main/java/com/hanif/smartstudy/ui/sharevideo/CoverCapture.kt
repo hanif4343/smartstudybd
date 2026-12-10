@@ -21,6 +21,9 @@ import kotlin.coroutines.resume
  * Android-এর অফিসিয়াল PixelCopy দিয়ে অ্যাপের নিজের Window থেকে
  * প্লেয়ারের অংশটুকু crop করে ছবি তোলা হয়। ছবি ফোনেই থাকে
  * (filesDir/study_covers), বাইরে ছড়ানো হয় না।
+ * ফ্রেমটা প্রথমে temp ফাইলে ধরা হয় (tmp_<coverId>.jpg) — তারপর
+ * CoverCropEditor-এ ব্যবহারকারী ঠিক করেন কোন অংশটা কভার হবে,
+ * নিশ্চিত হলেই আসল কভার ফাইলে (<coverId>.jpg) সেভ হয়।
  */
 
 fun Context.findActivity(): Activity? {
@@ -32,10 +35,9 @@ fun Context.findActivity(): Activity? {
     return null
 }
 
-/** প্লেয়ার ভিউয়ের অংশটুকু PixelCopy দিয়ে ধরে JPEG হিসেবে সেভ করে পথ ফেরত দেয়।
- *  ব্যর্থ হলে (কিছু ফোনে WebView ভিডিও surface ফাঁকা আসতে পারে) null। */
+/** প্লেয়ার ভিউয়ের অংশটুকু PixelCopy দিয়ে ধরে Bitmap ফেরত দেয়; ব্যর্থ হলে null। */
 @SuppressLint("NewApi")
-suspend fun captureCoverFrame(activity: Activity, view: View, coverId: String): String? {
+private suspend fun captureFrameBitmap(activity: Activity, view: View): Bitmap? {
     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return null
     if (view.width <= 0 || view.height <= 0) return null
     val loc = IntArray(2)
@@ -58,11 +60,21 @@ suspend fun captureCoverFrame(activity: Activity, view: View, coverId: String): 
         }
     }
     if (!ok) { bitmap.recycle(); return null }
+    return bitmap
+}
+
+/** প্লেয়ার ভিউয়ের ফ্রেম ধরে temp JPEG হিসেবে সেভ করে পথ ফেরত দেয়।
+ *  ব্যর্থ হলে (কিছু ফোনে WebView ভিডিও surface ফাঁকা আসতে পারে) null।
+ *  temp ফাইলটা ক্রপ এডিটরের কাজ শেষে (নিশ্চিত বা বাতিল — যেভাবেই হোক)
+ *  মুছে যায়; আসল কভার ফাইলে সেভ হয় শুধু নিশ্চিত হলে। */
+@SuppressLint("NewApi")
+suspend fun captureCoverFrameTemp(activity: Activity, view: View, coverId: String): String? {
+    val bitmap = captureFrameBitmap(activity, view) ?: return null
     // প্রায় পুরো কালো/ফাঁকা ফ্রেম হলে সেটা কভার হিসেবে রাখা অর্থহীন — বাতিল
     if (isMostlyBlank(bitmap)) { bitmap.recycle(); return null }
     return try {
         val dir = File(activity.filesDir, "study_covers").apply { mkdirs() }
-        val file = File(dir, "$coverId.jpg")
+        val file = File(dir, "tmp_$coverId.jpg")
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
         }

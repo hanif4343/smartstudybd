@@ -32,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -200,9 +201,13 @@ fun InAppVideoPlayer(
     var chromeClient by remember { mutableStateOf<WebChromeClient?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var capturing by remember { mutableStateOf(false) }
+    var cropTempPath by remember { mutableStateOf<String?>(null) }
 
     BackHandler {
-        if (fullscreenView != null) chromeClient?.onHideCustomView() else onClose()
+        if (cropTempPath != null) {
+            cropTempPath?.let { runCatching { File(it).delete() } }
+            cropTempPath = null
+        } else if (fullscreenView != null) chromeClient?.onHideCustomView() else onClose()
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -292,11 +297,10 @@ fun InAppVideoPlayer(
                         if (activity == null || wv == null) return@Button
                         capturing = true
                         scope.launch {
-                            val path = captureCoverFrame(activity, wv, coverId!!)
+                            val path = captureCoverFrameTemp(activity, wv, coverId)
                             capturing = false
                             if (path != null) {
-                                onCoverCaptured!!(path)
-                                Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                                cropTempPath = path
                             } else {
                                 Toast.makeText(
                                     context,
@@ -327,6 +331,24 @@ fun InAppVideoPlayer(
                         (fv.parent as? ViewGroup)?.removeView(fv)
                         addView(fv)
                     }
+                }
+            )
+        }
+
+        // ক্রপ এডিটর — ফ্রেম ধরার পর সরাসরি সেভ না করে এখানে ঠিক করা হয়
+        if (cropTempPath != null && coverId != null && onCoverCaptured != null) {
+            val temp = cropTempPath!!
+            CoverCropEditor(
+                coverId = coverId,
+                tempPath = temp,
+                onConfirm = { finalPath ->
+                    cropTempPath = null
+                    onCoverCaptured(finalPath)
+                    Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                },
+                onCancel = {
+                    runCatching { File(temp).delete() }
+                    cropTempPath = null
                 }
             )
         }
