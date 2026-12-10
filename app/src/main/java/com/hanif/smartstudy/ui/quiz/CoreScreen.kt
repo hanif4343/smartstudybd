@@ -468,16 +468,23 @@ fun CoreScreen(
 
         // ── Question List (depth 2) ──
         state.navPath.depth() == 2 -> {
-            // ── Display Mode: Paginated — টেস্ট চলাকালীন (পুরো প্রশ্ন-লিস্ট লোড
-            // থাকলে) একবারে একটা প্রশ্ন; পেজ-করা ব্রাউজিংয়ে আগের মতোই Scroll ──
-            val isFullListTest = state.isQuizActive &&
-                (state.totalQuestions == 0 || state.totalQuestions == state.questions.size)
-            if (state.questionPresentationMode == "paginated" && isFullListTest && state.questions.isNotEmpty()) {
+            // ── Display Mode: Paginated — কুইজ/টেস্টে একবারে একটা প্রশ্ন।
+            // টপিক-কুইজে প্রশ্ন ৫০টা করে পেজে লোড হয় (totalQuestions > লোড
+            // হওয়া সংখ্যা) — আগের শর্তে ঠিক সেই ক্ষেত্রেই Paginated চলত না,
+            // সব স্ক্রলে দেখাত। এখন পেজ-করা লিস্টেও Paginated চলবে;
+            // PaginatedTestScreen শেষ প্রশ্নে পরের পেজ নিজে লোড করে নেয়। ──
+            if (state.questionPresentationMode == "paginated" && state.isQuizActive && state.questions.isNotEmpty()) {
                 PaginatedTestScreen(
                     viewModel = viewModel,
                     mode = mode,
                     state = state,
-                    onBack = { viewModel.navigateBack() },
+                    onBack = {
+                        val useQBankFilterBack = mode == StudyMode.QBANK &&
+                            !state.isMockZone && !state.isModelTestZone &&
+                            !state.isModelTestSubjectPicker && !state.isQBankMtZone && state.activeQBankMt == null &&
+                            state.activeQBankTopicTest == null && !state.showResult
+                        if (useQBankFilterBack) viewModel.qbankFilterBack() else viewModel.navigateBack()
+                    },
                     currentUser = currentUser,
                     onAdminEdit = onAdminEdit,
                     onAdminDelete = onAdminDelete

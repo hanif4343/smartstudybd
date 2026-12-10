@@ -30,9 +30,9 @@ private fun pgBn(n: Int): String =
 /**
  * Paginated Mode — টেস্টে একবারে একটা প্রশ্ন (Next বোতামে পরেরটা)।
  *
- * শুধু তখনই ব্যবহার হয় যখন টেস্টের পুরো প্রশ্ন-লিস্ট লোড আছে (totalQuestions==0
- * বা questions.size-এর সমান) — পেজ-করা (৫০ করে) ব্রাউজিংয়ে নয়, সেখানে
- * আগের মতোই Scroll (QuestionListScreen) চলে।
+ * পুরো লিস্ট লোড থাকলেও চলে, আবার টপিক-কুইজের মতো ৫০টা করে পেজে লোড
+ * হওয়া লিস্টেও চলে — লোড হওয়া শেষ প্রশ্নে Next চাপলে পরের পেজ লোড হয়,
+ * প্রথম প্রশ্নে Prev চাপলে আগের পেজের শেষ প্রশ্নে যায়।
  *
  * Answer Feedback:
  * - Immediate: ট্যাপ করলেই answerMcq → সাথে সাথে ঠিক/ভুল + ব্যাখ্যা (আগের মতো)।
@@ -53,8 +53,20 @@ fun PaginatedTestScreen(
 ) {
     val questions = state.questions
     val total = questions.size
-    // প্রশ্ন-সেট বদলালে (নতুন টেস্ট/retry) আবার ০ থেকে
-    var idx by remember(questions.firstOrNull()?.id) { mutableStateOf(0) }
+    // মোট প্রশ্ন (পেজ-করা লিস্টে লোড হওয়ার চেয়ে বেশি হতে পারে)
+    val totalAll = if (state.totalQuestions > total) state.totalQuestions else total
+    val hasNextPage = state.totalQuestions > (state.currentPage + 1) * QuizViewModel.PAGE_SIZE && total > 0
+    val hasPrevPage = state.currentPage > 0
+    // আগের পেজে ফিরলে সেই পেজের শেষ প্রশ্ন থেকে শুরু হবে
+    var goToLastOfPage by remember { mutableStateOf(false) }
+    // প্রশ্ন-সেট/পেজ বদলালে idx নতুন করে বসে
+    var idx by remember(questions.firstOrNull()?.id, state.currentPage) {
+        mutableStateOf(if (goToLastOfPage) (total - 1).coerceAtLeast(0) else 0)
+    }
+    LaunchedEffect(questions.firstOrNull()?.id, state.currentPage) { goToLastOfPage = false }
+    // সব প্রশ্নের মধ্যে বর্তমান অবস্থান (পেজ-করা লিস্টে পেজের আগেরগুলোসহ)
+    val globalIdx = if (state.totalQuestions > total) state.currentPage * QuizViewModel.PAGE_SIZE + idx.coerceIn(0, (total - 1).coerceAtLeast(0))
+                    else idx.coerceIn(0, (total - 1).coerceAtLeast(0))
     var showSubmitDialog by remember { mutableStateOf(false) }
     var reportIdx by remember { mutableStateOf(-1) }
     val isOnSubmit = state.answerFeedback == "on_submit"
@@ -62,7 +74,7 @@ fun PaginatedTestScreen(
     val q: QuestionItem? = questions.getOrNull(safeIdx)
     val answeredCount = questions.count { it.answerState !is AnswerState.Unanswered } +
         state.pendingMcqSelections.keys.count { id -> questions.any { it.id == id && it.answerState is AnswerState.Unanswered } }
-    val unansweredCount = total - answeredCount
+    val unansweredCount = (totalAll - answeredCount).coerceAtLeast(0)
 
     Scaffold(
         topBar = {
@@ -74,7 +86,7 @@ fun PaginatedTestScreen(
                             fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
                         )
                         Text(
-                            "${pgBn(safeIdx + 1)}/${pgBn(total)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}টি",
+                            "${pgBn(globalIdx + 1)}/${pgBn(totalAll)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}টি",
                             fontSize = 11.sp, fontFamily = NotoSansBengali,
                             color = MaterialTheme.colorScheme.onSurface.copy(0.6f)
                         )
@@ -99,13 +111,17 @@ fun PaginatedTestScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { if (safeIdx > 0) idx = safeIdx - 1 },
-                        enabled = safeIdx > 0,
+                        onClick = {
+                            if (safeIdx > 0) idx = safeIdx - 1
+                            else if (hasPrevPage) { goToLastOfPage = true; viewModel.goToPage(state.currentPage - 1) }
+                        },
+                        enabled = safeIdx > 0 || hasPrevPage,
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
                     ) { Text("← আগের", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                     Button(
                         onClick = {
                             if (safeIdx < total - 1) idx = safeIdx + 1
+                            else if (hasNextPage) viewModel.goToPage(state.currentPage + 1)
                             else showSubmitDialog = true
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -113,7 +129,7 @@ fun PaginatedTestScreen(
                         modifier = Modifier.weight(1.4f)
                     ) {
                         Text(
-                            if (safeIdx < total - 1) "পরের →" else "✅ সাবমিট",
+                            if (safeIdx < total - 1 || hasNextPage) "পরের →" else "✅ সাবমিট",
                             fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp
                         )
                     }
@@ -133,7 +149,7 @@ fun PaginatedTestScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LinearProgressIndicator(
-                progress = { (safeIdx + 1) / total.toFloat() },
+                progress = { (globalIdx + 1) / totalAll.toFloat() },
                 modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = Indigo600
             )
@@ -146,10 +162,10 @@ fun PaginatedTestScreen(
             }
             val pendingSel = if (isOnSubmit) (state.pendingMcqSelections[q.id] ?: 0) else 0
             QuestionCard(
-                index = safeIdx,
+                index = globalIdx,
                 item = q,
                 mode = mode,
-                totalCount = total,
+                totalCount = totalAll,
                 onMcqAnswer = { opt ->
                     if (isOnSubmit) viewModel.setPendingMcqAnswer(q.id, opt)
                     else viewModel.answerMcq(safeIdx, opt)
