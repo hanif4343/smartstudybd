@@ -92,11 +92,7 @@ fun StudyVideoScreen() {
     playing?.let { v ->
         InAppVideoPlayer(
             title = v.title.ifBlank { v.topicName }, url = v.url,
-            onClose = { playing = null; reload++ },
-            coverId = v.id,
-            onCoverCaptured = { path ->
-                scope.launch { TeacherVideoStore.updateVideoCover(context, v.id, path) }
-            }
+            onClose = { playing = null; reload++ }
         )
         return
     }
@@ -271,56 +267,34 @@ fun StudyVideoScreen() {
     }
 }
 
-/** ভিডিও কার্ড — কভার ছবি (ধরা ফ্রেম থাকলে সেটাই, নাহলে thumbnail), প্লে বাটন, নতুন ব্যাজ। */
+/** ভিডিও কার্ড — প্লে বাটন, নতুন ব্যাজ। */
 @Composable
 private fun VideoCard(
     v: TeacherVideoStore.Video,
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var thumbnail by remember(v.url) { mutableStateOf<String?>(null) }
-    LaunchedEffect(v.url) { if (v.coverPath.isBlank()) thumbnail = fetchThumbnail(v.url) }
     Card(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().clickable { onPlay() }
     ) {
-        Column {
-            Box(
-                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF1E3A8A)),
-                contentAlignment = Alignment.Center
-            ) {
-                val coverFile = v.coverPath.takeIf { it.isNotBlank() }?.let { File(it) }
-                    ?.takeIf { it.exists() }
-                if (coverFile != null) {
-                    AsyncImage(
-                        model = coverFile, contentDescription = null,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                    )
-                } else if (thumbnail != null) {
-                    AsyncImage(
-                        model = thumbnail, contentDescription = null,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Text("▶", color = Color.White, fontSize = 40.sp)
-            }
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            v.title.ifBlank { v.topicName },
-                            fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isNew(v.createdAt)) { Spacer(Modifier.width(8.dp)); NewBadge() }
-                    }
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("▶", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        v.topicName, fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                        v.title.ifBlank { v.topicName },
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2
                     )
+                    if (isNew(v.createdAt)) { Spacer(Modifier.width(8.dp)); NewBadge() }
                 }
-                TextButton(onClick = onDelete) { Text("মুছুন") }
+                Text(
+                    v.topicName, fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                )
             }
+            TextButton(onClick = onDelete) { Text("মুছুন") }
         }
     }
 }
