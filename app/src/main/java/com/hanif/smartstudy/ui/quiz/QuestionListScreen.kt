@@ -266,7 +266,6 @@ fun QuestionListScreen(
     subject     : String,
     subTopic    : String,
     questions   : List<QuestionItem>,
-    timerSec    : Int,
     totalTime   : Int,
     answered    : Int,
     currentPage : Int,
@@ -1365,6 +1364,9 @@ fun QuestionListScreen(
 
                             // ── QBank: ডানে টাইমার (আগে উপরের টাইমার-বারে ছিল) ──
                             if (mode == StudyMode.QBANK && totalTime > 0) {
+                                // ── NAV-FIX: টাইমার আলাদা Flow থেকে এখানেই পড়া হয় —
+                                // এই Row-টুকুই শুধু প্রতি সেকেন্ডে আবার আঁকে, পুরো প্রশ্ন-লিস্ট নয় ──
+                                val timerSec by viewModel.timerSecFlow.collectAsState()
                                 val timerPct = if (totalTime > 0) timerSec.toFloat() / totalTime else 0f
                                 val timerColor = when {
                                     timerPct > 0.5f -> GreenOk

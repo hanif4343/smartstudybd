@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +70,9 @@ fun HistoryScreen(
 
     var tab by rememberSaveable { mutableStateOf(0) }
     var selected by remember { mutableStateOf<TestHistoryEntry?>(null) }
+    // ── NAV-FIX: "সব কার্যক্রম" ট্যাবের ফিল্টার — AllTab থেকে এখানে তোলা,
+    // যাতে LazyColumn-এর item হিসেবে সরাসরি আঁকা যায় ──
+    var allFilter by rememberSaveable { mutableStateOf("ALL") }
 
     // ট্যাবে ঢুকলেই সর্বশেষ ডেটা
     LaunchedEffect(Unit) { vm.refresh() }
@@ -94,17 +99,48 @@ fun HistoryScreen(
         }
         Spacer(Modifier.height(8.dp))
 
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp),
+        // ── NAV-FIX: আগে eager Column(verticalScroll) — সব রো একসাথে আঁকা হতো।
+        // এখন LazyColumn — শুধু দেখা যাওয়া রো-ই আঁকে; মক/সব-তালিকার রো items() হিসেবে ──
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when (tab) {
-                0 -> OverviewTab(history, extra.studyStats.todayMinutes, extra.studyStats.weekMinutes,
-                        extra.studyStats.totalMinutes, extra.goal.doneMinutes, extra.goal.goalMinutes,
-                        extra.streakDays, extra.almost)
-                1 -> MockTab(history, reviewIds) { selected = it }
-                2 -> WrongTab(quizViewModel)
-                else -> AllTab(history, reviewIds) { selected = it }
+                0 -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OverviewTab(history, extra.studyStats.todayMinutes, extra.studyStats.weekMinutes,
+                            extra.studyStats.totalMinutes, extra.goal.doneMinutes, extra.goal.goalMinutes,
+                            extra.streakDays, extra.almost)
+                    }
+                }
+                1 -> {
+                    val mockList = history.filter { it.isMockTest || it.isModelTest }
+                    if (mockList.isEmpty()) {
+                        item { EmptyHint("🧪", "এখনো কোনো মক টেস্ট দাওনি", "Home থেকে Model Test চালিয়ে দাও — প্রশ্ন ও রেজাল্টসহ এখানে জমা থাকবে।") }
+                    } else {
+                        item {
+                            Text("ট্যাপ করলে প্রশ্ন, তোমার উত্তর ও সঠিক উত্তর দেখা যাবে (সর্বশেষ ৩০টা টেস্টের প্রশ্ন সংরক্ষিত থাকে)।",
+                                fontSize = 11.5.sp, fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        items(mockList, key = { it.id }) { HistoryRow(it, it.id in reviewIds) { selected = it } }
+                    }
+                }
+                2 -> item { WrongTab(quizViewModel) }
+                else -> {
+                    val allFilters = listOf("ALL" to "সব", "QUIZ" to "কুইজ", "QBANK" to "QBank", "STUDY" to "পড়া", "VIVA" to "ভাইভা")
+                    item {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            allFilters.forEach { (k, l) -> FilterChip(selected = allFilter == k, onClick = { allFilter = k },
+                                label = { Text(l, fontFamily = NotoSansBengali, fontSize = 12.sp) }) }
+                        }
+                    }
+                    val allList = history.filter { allFilter == "ALL" || it.mode == allFilter }
+                    if (allList.isEmpty()) {
+                        item { EmptyHint("📭", "কিছু পাওয়া যায়নি", "এই ধরনের কোনো কার্যক্রম এখনো নেই।") }
+                    } else {
+                        items(allList, key = { it.id }) { HistoryRow(it, it.id in reviewIds) { selected = it } }
+                    }
+                }
             }
         }
     }
@@ -217,32 +253,8 @@ private fun OverviewTab(
     }
 }
 
-// ══════════ মক টেস্ট ══════════
-@Composable
-private fun MockTab(history: List<TestHistoryEntry>, reviewIds: Set<String>, onOpen: (TestHistoryEntry) -> Unit) {
-    val list = history.filter { it.isMockTest || it.isModelTest }
-    if (list.isEmpty()) {
-        EmptyHint("🧪", "এখনো কোনো মক টেস্ট দাওনি", "Home থেকে Model Test চালিয়ে দাও — প্রশ্ন ও রেজাল্টসহ এখানে জমা থাকবে।")
-    } else {
-        Text("ট্যাপ করলে প্রশ্ন, তোমার উত্তর ও সঠিক উত্তর দেখা যাবে (সর্বশেষ ৩০টা টেস্টের প্রশ্ন সংরক্ষিত থাকে)।",
-            fontSize = 11.5.sp, fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        list.forEach { HistoryRow(it, it.id in reviewIds, onOpen) }
-    }
-}
-
-@Composable
-private fun AllTab(history: List<TestHistoryEntry>, reviewIds: Set<String>, onOpen: (TestHistoryEntry) -> Unit) {
-    var filter by rememberSaveable { mutableStateOf("ALL") }
-    val filters = listOf("ALL" to "সব", "QUIZ" to "কুইজ", "QBANK" to "QBank", "STUDY" to "পড়া", "VIVA" to "ভাইভা")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        filters.forEach { (k, l) -> FilterChip(selected = filter == k, onClick = { filter = k },
-            label = { Text(l, fontFamily = NotoSansBengali, fontSize = 12.sp) }) }
-    }
-    val list = history.filter { filter == "ALL" || it.mode == filter }
-    if (list.isEmpty()) EmptyHint("📭", "কিছু পাওয়া যায়নি", "এই ধরনের কোনো কার্যক্রম এখনো নেই।")
-    else list.forEach { HistoryRow(it, it.id in reviewIds, onOpen) }
-}
-
+// ══════════ মক টেস্ট / সব কার্যক্রম — NAV-FIX: HistoryScreen-এর LazyColumn-এ
+// সরাসরি items() হিসেবে আঁকা হয় (আগের MockTab/AllTab এখান থেকে সরানো) ══════════
 @Composable
 private fun EmptyHint(emoji: String, title: String, sub: String) {
     HCard {

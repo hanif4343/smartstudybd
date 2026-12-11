@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.hanif.smartstudy.data.local.TeacherVideoStore
 import com.hanif.smartstudy.data.repository.ContentRepository
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hanif.smartstudy.viewmodel.StudyVideoViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,48 +76,35 @@ private fun NewBadge() {
 }
 
 @Composable
-fun StudyVideoScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var subjects by remember { mutableStateOf<List<String>>(emptyList()) }
-    var selectedSubject by remember { mutableStateOf<String?>(null) }
-    var topics by remember { mutableStateOf<List<String>>(emptyList()) }
-    var selectedTopic by remember { mutableStateOf<String?>(null) }
-    var videos by remember { mutableStateOf<List<TeacherVideoStore.Video>>(emptyList()) }
-    var allVideos by remember { mutableStateOf<List<TeacherVideoStore.Video>>(emptyList()) }
-    var topicCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+fun StudyVideoScreen(
+    vm: StudyVideoViewModel = viewModel()
+) {
+    // ── NAV-FIX: ভিডিও/বিষয়/টপিক এখন VM-এ একবার লোড হয় (একটাই state update) —
+    // ট্যাবে ঢুকলেই আবার DataStore+Gson নয়; বেছে-নেওয়া বিষয়/টপিকও ট্যাব বদলে টিকে থাকে ──
+    val state by vm.state.collectAsState()
+    val selectedSubject by vm.selectedSubject.collectAsState()
+    val selectedTopic by vm.selectedTopic.collectAsState()
     var newSubject by remember { mutableStateOf("") }
     var newTopic by remember { mutableStateOf("") }
-    var reload by remember { mutableStateOf(0) }
     var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+
+    val subjects = state.subjects
+    val topics = selectedSubject?.let { state.topicsBySubject[it] } ?: emptyList()
+    val videos = if (selectedSubject != null && selectedTopic != null)
+        state.allVideos.filter { it.subjectName == selectedSubject && it.topicName == selectedTopic }
+    else emptyList()
 
     playing?.let { v ->
         InAppVideoPlayer(
             title = v.title.ifBlank { v.topicName }, url = v.url,
-            onClose = { playing = null; reload++ },
+            onClose = { playing = null; vm.refresh() },
             coverId = v.id,
-            onCoverCaptured = { path ->
-                scope.launch { TeacherVideoStore.updateVideoCover(context, v.id, path) }
-            }
+            onCoverCaptured = { path -> vm.updateVideoCover(v.id, path) }
         )
         return
     }
 
-    LaunchedEffect(reload, selectedSubject, selectedTopic) {
-        subjects = TeacherVideoStore.loadSubjects(context)
-        allVideos = TeacherVideoStore.loadVideos(context)
-        topics = selectedSubject?.let { topicsOf(context, it) } ?: emptyList()
-        val counts = mutableMapOf<String, Int>()
-        for (s in subjects) counts[s] = topicsOf(context, s).size
-        topicCounts = counts
-        videos = if (selectedSubject != null && selectedTopic != null)
-            allVideos.filter { it.subjectName == selectedSubject && it.topicName == selectedTopic }
-                .sortedByDescending { it.createdAt }
-        else emptyList()
-    }
-    BackHandler(enabled = selectedTopic != null || selectedSubject != null) {
-        if (selectedTopic != null) selectedTopic = null else selectedSubject = null
-    }
+    BackHandler(enabled = selectedTopic != null || selectedSubject != null) { vm.back() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(
@@ -133,7 +122,7 @@ fun StudyVideoScreen() {
                 if (videos.isEmpty()) Text("এই টপিকে এখনো ভিডিও নেই।")
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(videos) { v -> VideoCard(v, onPlay = { playing = v }, onDelete = {
-                        scope.launch { TeacherVideoStore.deleteVideo(context, v.id); reload++ }
+                        vm.deleteVideo(v.id)
                     }) }
                 }
             }
@@ -145,12 +134,10 @@ fun StudyVideoScreen() {
                             headlineContent = { Text(topic) },
                             trailingContent = {
                                 TextButton(onClick = {
-                                    scope.launch {
-                                        TeacherVideoStore.deleteTopic(context, selectedSubject!!, topic); reload++
-                                    }
+                                    vm.deleteTopic(selectedSubject!!, topic)
                                 }) { Text("মুছুন") }
                             },
-                            modifier = Modifier.clickable { selectedTopic = topic }
+                            modifier = Modifier.clickable { vm.selectTopic(topic) }
                         )
                     }
                 }
@@ -160,10 +147,8 @@ fun StudyVideoScreen() {
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f), singleLine = true)
                     Button(enabled = newTopic.isNotBlank(), onClick = {
-                        scope.launch {
-                            TeacherVideoStore.addCustomTopic(context, selectedSubject!!, newTopic.trim())
-                            newTopic = ""; reload++
-                        }
+                        vm.addTopic(selectedSubject!!, newTopic.trim())
+                        newTopic = ""
                     }, modifier = Modifier.padding(top = 8.dp)) { Text("যোগ করুন") }
                 }
             }
@@ -175,10 +160,10 @@ fun StudyVideoScreen() {
                             headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
                             trailingContent = {
                                 TextButton(onClick = {
-                                    scope.launch { TeacherVideoStore.deleteSubject(context, subject); reload++ }
+                                    vm.deleteSubject(subject)
                                 }) { Text("মুছুন") }
                             },
-                            modifier = Modifier.clickable { selectedSubject = subject }
+                            modifier = Modifier.clickable { vm.selectSubject(subject) }
                         )
                     }
                 }
@@ -188,10 +173,8 @@ fun StudyVideoScreen() {
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f), singleLine = true)
                     Button(enabled = newSubject.isNotBlank(), onClick = {
-                        scope.launch {
-                            TeacherVideoStore.addSubject(context, newSubject.trim())
-                            newSubject = ""; reload++
-                        }
+                        vm.addSubject(newSubject.trim())
+                        newSubject = ""
                     }, modifier = Modifier.padding(top = 8.dp)) { Text("যোগ করুন") }
                 }
             }

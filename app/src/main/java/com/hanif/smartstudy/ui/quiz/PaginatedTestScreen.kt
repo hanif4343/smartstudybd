@@ -99,10 +99,13 @@ fun PaginatedTestScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
                 actions = {
+                    // ── NAV-FIX: টাইমার আলাদা Flow থেকে এখানেই পড়া হয় —
+                    // শুধু এই ঘড়ির লেখাটা প্রতি সেকেন্ডে আবার আঁকে, পুরো টেস্ট স্ক্রিন নয় ──
+                    val timerSec by viewModel.timerSecFlow.collectAsState()
                     Text(
-                        "%d:%02d".format(state.timerSec / 60, state.timerSec % 60),
+                        "%d:%02d".format(timerSec / 60, timerSec % 60),
                         fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
-                        color = if (state.timerSec <= 60) Color(0xFFDC2626) else Indigo600,
+                        color = if (timerSec <= 60) Color(0xFFDC2626) else Indigo600,
                         modifier = Modifier.padding(end = 14.dp)
                     )
                 },

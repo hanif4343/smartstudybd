@@ -9,6 +9,7 @@ import com.hanif.smartstudy.data.repository.ChallengeRepository
 import com.hanif.smartstudy.data.repository.ContentRepository
 import com.hanif.smartstudy.util.SessionManager
 import com.hanif.smartstudy.util.AudienceFilter.forUser
+import com.hanif.smartstudy.util.AudienceFilter.subjectVisibleForUser
 import com.hanif.smartstudy.util.AudienceFilter.canChallenge
 import com.hanif.smartstudy.util.AudienceFilter.audienceGroupLabel
 import kotlinx.coroutines.Job
@@ -108,32 +109,45 @@ class ChallengeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Source + Subjects from content ──────────────────
 
+    // ── NAV-FIX: Subject-এর নামের জন্য আর পুরো প্রশ্ন-কনটেন্ট (getContent —
+    // Room-এর সব প্রশ্ন একসাথে) লোড নয় — Room reference-টেবিল থেকেই,
+    // rebuildSubjectsLazy-এর মতো একই audience ফিল্টার সহ। memCache থাকলে
+    // সেটাই ব্যবহার হয় (আগের আচরণ), না থাকলে reference-টেবিল — কোনো
+    // ক্ষেত্রেই অ্যাপ-শুরুতে getContent() চলে না। ──
+    private suspend fun challengeSubjects(source: String): List<String> {
+        val me = session.getCurrentUser()
+        val cached = ContentRepository.getMemCache()
+        if (cached != null) {
+            val filtered = cached.forUser(me)
+            return when (source) {
+                "Quiz"  -> filtered.quiz.map { it.subject ?: "" }
+                "QBank" -> filtered.qbank.map { it.subject ?: "" }
+                else    -> filtered.quiz.map { it.subject ?: "" } + filtered.qbank.map { it.subject ?: "" }
+            }.filter { it.isNotBlank() }.distinct().sorted()
+        }
+        val sheets = when (source) {
+            "Quiz"  -> listOf("Quiz")
+            "QBank" -> listOf("QBank")
+            else    -> listOf("Quiz", "QBank")
+        }
+        val tagsById = content.getRoomTags().associateBy({ it.tagId }, { it.name })
+        return sheets.flatMap { sheet ->
+            val withContent = content.getRoomSubjectIdsWithContent(sheet)
+            content.getRoomSubjectsRefBySheet(sheet)
+                .filter { s -> subjectVisibleForUser(s.tagId, tagsById, me) && withContent.contains(s.subjectId) }
+                .map { it.name }
+        }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+
     private fun loadSubjects() {
         viewModelScope.launch {
-            val c = ContentRepository.getMemCache() ?: content.getContent()
-                .let { (it as? com.hanif.smartstudy.data.repository.DataState.Success)?.data }
-            if (c == null) return@launch
-            val me       = session.getCurrentUser()
-            val filtered = c.forUser(me)
-            val subjects = (filtered.quiz.map { it.subject ?: "" } +
-                            filtered.qbank.map { it.subject ?: "" })
-                .filter { it.isNotBlank() }.distinct().sorted()
-            _state.update { it.copy(subjects = subjects) }
+            _state.update { it.copy(subjects = challengeSubjects(_state.value.selectedSource)) }
         }
     }
 
     fun onSourceSelect(source: String) {
         viewModelScope.launch {
-            val c = ContentRepository.getMemCache() ?: content.getContent()
-                .let { (it as? com.hanif.smartstudy.data.repository.DataState.Success)?.data }
-            if (c == null) return@launch
-            val me       = session.getCurrentUser()
-            val filtered = c.forUser(me)
-            val subjects = when (source) {
-                "Quiz"  -> filtered.quiz.map { it.subject ?: "" }
-                "QBank" -> filtered.qbank.map { it.subject ?: "" }
-                else    -> filtered.quiz.map { it.subject ?: "" } + filtered.qbank.map { it.subject ?: "" }
-            }.filter { it.isNotBlank() }.distinct().sorted()
+            val subjects = challengeSubjects(source)
             _state.update { it.copy(
                 selectedSource   = source,
                 subjects         = subjects,
@@ -144,18 +158,45 @@ class ChallengeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onSubjectSelect(subject: String) {
-        viewModelScope.launch {
-            val c = ContentRepository.getMemCache() ?: return@launch
-            val me       = session.getCurrentUser()
-            val filtered = c.forUser(me)
-            val source   = _state.value.selectedSource
-            val subTopics = when (source) {
+    /** NAV-FIX: onSubjectSelect-ও আর memCache-এর ওপর নির্ভর করে না — memCache
+     *  খালি থাকলে Room reference-টেবিলের টপিক (যেই sheet-এ প্রশ্ন আছে সেই টপিকই) */
+    private suspend fun challengeSubTopics(source: String, subject: String): List<String> {
+        val cached = ContentRepository.getMemCache()
+        if (cached != null) {
+            val me = session.getCurrentUser()
+            val filtered = cached.forUser(me)
+            return when (source) {
                 "Quiz"  -> filtered.quiz.filter { it.subject == subject }.map { it.subTopic ?: "" }
                 "QBank" -> filtered.qbank.filter { it.subject == subject }.map { it.subTopic ?: "" }
                 else    -> (filtered.quiz.filter { it.subject == subject }.map { it.subTopic ?: "" } +
                             filtered.qbank.filter { it.subject == subject }.map { it.subTopic ?: "" })
             }.filter { it.isNotBlank() }.distinct().sorted()
+        }
+        val sheets = when (source) {
+            "Quiz"  -> listOf("Quiz")
+            "QBank" -> listOf("QBank")
+            else    -> listOf("Quiz", "QBank")
+        }
+        val names = mutableSetOf<String>()
+        for (sheet in sheets) {
+            val subjectId = content.resolveSubjectId(sheet, subject) ?: continue
+            for (t in content.getRoomTopicsForSubject(subjectId)) {
+                val perSheetCount = when (sheet) {
+                    "Quiz"  -> t.rowCountQuiz
+                    "QBank" -> t.rowCountQbank
+                    else    -> t.rowCount
+                }
+                val count = if (perSheetCount > 0) perSheetCount
+                    else if (t.rowCountQuiz == 0 && t.rowCountQbank == 0 && t.rowCountStudy == 0) t.rowCount else 0
+                if (count > 0) names.add(t.name)
+            }
+        }
+        return names.sorted()
+    }
+
+    fun onSubjectSelect(subject: String) {
+        viewModelScope.launch {
+            val subTopics = challengeSubTopics(_state.value.selectedSource, subject)
             _state.update { it.copy(selectedSubject = subject, selectedSubTopic = "", subTopics = subTopics) }
         }
     }

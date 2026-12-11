@@ -58,6 +58,7 @@ import com.hanif.smartstudy.ui.theme.NordicBlueTint
 import com.hanif.smartstudy.ui.theme.NordicClayTint
 import com.hanif.smartstudy.ui.theme.NordicInk
 import com.hanif.smartstudy.ui.theme.NordicMuted
+import com.hanif.smartstudy.viewmodel.QuizViewModel
 import kotlin.math.ceil
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -918,6 +919,7 @@ private fun ExamCategoryChipsRow(
 @Composable
 fun SubjectListScreen(
     mode       : StudyMode,
+    viewModel  : QuizViewModel,
     subjects   : List<SubjectEntry>,
     weakTopics : List<WeakTopic>,
     isLoading  : Boolean,
@@ -1053,26 +1055,14 @@ fun SubjectListScreen(
         com.hanif.smartstudy.util.QBankSortStore.init(sortCtx)
         mutableStateOf(com.hanif.smartstudy.util.QBankSortStore.get(sortScope))
     }
-    // ── PERF: আগে প্রতি recomposition-এ পুরো তালিকা ফিল্টার+সর্ট হতো (টাইমার
-    // টিকেও) — এখন ইনপুট বদলালেই শুধু আবার হিসাব হয়। ──
-    val displaySubjects = remember(categorySubjects, qbankSearchQuery, sortChoice, qbankPinEnabled, selectedExamCategory, showQBankFilterBar, isAdmin, isReorderMode, qbankFilterMode) {
-        var list = categorySubjects
-        if (showQBankFilterBar && !(isAdmin && isReorderMode)) {
-            if (qbankSearchQuery.isNotBlank() && selectedExamCategory == com.hanif.smartstudy.util.QBankCategory.GRADE) {
-                list = list.filter { it.name.contains(qbankSearchQuery, ignoreCase = true) }
-            }
-            list = com.hanif.smartstudy.util.QBankSortStore.apply(
-                list, sortChoice,
-                name = { it.name }, subNames = { e -> e.subTopics.map { st -> st.name } },
-                totalQ = { it.totalQ }, progressPct = { it.progressPct },
-                years = { it.years },
-                addedRank = { e -> e.subTopics.maxOfOrNull { it.addedRank } ?: 0L }
-            )
-            // 📌 পিন-করা পদবী সবার আগে (সাজানো/সার্চের পরেও) — ক্যাটাগরি অনুযায়ী আলাদা
-            if (qbankPinEnabled) list = com.hanif.smartstudy.util.QBankPinStore.apply(selectedExamCategory, list) { it.name }
-        }
-        list
-    }
+    // ── PERF (NAV-FIX): আগে প্রতি recomposition-এ পুরো তালিকা ফিল্টার+সর্ট হতো
+    // (টাইমার টিকেও) — এখন ইনপুট বদলালেই শুধু আবার হিসাব হয়। সাজানো/ফিল্টার
+    // VM-এ ক্যাশে, যাতে ট্যাব বদলে ফিরে এলেও (remember মুছে গেলেও) ইনপুট
+    // একই থাকলে আবার হিসাব না হয় — লজিক আগের মতোই হুবহু। ──
+    val displaySubjects = viewModel.cachedDisplaySubjects(
+        categorySubjects, qbankSearchQuery, sortChoice, qbankPinEnabled, selectedExamCategory,
+        showQBankFilterBar, isAdmin, isReorderMode, qbankFilterMode
+    )
     // displaySubjects-এর index → পূর্ণ `subjects` লিস্টের index (নাম দিয়ে)
     fun globalIdx(displayIdx: Int): Int =
         subjects.indexOfFirst { it.name == displaySubjects.getOrNull(displayIdx)?.name }
@@ -1084,15 +1074,9 @@ fun SubjectListScreen(
     val categoryHomeActive = showQBankFilterBar && !(isAdmin && isReorderMode) &&
         (qbankFilterMode == QBankFilterMode.DESIGNATION || qbankFilterMode == QBankFilterMode.POST)
     val categoryOpen = categoryHomeActive && com.hanif.smartstudy.util.QBankCategory.categoryOpen
-    val categoryPapers = remember(categorySubjects, categoryOpen) { if (categoryOpen) categorySubjects.flatMap { post ->
-        post.subTopics.filter { it.hasQuestions() && it.paperType >= 0 }.map { post to it }
-    }.sortedWith(
-        // সর্বশেষ যোগ করা প্রশ্নপত্র সবার উপরে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
-        compareByDescending<Pair<SubjectEntry, SubTopicEntry>> { it.second.addedRank }
-            .thenByDescending {
-                com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
-            }.thenBy { it.second.paperInst }.thenBy { it.first.name }
-    ) else emptyList() }
+    // ── NAV-FIX: ক্যাটাগরি-ভেতরের প্রশ্নপত্র লিস্ট VM-এ ক্যাশে — ট্যাব বদলে
+    // ফিরে এলেও flatMap+sort আবার নয়; লজিক আগের মতোই হুবহু ──
+    val categoryPapers = viewModel.cachedCategoryPapers(categorySubjects, categoryOpen)
     val catMcqPapers = categoryPapers.count { it.second.paperType == 0 }
     val catWrittenPapers = categoryPapers.count { it.second.paperType == 1 }
     val catDefaultPart = if (catMcqPapers > 0 || catWrittenPapers == 0) 0 else 1
@@ -1253,26 +1237,29 @@ fun SubjectListScreen(
         // মোডে কিছুই render হয় না, আগের আচরণ অপরিবর্তিত। ──
         if (categoryHomeActive && !categoryOpen) {
             // ── QBank হোম: ৮ ক্যাটাগরির কার্ড (২ কলাম) — সংখ্যা আসল ডেটা থেকে ──
-            item {
-                LazyVerticalGrid(
-                    columns               = GridCells.Fixed(2),
-                    modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement   = Arrangement.spacedBy(10.dp)
+            // NAV-FIX: নেস্টেড LazyVerticalGrid নয় — বাইরের LazyColumn-এর সারি
+            // (২টা করে কার্ড), যাতে ঢুকলেই সব কার্ড একসাথে না বানায়
+            itemsIndexed(com.hanif.smartstudy.util.QBankCategory.ALL.chunked(2)) { _, rowCats ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(com.hanif.smartstudy.util.QBankCategory.ALL) { _, cat ->
-                        val catPosts = subjects.filter { examCategoryMatches(it, cat) }
-                        QBankCategoryCard(
-                            category = cat,
-                            mcqPapers = catPosts.sumOf { qbankPaperCount(it, 0) },
-                            writtenPapers = catPosts.sumOf { qbankPaperCount(it, 1) },
-                            onClick = {
-                                com.hanif.smartstudy.util.QBankCategory.selected = cat
-                                com.hanif.smartstudy.util.QBankTypeScope.part = null
-                                com.hanif.smartstudy.util.QBankCategory.categoryOpen = true
-                            }
-                        )
+                    rowCats.forEach { cat ->
+                        Box(Modifier.weight(1f)) {
+                            val catPosts = subjects.filter { examCategoryMatches(it, cat) }
+                            QBankCategoryCard(
+                                category = cat,
+                                mcqPapers = catPosts.sumOf { qbankPaperCount(it, 0) },
+                                writtenPapers = catPosts.sumOf { qbankPaperCount(it, 1) },
+                                onClick = {
+                                    com.hanif.smartstudy.util.QBankCategory.selected = cat
+                                    com.hanif.smartstudy.util.QBankTypeScope.part = null
+                                    com.hanif.smartstudy.util.QBankCategory.categoryOpen = true
+                                }
+                            )
+                        }
                     }
+                    if (rowCats.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         } else if (categoryOpen) {
@@ -1476,14 +1463,17 @@ fun SubjectListScreen(
                     )
                 }
                 if (qbankGridStyle) {
-                    item {
-                        LazyVerticalGrid(
-                            columns               = GridCells.Fixed(2),
-                            modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement   = Arrangement.spacedBy(8.dp)
+                    // NAV-FIX: নেস্টেড LazyVerticalGrid নয় — বাইরের LazyColumn-এর
+                    // সারি (২টা করে কার্ড), যাতে ২৭২টা কার্ড ঢুকলেই একসাথে না বানায়
+                    itemsIndexed(displaySubjects.chunked(2)) { _, rowSubjects ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            itemsIndexed(displaySubjects) { _, subject -> cardFor(subject, true) }
+                            rowSubjects.forEach { subject ->
+                                Box(Modifier.weight(1f)) { cardFor(subject, true) }
+                            }
+                            if (rowSubjects.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 } else {
@@ -1520,14 +1510,15 @@ fun SubjectListScreen(
                 )
             }
         } else if (mode == StudyMode.QBANK && !categoryHomeActive) {
-            item {
-                LazyVerticalGrid(
-                    columns                = GridCells.Fixed(2),
-                    modifier               = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                    horizontalArrangement  = Arrangement.spacedBy(8.dp),
-                    verticalArrangement    = Arrangement.spacedBy(8.dp)
+            // NAV-FIX: নেস্টেড গ্রিড নয় — বাইরের LazyColumn-এর সারি (২টা করে কার্ড)
+            itemsIndexed(displaySubjects.chunked(2)) { rowIdx, rowSubjects ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(displaySubjects) { idx, subject ->
+                    rowSubjects.forEachIndexed { colIdx, subject ->
+                        val idx = rowIdx * 2 + colIdx
+                        Box(Modifier.weight(1f)) {
                         QBankSubjectCard(
                             subject = subject,
                             onClick = {
@@ -1573,7 +1564,9 @@ fun SubjectListScreen(
                                 QBankFilterMode.DESIGNATION -> "${subject.subTopics.size} টি প্রতিষ্ঠান"
                             }
                         )
+                        } // Box
                     }
+                    if (rowSubjects.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         } else if (isAdmin && isReorderMode) {
@@ -1602,15 +1595,18 @@ fun SubjectListScreen(
             // সাবজেক্ট থাকুক (row×column অটো-নির্ধারিত), সবগুলো height-এ ভাগ হয়ে
             // ফিট করে যায়। কোর ১১টা সাবজেক্ট হার্ডকোড করা নির্দিষ্ট ক্রমে থাকে
             // (subjectHardcodedPriority()), বাকিরা পরে। ──
-            item {
-                val orderedSubjects = remember(displaySubjects) { applyHardcodedSubjectOrder(displaySubjects) }
-                val config = LocalConfiguration.current
+            // ── NAV-FIX: itemsIndexed LazyListScope-এই ডাকতে হয় — item{}-এর ভেতরে
+            // (LazyItemScope) চলে না। আর scope-লেভেলে remember/LocalConfiguration
+            // চলে না (এই lambda @Composable নয়) — তাই হিসাব সরাসরি করা হলো;
+            // applyHardcodedSubjectOrder মাত্র ~১৯টা আইটেমের ছোট সাজানো, আর
+            // ভারী ফিল্টার+সর্ট আগেই VM-ক্যাশে (cachedDisplaySubjects) ──
+            val orderedSubjects = applyHardcodedSubjectOrder(displaySubjects)
                 // ── Quiz: শেষে "+ Set Own Subject" কার্ড (null = সেই কার্ড) ──
                 // মূল Quiz-এর সব বিষয় আগের মতোই থাকে; শেষে (১) বাছা বিষয়ের কার্ড (থাকলে), (২) "+ Set Own Subject"
                 // Set Own Subject কার্ড বাদ (2026-12-05 ফোন-ফিডব্যাক) — Quiz গ্রিডে শুধু বিষয় কার্ড
                 val showOwnCard = false
                 val pickedOpt   = com.hanif.smartstudy.util.QuizOwnPick.find(ownPick)
-                val ownPickEntry = remember { SubjectEntry(name = "__own_pick__", totalQ = 0, doneQ = 0) }
+                val ownPickEntry = SubjectEntry(name = "__own_pick__", totalQ = 0, doneQ = 0)
                 val gridItems: List<SubjectEntry?> =
                     orderedSubjects +
                     (if (showOwnCard && pickedOpt != null) listOf<SubjectEntry?>(ownPickEntry) else emptyList()) +
@@ -1620,13 +1616,14 @@ fun SubjectListScreen(
                 if (mode == StudyMode.QUIZ) {
                     // ── Quiz: QBank-ধাঁচের ৩-কলাম গ্রিড (2026-12-05) — সাদা কার্ড,
                     // কার্ড-ভরা আইকন + বিষয়ের নাম। ট্যাপ/বাছাই আচরণ আগের মতোই। ──
-                    LazyVerticalGrid(
-                        columns               = GridCells.Fixed(3),
-                        modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement   = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(gridItems) { subject ->
+                    // NAV-FIX: নেস্টেড গ্রিড নয় — বাইরের LazyColumn-এর সারি (৩টা করে কার্ড)
+                    itemsIndexed(gridItems.chunked(3)) { _, rowSubjects ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSubjects.forEach { subject ->
+                                Box(Modifier.weight(1f)) {
                             when {
                                 subject == null -> OwnSubjectAddCard(
                                     modifier = Modifier,
@@ -1649,9 +1646,13 @@ fun SubjectListScreen(
                                     }
                                 )
                             }
+                                } // Box
+                            }
+                            repeat(3 - rowSubjects.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                } else {
+                } else item {
+                val config = LocalConfiguration.current
                 // ── কলাম সংখ্যা সাবজেক্ট-সংখ্যা অনুযায়ী অটো — বেশি সাবজেক্ট হলে
                 // বেশি কলাম (নাহলে row বেড়ে কার্ড অতিরিক্ত চ্যাপ্টা/সরু হয়ে যেত) ──
                 val columns = when {
@@ -1740,7 +1741,6 @@ fun SubjectListScreen(
                 }
                 }
             }
-        }
 
         // ── QBank subject list — banner ad ──
         if (mode == StudyMode.QBANK && displaySubjects.isNotEmpty()) {
@@ -3118,19 +3118,21 @@ fun SubTopicListScreen(
                     }
                 }
             } else if (paperGrid) {
-                item {
-                    LazyVerticalGrid(
-                        columns               = GridCells.Fixed(2),
-                        modifier              = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement   = Arrangement.spacedBy(8.dp)
+                // NAV-FIX: নেস্টেড গ্রিড নয় — বাইরের LazyColumn-এর সারি (২টা করে কার্ড)
+                itemsIndexed(visibleSubTopics.chunked(2)) { _, rowTopics ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(visibleSubTopics) { _, st ->
-                            QBankPaperCard(st, compact = true, onClick = {
-                                com.hanif.smartstudy.util.QBankTypeScope.part = tabPart
-                                onSubTopic(st.name)
-                            })
+                        rowTopics.forEach { st ->
+                            Box(Modifier.weight(1f)) {
+                                QBankPaperCard(st, compact = true, onClick = {
+                                    com.hanif.smartstudy.util.QBankTypeScope.part = tabPart
+                                    onSubTopic(st.name)
+                                })
+                            }
                         }
+                        if (rowTopics.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             } else {
@@ -3142,14 +3144,15 @@ fun SubTopicListScreen(
                 }
             }
         } else if (isQBank) {
-            item {
-                LazyVerticalGrid(
-                    columns            = GridCells.Fixed(2),
-                    modifier           = Modifier.heightIn(max = 4000.dp).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement   = Arrangement.spacedBy(8.dp)
+            // NAV-FIX: নেস্টেড গ্রিড নয় — বাইরের LazyColumn-এর সারি (২টা করে কার্ড)
+            itemsIndexed(visibleSubTopics.chunked(2)) { rowIdx, rowTopics ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(visibleSubTopics) { idx, st ->
+                    rowTopics.forEachIndexed { colIdx, st ->
+                        val idx = rowIdx * 2 + colIdx
+                        Box(Modifier.weight(1f)) {
                         QBankTopicCard(
                             st = st,
                             serialNo = idx + 1,
@@ -3162,7 +3165,9 @@ fun SubTopicListScreen(
                             reviewPct = if (isAdmin) reviewProgress[st.topicId]?.pct else null,
                             isCached = st.topicId.isNotBlank() && cachedTopicIds.contains(st.topicId)
                         )
+                        } // Box
                     }
+                    if (rowTopics.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         } else {

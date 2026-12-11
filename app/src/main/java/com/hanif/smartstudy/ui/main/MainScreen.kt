@@ -35,6 +35,7 @@ import com.hanif.smartstudy.util.toDeepLinkAction
 import com.hanif.smartstudy.viewmodel.ChallengeViewModel
 import com.hanif.smartstudy.viewmodel.MenuViewModel
 import com.hanif.smartstudy.viewmodel.QuizViewModel
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 enum class BottomTab(val icon: String, val label: String) {
@@ -147,10 +148,11 @@ fun MainScreen(
     val qbankViewModel : QuizViewModel = viewModel(key = "qbank_vm")
     val studyViewModel : QuizViewModel = viewModel(key = "study_vm")
     val menuViewModel       : MenuViewModel       = viewModel()
-    val challengeViewModel  : ChallengeViewModel  = viewModel()
-    val battleViewModel     : com.hanif.smartstudy.viewmodel.WeekendBattleViewModel = viewModel()
-    val challengeState by challengeViewModel.state.collectAsState()
-    val pendingInvites = challengeState.pendingInvites.size
+    // NAV-FIX: Challenge/Battle VM অ্যাপ-শুরুতেই বানানো হতো (ChallengeViewModel.init
+    // তখন পুরো কনটেন্ট লোড করত) — এখন শুধু CHALLENGE ট্যাবে প্রথম ঢুকলে বানানো হয়
+    // (নিচে BottomTab.CHALLENGE শাখায়)। pendingInvites কোথাও ব্যবহৃত হতো না, তাই
+    // challengeState-এর পুরো collect-ও তোলা হলো — MainScreen আর Challenge-এর
+    // প্রতিটা state-বদলে আবার আঁকা হয় না।
 
     // PERF: শুধু Quiz মোডই চালুতে init — QBank/Study মোড প্রথম ট্যাব-ঢোকায়
     // lazy-init হবে (নইলে অ্যাপ খুলতেই তিনটা তালিকাই একসাথে বানানো হতো)।
@@ -164,15 +166,16 @@ fun MainScreen(
     // সংখ্যা ফোনে আসত না। version নতুন হলেই sync+rebuild হবে
     // (দেখো QuizViewModel.onQBankTabEntered)। ──
     LaunchedEffect(currentTab) {
-        // PERF (lazy-init): QBank/Study প্রথমবার ট্যাবে ঢুকলেই mode set হয় —
+        // PERF (lazy-init): QBank প্রথমবার ট্যাবে ঢুকলেই mode set হয় —
         // তার আগে ওই VM-এর তালিকা বানানো হয় না।
         if (currentTab == BottomTab.QBANK) {
             if (qbankViewModel.mode != StudyMode.QBANK) qbankViewModel.setMode(StudyMode.QBANK)
             else qbankViewModel.onQBankTabEntered()
         }
-        if (currentTab == BottomTab.STUDY && studyViewModel.mode != StudyMode.STUDY) {
-            studyViewModel.setMode(StudyMode.STUDY)
-        }
+        // NAV-FIX: STUDY ট্যাবে শুধু ভিডিও স্ক্রিন (StudyVideoScreen) — Study
+        // সাবজেক্ট-তালিকা সেখানে দেখায় না, তাই ট্যাবে ঢুকলে আর setMode(STUDY)
+        // চলে না। যেই জায়গায় সত্যিই Study সাবজেক্ট লাগে (deep-link/focus/
+        // typing) সেখান থেকে ensureMode(STUDY) ডাকা হয়।
         if (currentTab == BottomTab.QUIZ && quizViewModel.mode != StudyMode.QUIZ) {
             quizViewModel.setMode(StudyMode.QUIZ)
         }
@@ -251,6 +254,7 @@ fun MainScreen(
             }
             DeepLinkAction.Type.STUDY      -> {
                 currentTab = BottomTab.STUDY
+                studyViewModel.ensureMode(StudyMode.STUDY)
                 action.questionId?.let { studyViewModel.navigateToQuestion(it) }
                 // ── Study Nav Phase 6: "একসাথে পড়বি?" আমন্ত্রণ → সরাসরি ওই Topic-এ ──
                 val dlSubject = action.subject
@@ -265,7 +269,7 @@ fun MainScreen(
                 if (!qid.isNullOrBlank()) {
                     when (action.tab?.lowercase()) {
                         "qbank" -> { currentTab = BottomTab.QBANK; qbankViewModel.navigateToQuestion(qid) }
-                        "study" -> { currentTab = BottomTab.STUDY; studyViewModel.navigateToQuestion(qid) }
+                        "study" -> { currentTab = BottomTab.STUDY; studyViewModel.ensureMode(StudyMode.STUDY); studyViewModel.navigateToQuestion(qid) }
                         else    -> { currentTab = BottomTab.QUIZ;  quizViewModel.navigateToQuestion(qid) }
                     }
                 } else {
@@ -281,6 +285,7 @@ fun MainScreen(
             }
             DeepLinkAction.Type.FOCUS      -> {
                 currentTab = BottomTab.STUDY
+                studyViewModel.ensureMode(StudyMode.STUDY)
                 action.subject?.let { studyViewModel.navigateToSubject(it) }
             }
             DeepLinkAction.Type.NONE       -> {}
@@ -343,6 +348,8 @@ fun MainScreen(
     // ইন্টারসেপ্ট হবে — বাকি সব জায়গার মতোই সেম আচরণ। ──
     var pendingTypingNudge by remember { mutableStateOf(false) }
     fun openTypingWithFocusCheck() {
+        // NAV-FIX: Typing-এর ফোকাস-কার্ডে Study সাবজেক্ট লাগে — এখানেই নিশ্চিত করা হয়
+        studyViewModel.ensureMode(StudyMode.STUDY)
         if (focusState.isEffectivelyActive() &&
             focusState.subject != com.hanif.smartstudy.focus.FocusModeConfig.TYPING_FOCUS_SUBJECT) {
             pendingTypingNudge = true
@@ -360,7 +367,11 @@ fun MainScreen(
     }
     // ── Study সাবজেক্টের তালিকা — এখন টাইপিং স্ক্রিনের নিজস্ব "🎯 আজ ফোকাস" কার্ডেও লাগে,
     // তাই showFocusModeInfo ব্লকের বদলে এখানে একবারই collect করা হচ্ছে ──
-    val studyStateForFocus by studyViewModel.state.collectAsStateWithLifecycle()
+    // NAV-FIX: আগে study VM-এর পুরো state collect হতো — প্রতিটা বদলে MainScreen
+    // আবার আঁকা হতো। এখন শুধু সাবজেক্ট-নামের তালিকা শোনা হয় (typing/focus-এ এটাই লাগে)।
+    val focusStudySubjectNames by studyViewModel.state
+        .map { it.subjects.map { s -> s.name } }
+        .collectAsStateWithLifecycle(emptyList())
     if (showModeSelect) {
         com.hanif.smartstudy.ui.typing.TypingModeSelectScreen(
             onBack = { showModeSelect = false },
@@ -393,7 +404,7 @@ fun MainScreen(
             onOpenNormalTyping = { showTyping = false; showNormalTyping = true },
             onOpenSmartTyping = { showTyping = false; showSmartTyping = true },
             onOpenExamTyping = { showTyping = false; showExamTyping = true },
-            focusStudySubjects = studyStateForFocus.subjects.map { it.name }
+            focusStudySubjects = focusStudySubjectNames
         )
         return
     }
@@ -424,7 +435,7 @@ fun MainScreen(
     }
     if (showFocusModeInfo) {
         com.hanif.smartstudy.focus.FocusModeInfoScreen(
-            subjects = listOf(com.hanif.smartstudy.focus.FocusModeConfig.TYPING_FOCUS_SUBJECT) + studyStateForFocus.subjects.map { it.name },
+            subjects = listOf(com.hanif.smartstudy.focus.FocusModeConfig.TYPING_FOCUS_SUBJECT) + focusStudySubjectNames,
             onBack   = { showFocusModeInfo = false }
         )
         return
@@ -502,7 +513,7 @@ fun MainScreen(
                             quizViewModel.openMockZone(StudyMode.QUIZ)
                         }
                     },
-                    onOpenFocusMode = { showFocusModeInfo = true },
+                    onOpenFocusMode = { studyViewModel.ensureMode(StudyMode.STUDY); showFocusModeInfo = true },
                     onOpenAiChat    = { showAiChat = true },
                     onOpenViva      = { showViva = true },
                     challengesEnabled = menuState.challengesEnabled,
@@ -603,7 +614,12 @@ fun MainScreen(
                     quizViewModel  = quizViewModel,
                     onOpenMenuPage = { page -> menuInitialPage = page; currentTab = BottomTab.MENU }
                 )
-                BottomTab.CHALLENGE -> ChallengeZone(vm = challengeViewModel, battleVm = battleViewModel)
+                BottomTab.CHALLENGE -> {
+                    // NAV-FIX: Challenge/Battle VM শুধু এই ট্যাবে প্রথম ঢুকলে বানানো হয়
+                    val challengeViewModel: ChallengeViewModel = viewModel()
+                    val battleViewModel: com.hanif.smartstudy.viewmodel.WeekendBattleViewModel = viewModel()
+                    ChallengeZone(vm = challengeViewModel, battleVm = battleViewModel)
+                }
                 BottomTab.MENU  -> MenuScreen(
                     vm                   = menuViewModel,
                     onLogout             = onLogout,
@@ -615,6 +631,7 @@ fun MainScreen(
                     onRoutineItemHighlighted = { pendingRoutineItemId = null },
                     onOpenStudy = { subject, subTopic ->
                         currentTab = BottomTab.STUDY
+                        studyViewModel.ensureMode(StudyMode.STUDY)
                         studyViewModel.navigateToSubject(subject)
                         if (subTopic.isNotBlank()) studyViewModel.navigateToSubTopic(subTopic)
                     },
@@ -641,6 +658,7 @@ fun MainScreen(
                     showModeSelect = true
                 } else {
                     currentTab = BottomTab.STUDY
+                    studyViewModel.ensureMode(StudyMode.STUDY)
                     studyViewModel.navigateToSubject(fs.subject)
                 }
                 focusWarning = null
@@ -657,6 +675,7 @@ fun MainScreen(
                     showModeSelect = true
                 } else {
                     currentTab = BottomTab.STUDY
+                    studyViewModel.ensureMode(StudyMode.STUDY)
                     studyViewModel.navigateToSubject(focusState.subject)
                 }
                 pendingFocusNudgeTab = null
@@ -677,6 +696,7 @@ fun MainScreen(
             subject   = focusState.subject,
             onResume  = {
                 currentTab = BottomTab.STUDY
+                studyViewModel.ensureMode(StudyMode.STUDY)
                 studyViewModel.navigateToSubject(focusState.subject)
                 pendingTypingNudge = false
             },

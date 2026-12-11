@@ -44,9 +44,17 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
     private val _extra = MutableStateFlow(HistoryExtra())
     val extra: StateFlow<HistoryExtra> = _extra
 
+    // ── NAV-FIX: History-তে ঢুকলেই ৪টা Room aggregate আবার চলত (init-ও ডাকত —
+    // প্রথম ঢোকায় দুইবার)। এখন সর্বোচ্চ ১ মিনিটে একবার; তার ভেতরে ফিরে এলে
+    // আগের হিসাবই দেখায়। টেস্টের তালিকা আলাদা Flow (history) দিয়ে এমনিতেই টাটকা থাকে। ──
+    private var lastRefreshAtMs = 0L
+
     init { refresh() }
 
     fun refresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshAtMs < 60_000L) return
+        lastRefreshAtMs = now
         viewModelScope.launch {
             val stats  = repo.getStudyStats()
             val goal   = repo.getGoalProgress()

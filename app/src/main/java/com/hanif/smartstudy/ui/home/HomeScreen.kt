@@ -32,6 +32,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
@@ -237,32 +238,38 @@ fun HomeScreen(
             }
         }
 
-        Column(
+        // ── NAV-FIX: আগে eager Column(verticalScroll) — পুরো হোম একসাথে আঁকা হতো।
+        // এখন LazyColumn — শুধু দেখা যাওয়া সেকশনই আঁকে; হেডার (HomeStudentCard)
+        // আগের মতোই ওপরে স্থির থাকে, নতুন প্রশ্নপত্র/দুর্বল টপিক ফেরত আসেনি ──
+        LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            state.error?.let { ErrorBanner(it) }
+            state.error?.let { item { ErrorBanner(it) } }
 
-            HomeMyStudySection(
-                state    = state,
-                onRecent = openRecent,
-                onSaved  = { onOpenMenuPage("bookmarks") },
-                onWrong  = { onOpenMenuPage("wrongreview") }
-            )
-            HomePracticeSection(
-                state       = state,
-                onModelTest = { onOpenMockTest(true) },
-                onTyping    = onOpenTyping,
-                onHistory   = { onOpenMenuPage("testhistory") }
-            )
+            item {
+                HomeMyStudySection(
+                    state    = state,
+                    onRecent = openRecent,
+                    onSaved  = { onOpenMenuPage("bookmarks") },
+                    onWrong  = { onOpenMenuPage("wrongreview") }
+                )
+            }
+            item {
+                HomePracticeSection(
+                    state       = state,
+                    onModelTest = { onOpenMockTest(true) },
+                    onTyping    = onOpenTyping,
+                    onHistory   = { onOpenMenuPage("testhistory") }
+                )
+            }
 
-            AdBannerPlaceholder()
+            item { AdBannerPlaceholder() }
 
-            Spacer(Modifier.height(8.dp))
+            item { Spacer(Modifier.height(8.dp)) }
         }
     }
 

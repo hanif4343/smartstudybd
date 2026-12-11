@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalContext
 import com.hanif.smartstudy.data.model.*
-import com.hanif.smartstudy.util.SessionManager
 import com.hanif.smartstudy.viewmodel.QuizViewModel
 
 /**
@@ -66,7 +65,9 @@ fun CoreScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val ctx   = LocalContext.current
-    val currentUser = remember { SessionManager(ctx).getCurrentUser() }
+    // ── NAV-FIX: লগইন-করা ইউজার VM-এ একবার শুনে রাখা হয় (QuizViewModel.currentUser) —
+    // এখানে প্রতিবার ঢুকলে runBlocking getCurrentUser() আর চলে না ──
+    val currentUser by viewModel.currentUser.collectAsState()
 
     // ── FirebaseDataService/GasContentService-এ ব্যবহৃত sheet key — capitalized,
     // ঠিক QuizViewModel.reportQuestion()-এ ব্যবহৃত mapping-এর মতোই ──
@@ -117,16 +118,13 @@ fun CoreScreen(
         if (mode == StudyMode.STUDY && subj != null && topic != null) revisionStore.recordVisit(subj, topic)
     }
     // ── Phase 5: Study Topic-লিস্টে প্রতিটা Topic-এর স্ট্যাটাস-ব্যাজ (Weak/Strong/Needs Revision...) ──
+    // NAV-FIX: হিসাব VM-এ ক্যাশে (topicStatusesFor) — ট্যাব বদলে ফিরে এলে
+    // একই সাবজেক্ট+প্রগ্রেসে Room aggregate আবার চলে না
     var topicStatuses by remember { mutableStateOf<Map<String, StudyTopicStatus>>(emptyMap()) }
     LaunchedEffect(mode, state.navPath.subject, state.subTopics) {
         val subj = state.navPath.subject
         if (mode == StudyMode.STUDY && subj != null && state.navPath.subTopic == null && state.subTopics.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            val entries = revisionStore.load().filter { it.subject == subj }.associateBy { it.topic }
-            topicStatuses = state.subTopics.filter { !it.isModelTest }.associate { st ->
-                val (att, cor) = viewModel.topicStats(subj, st.name)
-                st.name to computeTopicStatus(entries[st.name], att, cor, now)
-            }
+            topicStatuses = viewModel.topicStatusesFor(subj, state.subTopics)
         } else if (state.navPath.subject == null) {
             topicStatuses = emptyMap()
         }
@@ -329,7 +327,6 @@ fun CoreScreen(
                 subject        = state.navPath.subject ?: "",
                 subTopic       = state.navPath.subTopic ?: "",
                 questions      = state.questions,
-                timerSec       = 0,
                 totalTime      = state.totalTimeSec,
                 answered       = state.answeredCount,
                 currentPage    = state.currentPage,
@@ -510,7 +507,6 @@ fun CoreScreen(
                 subject             = state.navPath.subject ?: "",
                 subTopic            = state.navPath.subTopic ?: "",
                 questions           = state.questions,
-                timerSec            = state.timerSec,
                 totalTime           = state.totalTimeSec,
                 answered            = state.answeredCount,
                 currentPage         = state.currentPage,
@@ -633,6 +629,7 @@ fun CoreScreen(
                 audienceLabel = com.hanif.smartstudy.util.AudienceFilter.audienceGroupLabel(currentUser),
                 onOpenQBankTopicManager = openQBankManager,
                 mode       = state.mode,
+                viewModel  = viewModel,
                 subjects   = state.qbankInstitutions,
                 weakTopics = emptyList(),
                 isReorderMode   = state.isReorderMode,
@@ -745,6 +742,7 @@ fun CoreScreen(
                 audienceLabel = com.hanif.smartstudy.util.AudienceFilter.audienceGroupLabel(currentUser),
                 onOpenQBankTopicManager = openQBankManager,
                 mode       = state.mode,
+                viewModel  = viewModel,
                 subjects   = state.qbankYears,
                 weakTopics = emptyList(),
                 isReorderMode   = state.isReorderMode,
@@ -792,6 +790,7 @@ fun CoreScreen(
                 audienceLabel = com.hanif.smartstudy.util.AudienceFilter.audienceGroupLabel(currentUser),
                 onOpenQBankTopicManager = openQBankManager,
                 mode       = state.mode,
+                viewModel  = viewModel,
                 subjects   = state.qbankPosts,
                 weakTopics = emptyList(),
                 isReorderMode   = state.isReorderMode,
@@ -903,6 +902,7 @@ fun CoreScreen(
                 audienceLabel = com.hanif.smartstudy.util.AudienceFilter.audienceGroupLabel(currentUser),
                 onOpenQBankTopicManager = openQBankManager,
                 mode       = state.mode,
+                viewModel  = viewModel,
                 subjects   = state.subjects,
                 weakTopics = state.weakTopics,
                 isLoading  = state.isLoading,

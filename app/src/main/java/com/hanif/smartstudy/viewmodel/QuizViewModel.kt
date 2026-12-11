@@ -13,6 +13,9 @@ import com.hanif.smartstudy.data.model.*
 import com.hanif.smartstudy.data.repository.ContentRepository
 import com.hanif.smartstudy.data.repository.DataState
 import com.hanif.smartstudy.data.remote.ApiResult
+import com.hanif.smartstudy.ui.quiz.StudyRevisionStore
+import com.hanif.smartstudy.ui.quiz.StudyTopicStatus
+import com.hanif.smartstudy.ui.quiz.computeTopicStatus
 import com.hanif.smartstudy.util.SessionManager
 import com.hanif.smartstudy.util.AudienceFilter.filterForUser
 import com.hanif.smartstudy.util.AudienceFilter.forUser
@@ -209,6 +212,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         private const val XP_PER_CORRECT_MCQ     = 2
         private const val XP_PER_CORRECT_WRITTEN = 3
         const val PAGE_SIZE = 50   // প্রতি পৃষ্ঠায় প্রশ্নের সংখ্যা
+        // ── NAV-FIX: QBank ট্যাবে ঢোকার manifest-যাচাই সর্বোচ্চ ১৫ মিনিটে একবার
+        // (শেষ সফল যাচাই থেকে) — প্রতিবার ঢুকলে চেক নয় ──
+        private const val QBANK_TAB_CHECK_MIN_GAP_MS = 15 * 60 * 1000L
     }
 
 
@@ -368,6 +374,33 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     private var timerJob: Job? = null
 
+    // ── NAV-FIX (টেস্ট টাইমার): আগে প্রতি সেকেন্ডে পুরো QuizUiState বদলাতো,
+    // তাই CoreScreen/PaginatedTestScreen পুরো আবার আঁকা হতো। এখন টিক শুধু এই
+    // আলাদা Flow-তে — ঘড়ির লেখাটাই শুধু আপডেট হয়, বাকি স্ক্রিন নয়।
+    // state.timerSec এখন শুধু শুরু/শেষের স্ন্যাপশট (submit-এর elapsed হিসাবের জন্য)। ──
+    private val _timerSecFlow = MutableStateFlow(0)
+    val timerSecFlow: StateFlow<Int> = _timerSecFlow.asStateFlow()
+
+    // ── NAV-FIX: লগইন-করা ইউজার একবার VM-এ শুনে রাখা — CoreScreen-এ প্রতিবার
+    // ঢুকলে runBlocking getCurrentUser() আর চলে না (composition থেকে সরানো) ──
+    private val _currentUser = MutableStateFlow<User?>(null)
+    val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
+
+    // ── NAV-FIX (Study টপিক-স্ট্যাটাস): CoreScreen-এ প্রতিবার ঢুকলে প্রতিটা
+    // টপিকের জন্য Room aggregate চলত। এখন VM-এ ক্যাশে — একই সাবজেক্ট+প্রগ্রেসে
+    // আবার ঢুকলে Room-এ হাতই দেওয়া হয় না; প্রগ্রেস বদলালে কী বদলায় বলে আবার হিসাব হয় ──
+    private val revisionStore by lazy { StudyRevisionStore(getApplication()) }
+    private var topicStatusCacheKey: Any? = null
+    private var topicStatusCache: Map<String, StudyTopicStatus> = emptyMap()
+
+    // ── NAV-FIX (তালিকার সাজানো/ফিল্টার): SubjectListScreen-এর remember
+    // composition ছাড়লেই মুছে যেত, তাই প্রতিবার ঢুকলে আবার ফিল্টার+সর্ট হতো।
+    // এখন VM-এ ক্যাশে — ইনপুট একই থাকলে আগের বানানো লিস্টই ফেরত যায় ──
+    private var displaySubjectsCacheKey: Any? = null
+    private var displaySubjectsCache: List<SubjectEntry> = emptyList()
+    private var categoryPapersCacheKey: Any? = null
+    private var categoryPapersCache: List<Pair<SubjectEntry, SubTopicEntry>> = emptyList()
+
     // ── FIX (টাইমআউটে/পেজ বদলালে রেজাল্ট ফাঁকা + উত্তর হারিয়ে যাওয়া): প্রশ্ন ৫০টা করে পেজে
     // লোড হয় আর goToPage() প্রতিবার লিস্ট নতুন (Unanswered) প্রশ্ন দিয়ে বদলে দিত — ফলে আগের
     // পেজের উত্তর হারাত, answeredCount ০ হতো আর টাইমারও নতুন করে শুরু হতো। এখন উত্তরগুলো
@@ -446,6 +479,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             session.answerFeedbackFlow().collect { fb ->
                 _state.update { it.copy(answerFeedback = fb) }
             }
+        }
+        viewModelScope.launch {
+            session.currentUserFlow().collect { _currentUser.value = it }
         }
     }
 
@@ -548,6 +584,15 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** NAV-FIX: মোড নিশ্চিত করো — ইতিমধ্যে সেই মোডে থাকলে কিছুই নয়
+     *  (setMode-এর মতো আবার লোড নয়); না থাকলে setMode() দিয়ে বদলাও।
+     *  Study ভিডিও ট্যাবে ঢুকলে আর setMode(STUDY) চলে না — শুধু যেই
+     *  জায়গায় সত্যিই Study সাবজেক্ট লাগে (deep-link/focus/typing)
+     *  সেখান থেকেই এটা ডাকা হয়। */
+    fun ensureMode(mode: StudyMode) {
+        if (_state.value.mode != mode) setMode(mode)
+    }
+
     /** Repository-তে সংরক্ষিত QBank sync অবস্থা UI state-এ তোলা */
     fun refreshQBankSyncStatus() {
         val s = repo.qbankSyncStatus()
@@ -574,18 +619,24 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     fun onQBankTabEntered() {
         if (_state.value.mode != StudyMode.QBANK) return
         refreshQBankSyncStatus()
+        // ── NAV-FIX: প্রতিবার ঢুকলে manifest যাচাই নয় — শেষ সফল যাচাই থেকে
+        // ১৫ মিনিটের মধ্যে আবার ঢুকলে চেক বাদ; ব্যর্থ হলে টাটকা ধরা হয় না,
+        // পরের ঢোকায় আবার retry হবে। চেক নীরবে ব্যাকগ্রাউন্ডে চলে — qbankSyncing
+        // টগল নয়, তালিকা নতুন ডেটা এলে নিজেই আপডেট হয়। ──
+        if (System.currentTimeMillis() - prefs.getLong("qbank_tab_check_ok_ms", 0L) < QBANK_TAB_CHECK_MIN_GAP_MS) return
         if (qbankTabSyncJob?.isActive == true) return
         qbankTabSyncJob = viewModelScope.launch {
-            _state.update { it.copy(qbankSyncing = true) }
             try {
                 if (repo.syncQBankIfManifestNewer()) {
                     rebuildCurrentTopLevelList()
                 }
+                // manifest যাচাই সফল (নতুন ডেটা এসেছে বা আগেই টাটকা) —
+                // lastError না থাকলেই সফল ধরা হয় (ব্যর্থতায় recordSyncError বসে)
+                if (repo.qbankSyncStatus().lastError == null) {
+                    prefs.edit().putLong("qbank_tab_check_ok_ms", System.currentTimeMillis()).apply()
+                }
             } catch (e: Exception) {
                 Log.w("QuizVM", "onQBankTabEntered sync failed: ${e.message}")
-            } finally {
-                _state.update { it.copy(qbankSyncing = false) }
-                refreshQBankSyncStatus()
             }
         }
     }
@@ -958,6 +1009,90 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     /** Study Nav Phase 5 — Topic-এর (attempted, correct), Topic-status হিসাবের জন্য */
     suspend fun topicStats(subject: String, topic: String): Pair<Int, Int> =
         runCatching { repo.getTopicStatsAllModes(subject, topic) }.getOrDefault(0 to 0)
+
+    /**
+     * ── NAV-FIX: Study টপিক-লিস্টের স্ট্যাটাস-ব্যাজ (Weak/Strong/Needs Revision)।
+     * আগে CoreScreen-এ প্রতিবার ঢুকলে প্রতিটা টপিকের জন্য Room aggregate চলত।
+     * এখন VM-এ ক্যাশে — একই সাবজেক্ট + একই প্রগ্রেসে আবার ঢুকলে Room-এ হাতই
+     * দেওয়া হয় না; কোনো টপিকের প্রগ্রেস বদলালে (উত্তর দিলে) কী বদলায় বলে আবার হিসাব হয়। */
+    suspend fun topicStatusesFor(subject: String, topics: List<SubTopicEntry>): Map<String, StudyTopicStatus> {
+        val key = subject to topics.filter { !it.isModelTest }.map { it.name to it.progressPct }
+        if (key == topicStatusCacheKey) return topicStatusCache
+        val now = System.currentTimeMillis()
+        val entries = runCatching { revisionStore.load() }.getOrDefault(emptyList())
+            .filter { it.subject == subject }.associateBy { it.topic }
+        val map = topics.filter { !it.isModelTest }.associate { st ->
+            val (att, cor) = topicStats(subject, st.name)
+            st.name to computeTopicStatus(entries[st.name], att, cor, now)
+        }
+        topicStatusCacheKey = key
+        topicStatusCache = map
+        return map
+    }
+
+    /**
+     * ── NAV-FIX: SubjectListScreen-এর সাজানো+ফিল্টার করা সাবজেক্ট লিস্ট।
+     * লজিক আগের remember ব্লকের হুবহু — শুধু VM-এ ক্যাশে, যাতে ট্যাব বদলে
+     * ফিরে এলে (remember মুছে গেলেও) ইনপুট একই থাকলে আবার ফিল্টার+সর্ট না হয়। */
+    fun cachedDisplaySubjects(
+        categorySubjects: List<SubjectEntry>,
+        qbankSearchQuery: String,
+        sortChoice: com.hanif.smartstudy.util.QBankSort,
+        qbankPinEnabled: Boolean,
+        selectedExamCategory: String,
+        showQBankFilterBar: Boolean,
+        isAdmin: Boolean,
+        isReorderMode: Boolean,
+        qbankFilterMode: com.hanif.smartstudy.data.model.QBankFilterMode
+    ): List<SubjectEntry> {
+        val key = listOf(categorySubjects, qbankSearchQuery, sortChoice, qbankPinEnabled,
+            selectedExamCategory, showQBankFilterBar, isAdmin, isReorderMode, qbankFilterMode)
+        if (key == displaySubjectsCacheKey) return displaySubjectsCache
+        var list = categorySubjects
+        if (showQBankFilterBar && !(isAdmin && isReorderMode)) {
+            if (qbankSearchQuery.isNotBlank() && selectedExamCategory == com.hanif.smartstudy.util.QBankCategory.GRADE) {
+                list = list.filter { it.name.contains(qbankSearchQuery, ignoreCase = true) }
+            }
+            list = com.hanif.smartstudy.util.QBankSortStore.apply(
+                list, sortChoice,
+                name = { it.name }, subNames = { e -> e.subTopics.map { st -> st.name } },
+                totalQ = { it.totalQ }, progressPct = { it.progressPct },
+                years = { it.years },
+                addedRank = { e -> e.subTopics.maxOfOrNull { it.addedRank } ?: 0L }
+            )
+            // 📌 পিন-করা পদবী সবার আগে (সাজানো/সার্চের পরেও) — ক্যাটাগরি অনুযায়ী আলাদা
+            if (qbankPinEnabled) list = com.hanif.smartstudy.util.QBankPinStore.apply(selectedExamCategory, list) { it.name }
+        }
+        displaySubjectsCacheKey = key
+        displaySubjectsCache = list
+        return list
+    }
+
+    /**
+     * ── NAV-FIX: QBank ক্যাটাগরি-হোমের ভেতরের প্রশ্নপত্র লিস্ট (MCQ/লিখিত)।
+     * লজিক আগের remember ব্লকের হুবহু — শুধু VM-এ ক্যাশে, ট্যাব বদলে ফিরে
+     * এলে flatMap+sort আবার না হয়। */
+    fun cachedCategoryPapers(
+        categorySubjects: List<SubjectEntry>,
+        categoryOpen: Boolean
+    ): List<Pair<SubjectEntry, SubTopicEntry>> {
+        val key = categorySubjects to categoryOpen
+        if (key == categoryPapersCacheKey) return categoryPapersCache
+        val list = if (categoryOpen) categorySubjects.flatMap { post ->
+            // hasQuestions() = isModelTest || totalQ > 0 — SubjectListScreen-এর
+            // private এক্সটেনশন এখানে চলে না, তাই সংজ্ঞাটা সরাসরি লেখা
+            post.subTopics.filter { (it.isModelTest || it.totalQ > 0) && it.paperType >= 0 }.map { post to it }
+        }.sortedWith(
+            // সর্বশেষ যোগ করা প্রশ্নপত্র সবার উপরে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
+            compareByDescending<Pair<SubjectEntry, SubTopicEntry>> { it.second.addedRank }
+                .thenByDescending {
+                    com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+                }.thenBy { it.second.paperInst }.thenBy { it.first.name }
+        ) else emptyList()
+        categoryPapersCacheKey = key
+        categoryPapersCache = list
+        return list
+    }
 
     /** Study Nav Phase 4 — বর্তমান Topic-এ মোট কয়টা প্রশ্ন ভুল (Quiz+QBank+Study) */
     suspend fun topicWrongCount(subject: String, topic: String): Int =
@@ -2731,6 +2866,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     fun submitQuiz() {
         timerJob?.cancel()
+        _timerSecFlow.value = 0
 
         // ── On Submission: জমানো উত্তরগুলো এখন apply করো (টাইমার শেষে অটো-সাবমিটেও যেন না হারায়) ──
         val pending = _state.value.pendingMcqSelections
@@ -2767,7 +2903,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             pageQs.all { p -> quizAllItems.any { it.sourceKey() == p.sourceKey() } }
         val questions = if (usePaged) quizAllItems.map { b -> answerStore[b.sourceKey()] ?: b } else pageQs
         val totalTime  = _state.value.totalTimeSec
-        val elapsed    = totalTime - _state.value.timerSec
+        val elapsed    = totalTime - _timerSecFlow.value
         var correct = 0; var wrong = 0; var skipped = 0; var recorded = 0
         val subjectMap = mutableMapOf<String, SubjectScore>()
         val reviewItems = ArrayList<ResultReviewItem>()
@@ -3005,13 +3141,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val totalSec = questionCount * 60
         answerStore.clear()   // নতুন কুইজ শুরু — আগের কুইজের জমানো উত্তর বাদ
         timerJob?.cancel()
+        _timerSecFlow.value = totalSec
         _state.update { it.copy(timerSec = totalSec, totalTimeSec = totalSec, isQuizActive = true, pendingMcqSelections = emptyMap()) }
         timerJob = viewModelScope.launch {
-            while (isActive && _state.value.timerSec > 0) {
+            // ── NAV-FIX: টিক শুধু _timerSecFlow-এ — পুরো QuizUiState আর
+            // প্রতি সেকেন্ডে বদলায় না, তাই স্ক্রিনও প্রতি সেকেন্ডে আবার আঁকা হয় না ──
+            var remaining = totalSec
+            while (isActive && remaining > 0) {
                 delay(1000)
-                _state.update { it.copy(timerSec = (it.timerSec - 1).coerceAtLeast(0)) }
+                remaining = (remaining - 1).coerceAtLeast(0)
+                _timerSecFlow.value = remaining
             }
-            if (_state.value.timerSec <= 0 && _state.value.isQuizActive) submitQuiz()
+            if (remaining <= 0 && _state.value.isQuizActive) submitQuiz()
         }
     }
 
