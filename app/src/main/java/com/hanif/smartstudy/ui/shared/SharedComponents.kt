@@ -329,6 +329,10 @@ fun QuestionCard(
     // ── Ctrl+E — এডিট মেনু (প্রশ্ন/অপশন/উত্তর...) কিবোর্ড থেকে খোলা (শুধু admin) ──
     openEditMenuSignal: Boolean = false,
     onEditMenuConsumed: () -> Unit = {},
+    // ── FIX (মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই) —
+    // false হলে কৌশল/ব্যাখ্যা পড়া যাবে, কিন্তু "+" যোগ বাটন আসবে না। Study (পড়া)
+    // মোডে true থাকে, তাই সেখানে যোগ করা যায়। ──
+    allowAddContent: Boolean = true,
     modifier       : Modifier = Modifier
 ) {
     val isAdminUser = isAdminOverride || currentUser?.isAdmin() == true
@@ -1316,6 +1320,7 @@ fun QuestionCard(
                     questionId  = item.id,
                     questionPreview = item.question,
                     currentUser = currentUser,
+                    allowAdd    = allowAddContent,
                     openSignal  = openTechniqueSignal,
                     onSignalConsumed = onTechniqueSignalConsumed,
                     headerStart = if (aiExplanationFailed) ({
@@ -2390,6 +2395,7 @@ fun UserTechniqueSection(
     questionId  : String,
     currentUser : User?,
     questionPreview : String = "",          // ড্রাফট স্ট্রিপে কোন প্রশ্নের ড্রাফট তা দেখাতে
+    allowAdd    : Boolean = true,           // false হলে "+" যোগ বাটন/ড্রাফট-স্ট্রিপ আসবে না (টেস্ট স্ক্রিন)
     openSignal  : Boolean = false,          // Ctrl+T — ডায়ালগ সরাসরি খোলো
     onSignalConsumed: () -> Unit = {},      // ডায়ালগ বন্ধ হলে সিগন্যাল রিসেট
     headerStart : (@Composable () -> Unit)? = null  // হেডার রো-র বাঁয়ে বসবে (যেমন Explanation ব্যর্থ নোট)
@@ -2411,7 +2417,7 @@ fun UserTechniqueSection(
     var editTarget     by remember { mutableStateOf<UserTechnique?>(null) }
     var linkSource     by remember { mutableStateOf<UserTechnique?>(null) }   // 🔗 সম্পর্কিত-প্রশ্ন ডায়ালগের উৎস টেকনিক
     var linkAutoClose  by remember { mutableStateOf(false) }                   // সেভের পর নিজে থেকে খুললে, প্রস্তাব না থাকলে চুপচাপ বন্ধ
-    LaunchedEffect(openSignal) { if (openSignal && currentUser != null) { editTarget = null; showAddDialog = true } }
+    LaunchedEffect(openSignal) { if (allowAdd && openSignal && currentUser != null) { editTarget = null; showAddDialog = true } }
     var expanded       by remember { mutableStateOf(false) }
     var feedbackMsg    by remember { mutableStateOf<String?>(null) }
 
@@ -2524,8 +2530,9 @@ fun UserTechniqueSection(
             // রিট্রাই আইকন থাকে না (মালিকের নির্দেশ)। ──
 
             // ── "টেকনিক যোগ করুন" টেক্সট বাটনের জায়গায় ছোট "+" আইকন —
-            // ট্যাপ করলে পপআপে ব্যাখ্যা/টেকনিক দুইটাই যোগ করার সুযোগ থাকে ──
-            Surface(
+            // ট্যাপ করলে পপআপে ব্যাখ্যা/টেকনিক দুইটাই যোগ করার সুযোগ থাকে।
+            // টেস্ট স্ক্রিনে (allowAdd=false) বাটনটাই আসে না — মালিকের নির্দেশ। ──
+            if (allowAdd) Surface(
                 onClick  = { showAddDialog = true },
                 shape    = CircleShape,
                 color    = Indigo600.copy(alpha = 0.12f),
@@ -2543,7 +2550,7 @@ fun UserTechniqueSection(
             d.questionId == questionId && d.userId == myPhone && d.text.isNotBlank() &&
                 (d.existingId.isBlank() || techniques.any { it.id == d.existingId })
         }
-        if (!showAddDialog && visibleDrafts.isNotEmpty()) {
+        if (allowAdd && !showAddDialog && visibleDrafts.isNotEmpty()) {
             val d0 = visibleDrafts.first()
             Surface(
                 onClick = {
@@ -3038,7 +3045,9 @@ private fun AddTechniqueDialog(
             colors    = CardDefaults.cardColors(containerColor = cardBg),
             elevation = CardDefaults.cardElevation(8.dp)
         ) {
-            Column(Modifier.padding(20.dp)) {
+            // ── FIX (কিবোর্ডের নিচে সেভ বাটন চাপা পড়া): কনটেন্ট স্ক্রল করা যায় +
+            // imePadding — কিবোর্ড খুললে সেভ বাটনসহ নিচের অংশ উপরে উঠে আসে, ট্যাপ করা যায় ──
+            Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()).imePadding()) {
                 Text(
                     if (existing == null) "✍️ নতুন কনটেন্ট যোগ করুন" else "✏️ সম্পাদনা",
                     fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,

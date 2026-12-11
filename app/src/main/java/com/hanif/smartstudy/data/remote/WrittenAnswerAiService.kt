@@ -226,47 +226,56 @@ object WrittenAnswerAiService {
         // ২০ সেকেন্ডের ভেতরে বাঁধা — আগে সর্বোচ্চ ~১৩০ সেকেন্ড পর্যন্ত চলত।
         // গ্রামার-ধরনের প্রশ্নে (Pronoun-এর "He"-এর মতো ছোট উত্তর) Wikipedia
         // কিছুই যোগ করে না, তাই English টপিকেও গ্রাউন্ডিং বাদ (গণিতে আগেই বাদ)।
+        // ── মালিকের নির্দেশ 2026-12-12: Groq সবার আগে — আগে Wikipedia গ্রাউন্ডিং
+        // Groq-এর আগেই চলত বলে প্রতিটা ব্যাখ্যায় সার্চের সময় যোগ হতো। এখন Groq-কে
+        // প্রথমেই (গ্রাউন্ডিং ছাড়া) চেষ্টা করা হয়; Groq ব্যর্থ হলেই শুধু গ্রাউন্ডিং
+        // এনে Mistral → Cerebras → Gemini চেষ্টা হয়। ──
         return@withContext withTimeoutOrNull(20_000) {
-        // ── 🔎 সার্চ-গ্রাউন্ডিং (মালিকের নির্দেশ): গণিত/English-গ্রামার বাদে বাকি বিষয়ে আগে
-        // Wikipedia (বাংলা, না পেলে ইংরেজি) থেকে তথ্য এনে Groq-কে দেওয়া হয় —
-        // AI নিজের স্মৃতি থেকে সাল/নাম বানাবে না, সার্চের তথ্য সাজিয়ে ব্যাখ্যা লিখবে।
-        // Google Search API ফ্রি নয়, তাই ফ্রি Wikipedia API-ই সার্চের উৎস। ──
-        val grounding = if (isMath || isEnglishTopic(subjectTopic)) null else runCatching {
-            fetchSearchGrounding(question, correctAnswer)
-        }.getOrNull()
-        val trainedPrompt = EXPLANATION_TRAINING + "\n\n" + prompt +
-            if (grounding.isNullOrBlank()) "" else
-                "\n\n=== সার্চ থেকে পাওয়া তথ্য (Wikipedia) ===\n" + grounding +
-                "\n=== তথ্য শেষ ===\nএই তথ্য প্রশ্নের সাথে মিললে এর ভিত্তিতেই ব্যাখ্যা লেখো; " +
-                "তথ্যের বাইরে সাল/নাম/সংখ্যা বানাবে না। তথ্য অপ্রাসঙ্গিক হলে উপেক্ষা করো।"
+        val basePrompt = EXPLANATION_TRAINING + "\n\n" + prompt
         // ── মান-যাচাই গার্ড: লম্বা/পুনরাবৃত্তি/অসম্পূর্ণ (মাঝপথে কাটা)/অপ্রচলিত শব্দ
         // (PEMDAS) থাকলে সেই ব্যাখ্যা বাতিল — একই প্রোভাইডারে সংশোধন বলে আরেকবার,
         // তাও খারাপ হলে পরের প্রোভাইডার। Groq → Mistral → Cerebras → Gemini ──
-        fun attempt(call: (String) -> String?): String? {
-            val first = runCatching { call(trainedPrompt) }.getOrNull()?.trim()
+        fun attempt(promptText: String, call: (String) -> String?): String? {
+            val first = runCatching { call(promptText) }.getOrNull()?.trim()
             if (!first.isNullOrBlank() && isAcceptableExplanation(first, isMath)) return first
             if (!first.isNullOrBlank()) {
                 Log.w(TAG, "explanation rejected by quality guard, retrying once")
                 val fixed = runCatching {
-                    call(trainedPrompt + "\n\n⚠️ আগের উত্তরটা বাতিল হয়েছে (লম্বা/পুনরাবৃত্তি/অসম্পূর্ণ/ভুল শব্দ)। এবার নিয়ম মেনে আরও ছোট, সম্পূর্ণ করে লেখো — শেষ ধাপ পর্যন্ত শেষ করে তবেই থামো।")
+                    call(promptText + "\n\n⚠️ আগের উত্তরটা বাতিল হয়েছে (লম্বা/পুনরাবৃত্তি/অসম্পূর্ণ/ভুল শব্দ)। এবার নিয়ম মেনে আরও ছোট, সম্পূর্ণ করে লেখো — শেষ ধাপ পর্যন্ত শেষ করে তবেই থামো।")
                 }.getOrNull()?.trim()
                 if (!fixed.isNullOrBlank() && isAcceptableExplanation(fixed, isMath)) return fixed
             }
             return null
         }
-        // প্রথম সফল উত্তরেই থামা (fail-fast ক্রম: Groq → Mistral → Cerebras → Gemini)
+        // ১) Groq সবার আগে — গ্রাউন্ডিং ছাড়াই সরাসরি (সাধারণত এখানেই উত্তর আসে)
         var out: String? = null
-        if (keys.groq.isNotBlank()) out = attempt { p ->
+        if (keys.groq.isNotBlank()) out = attempt(basePrompt) { p ->
             callOpenAiCompatibleTextFast("https://api.groq.com/openai/v1/chat/completions", keys.groq, keys.groqModel, p)
         }
-        if (out == null && keys.mistral.isNotBlank()) out = attempt { p ->
-            callOpenAiCompatibleTextFast("https://api.mistral.ai/v1/chat/completions", keys.mistral, keys.mistralModel, p)
-        }
-        if (out == null && keys.cerebras.isNotBlank()) out = attempt { p ->
-            callOpenAiCompatibleTextFast("https://api.cerebras.ai/v1/chat/completions", keys.cerebras, keys.cerebrasModel, p)
-        }
-        if (out == null && keys.gemini.isNotBlank()) out = attempt { p ->
-            callGeminiTextFast(keys.gemini, keys.geminiModel, p)
+        if (out == null) {
+            // ── 🔎 সার্চ-গ্রাউন্ডিং (শুধু Groq ব্যর্থ/অনুপস্থিত হলে): গণিত/English-গ্রামার
+            // বাদে বাকি বিষয়ে Wikipedia (বাংলা, না পেলে ইংরেজি) থেকে তথ্য এনে পরের
+            // প্রোভাইডারদের দেওয়া হয় — AI নিজের স্মৃতি থেকে সাল/নাম বানাবে না, সার্চের
+            // তথ্য সাজিয়ে ব্যাখ্যা লিখবে। Google Search API ফ্রি নয়, তাই ফ্রি
+            // Wikipedia API-ই সার্চের উৎস। ──
+            val grounding = if (isMath || isEnglishTopic(subjectTopic)) null else runCatching {
+                fetchSearchGrounding(question, correctAnswer)
+            }.getOrNull()
+            val trainedPrompt = basePrompt +
+                if (grounding.isNullOrBlank()) "" else
+                    "\n\n=== সার্চ থেকে পাওয়া তথ্য (Wikipedia) ===\n" + grounding +
+                    "\n=== তথ্য শেষ ===\nএই তথ্য প্রশ্নের সাথে মিললে এর ভিত্তিতেই ব্যাখ্যা লেখো; " +
+                    "তথ্যের বাইরে সাল/নাম/সংখ্যা বানাবে না। তথ্য অপ্রাসঙ্গিক হলে উপেক্ষা করো।"
+            // প্রথম সফল উত্তরেই থামা (fail-fast ক্রম: Mistral → Cerebras → Gemini)
+            if (keys.mistral.isNotBlank()) out = attempt(trainedPrompt) { p ->
+                callOpenAiCompatibleTextFast("https://api.mistral.ai/v1/chat/completions", keys.mistral, keys.mistralModel, p)
+            }
+            if (out == null && keys.cerebras.isNotBlank()) out = attempt(trainedPrompt) { p ->
+                callOpenAiCompatibleTextFast("https://api.cerebras.ai/v1/chat/completions", keys.cerebras, keys.cerebrasModel, p)
+            }
+            if (out == null && keys.gemini.isNotBlank()) out = attempt(trainedPrompt) { p ->
+                callGeminiTextFast(keys.gemini, keys.geminiModel, p)
+            }
         }
         out
         } // withTimeoutOrNull

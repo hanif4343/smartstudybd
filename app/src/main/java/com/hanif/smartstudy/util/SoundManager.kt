@@ -49,13 +49,16 @@ object SoundManager {
         } catch (e: Exception) { /* silent fail */ }
     }
 
-    // ── সঠিক উত্তর: দুটো উঠতি tone (ding-ding ✅) ──
+    // ── সঠিক উত্তর: উঠতি মেজর-ট্রায়াড চাইম (C–E–G 🎵) — আগের ding-ding বদলে
+    // আরও মিষ্টি/উৎসাহব্যঞ্জক সুর; ভুল/টাইমআউট থেকে আলাদা শোনায় ──
     fun playCorrect() {
         if (!enabled) return
         CoroutineScope(Dispatchers.IO).launch {
-            playTone(880f, 120)
-            Thread.sleep(100)
-            playTone(1320f, 180)
+            playTone(523f, 110)
+            Thread.sleep(90)
+            playTone(659f, 110)
+            Thread.sleep(90)
+            playTone(784f, 240)
         }
     }
 
@@ -68,7 +71,18 @@ object SoundManager {
     }
 
     fun playClick()  { if (!enabled) return; CoroutineScope(Dispatchers.IO).launch { playTone(1000f, 60) } }
-    fun playTimeUp() { if (!enabled) return; CoroutineScope(Dispatchers.IO).launch { playTone(280f, 600) } }
+    // ── সময় শেষ: নরম নামতি চাইম (E–C–G 🔔) — আগের একটানা নিচু buzz বদলে
+    // ভালো, আলাদা সুর; সঠিক উত্তরের উঠতি চাইম থেকে স্পষ্ট আলাদা ──
+    fun playTimeUp() {
+        if (!enabled) return
+        CoroutineScope(Dispatchers.IO).launch {
+            playTone(659f, 170)
+            Thread.sleep(120)
+            playTone(523f, 170)
+            Thread.sleep(120)
+            playTone(392f, 340)
+        }
+    }
 
     private fun playTone(freq: Float, durationMs: Int) {
         try {

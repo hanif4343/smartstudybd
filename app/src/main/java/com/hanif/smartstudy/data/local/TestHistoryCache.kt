@@ -55,6 +55,32 @@ class TestHistoryCache(private val context: Context) {
         }
     }
 
+    /**
+     * ── একই টেস্টের এন্ট্রি আপডেট (ডুপ্লিকেট নয়): id মিললে পুরনো এন্ট্রির জায়গায়
+     * নতুনটা বসে (সবার উপরে), না মিললে নতুন এন্ট্রি হিসেবে যোগ হয়। সাবমিট না করে
+     * বেরিয়ে যাওয়া পত্রের টেস্টের "এখন পর্যন্ত" স্কোর সেভ করে পরে সাবমিট হলে
+     * একই এন্ট্রি আপডেট করার জন্য — দুটো আলাদা এন্ট্রি হয় না। ──
+     */
+    suspend fun upsertEntry(entry: TestHistoryEntry, review: List<ResultReviewItem> = emptyList()) {
+        val current = getHistory()
+        val updated = if (current.any { it.id == entry.id }) {
+            listOf(entry) + current.filter { it.id != entry.id }
+        } else {
+            (listOf(entry) + current).take(MAX_ENTRIES)
+        }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HISTORY_JSON] = gson.toJson(updated)
+            if (entry.id.isNotBlank()) {
+                val map = parseReviews(prefs[KEY_REVIEWS_JSON])
+                if (review.isNotEmpty()) map[entry.id] = review else map.remove(entry.id)
+                val keep = updated.map { it.id }.filter { it in map }.take(MAX_REVIEWS).toSet()
+                val trimmed = LinkedHashMap<String, List<ResultReviewItem>>()
+                keep.forEach { k -> map[k]?.let { trimmed[k] = it } }
+                prefs[KEY_REVIEWS_JSON] = gson.toJson(trimmed)
+            }
+        }
+    }
+
     /** একটা টেস্টের সংরক্ষিত প্রশ্ন-তালিকা (না থাকলে ফাঁকা) */
     suspend fun getReview(entryId: String): List<ResultReviewItem> =
         parseReviews(context.dataStore.data.first()[KEY_REVIEWS_JSON])[entryId] ?: emptyList()

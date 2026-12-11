@@ -339,7 +339,19 @@ fun QuestionListScreen(
     // questions এখন শুধু current page এর data (Room থেকে loaded)
     val pagedQuestions = questions   // already paged from Room
     val isLastPage = safeCurrentPage >= totalPages - 1
-    val listState = rememberLazyListState()
+    // ── Item 5: সাবমিট না করে স্ক্রিন থেকে সরে গেলে (ট্যাব বদল/নেভিগেশন) পত্রের
+    // টেস্টের "এখন পর্যন্ত" ফলাফল হিস্ট্রিতে সেভ হয় (সাবমিট/রেজাল্ট দেখা থাকলে
+    // recordUnsubmittedPaperResult() নিজেই কিছু করে না) ──
+    DisposableEffect(Unit) {
+        onDispose { viewModel.recordUnsubmittedPaperResult() }
+    }
+    // ── Item 6: ফিরে এলে একই প্রশ্ন থেকে শুরু — ট্যাব বদলে স্ক্রিন dispose হলেও
+    // VM-এ জমানো অবস্থান থেকে লিস্ট খোলে; প্রশ্ন-সেট বদলালে (নতুন টেস্ট) 0 থেকে ──
+    val testPosKey = "${questions.firstOrNull()?.id}|$safeCurrentPage"
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = viewModel.restoreTestPosition(testPosKey)
+            .coerceIn(0, (questions.size - 1).coerceAtLeast(0))
+    )
     val scrollScope = rememberCoroutineScope()
     var reportIdx by remember { mutableStateOf(-1) }
     var showSubmitDialog by remember { mutableStateOf(false) }
@@ -591,8 +603,11 @@ fun QuestionListScreen(
     }
 
     // Page পরিবর্তন হলে list এর উপরে scroll করো
+    // ── Item 6: ফিরে আসার পর প্রথমবার (restore করা অবস্থান) স্ক্রল কোরো না,
+    // নইলে জমানো প্রশ্নে ফেরা মুছে যেত ──
+    var restoredSkipScroll by remember { mutableStateOf(viewModel.restoreTestPosition(testPosKey) > 0) }
     LaunchedEffect(safeCurrentPage, qbankTypeTab) {
-        listState.scrollToItem(0)
+        if (restoredSkipScroll) { restoredSkipScroll = false } else { listState.scrollToItem(0) }
     }
 
     // ── Model Test চলাকালীন Written প্রশ্ন হলে টাইপ-করে-মেলানোর বদলে
@@ -643,6 +658,8 @@ fun QuestionListScreen(
     LaunchedEffect(listState.firstVisibleItemIndex) {
         // হাতে স্ক্রল করলে কিবোর্ডের "বর্তমান প্রশ্ন" ও সেখানে সরে আসে
         if (!kbScrolling) kbIdx = listState.firstVisibleItemIndex
+        // ── Item 6: স্ক্রল অবস্থান জমা রাখো (ফিরে এলে একই প্রশ্নে) ──
+        viewModel.saveTestPosition(testPosKey, listState.firstVisibleItemIndex)
     }
     LaunchedEffect(showSubmitDialog, reportIdx, techniqueOpenId) {
         // ডায়ালগ বন্ধ হলে ফোকাস ফিরিয়ে আনা, নইলে কী-ইভেন্ট আর আসে না
@@ -1160,6 +1177,9 @@ fun QuestionListScreen(
                                 QuestionCard(
                                     index       = globalIdx,
                                     item        = q,
+                                    // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই;
+                                    // Study (পড়া) মোডে যোগ করা যায় ──
+                                    allowAddContent = (mode == StudyMode.STUDY),
                                     kbOption    = if (kbActive && localIdx == kbIdx) kbOption else 0,
                                     openTechniqueSignal = techniqueOpenId == q.id,
                                     onTechniqueSignalConsumed = { techniqueOpenId = null },
@@ -1211,6 +1231,9 @@ fun QuestionListScreen(
                         QuestionCard(
                             index       = globalIdx,
                             item        = q,
+                            // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই;
+                            // Study (পড়া) মোডে যোগ করা যায় ──
+                            allowAddContent = (mode == StudyMode.STUDY),
                             kbOption    = if (kbActive && localIdx == kbIdx) kbOption else 0,
                             openTechniqueSignal = techniqueOpenId == q.id,
                             onTechniqueSignalConsumed = { techniqueOpenId = null },

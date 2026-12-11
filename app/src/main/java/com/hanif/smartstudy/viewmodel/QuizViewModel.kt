@@ -410,6 +410,36 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private var quizAllItems: List<QuestionItem> = emptyList()
     private var keepPageProgress = false
 
+    // ── Item 5 (মালিকের নির্দেশ 2026-12-12): সাবমিট না করে বেরিয়ে যাওয়া পত্রের
+    // টেস্টের "এখন পর্যন্ত" হিস্ট্রি এন্ট্রির id — পরে সাবমিট হলে একই এন্ট্রি
+    // আপডেট হয় (ডুপ্লিকেট এন্ট্রি হয় না)। ──
+    private var unsubmittedPaperHistoryId: String? = null
+
+    // ── Item 6 (মালিকের নির্দেশ 2026-12-12): চলমান টেস্টে শেষ অবস্থান — কোন
+    // প্রশ্নে ছিল (global index), কোন পত্র/পেজের তা (key)। ট্যাব বদল/ফিরে এলে
+    // স্ক্রিন আবার একই প্রশ্নে খোলে। ──
+    private var savedTestPosKey: String? = null
+    private var savedTestPosIdx: Int = 0
+
+    /** Item 6 — বর্তমান অবস্থান জমা রাখো (প্রশ্ন-তালিকা বদলালে key মেলবে না)। */
+    fun saveTestPosition(key: String, idx: Int) { savedTestPosKey = key; savedTestPosIdx = idx }
+
+    /** Item 6 — জমানো অবস্থান ফেরত নাও; key না মিললে 0 (শুরু থেকে)। */
+    fun restoreTestPosition(key: String): Int =
+        if (key == savedTestPosKey) savedTestPosIdx else 0
+
+    /** Item 5 — পত্রের টেস্টের জন্য হিস্ট্রি টাইটেল (পদ + পত্রের নাম + বছর)।
+     *  পত্রের নাম/বছর প্রশ্নের examName/year থেকে (QBank প্রশ্নে থাকে);
+     *  পদ qbankSelectedPost/qbankDirectPost থেকে। ── */
+    private fun paperTestLabel(): String {
+        val post = (_state.value.qbankSelectedPost ?: _state.value.qbankDirectPost)?.takeIf { it.isNotBlank() && it != "পদ" }
+        val first = _state.value.questions.firstOrNull() ?: quizAllItems.firstOrNull()
+        val exam = first?.examName?.takeIf { it.isNotBlank() }
+        val year = first?.year?.takeIf { it.isNotBlank() && (exam == null || !exam.contains(it)) }
+        val parts = listOfNotNull(post, exam, year)
+        return if (parts.isNotEmpty()) parts.joinToString(" • ") else "পত্রের টেস্ট"
+    }
+
     // ── গতি ফিক্স (প্রশ্ন-লোড ধীর — 2026-12-11): goToPage()-এর প্রতিটা পেজ-বদলে
     // পুরো টপিক আবার Room থেকে পড়া + derived MCQ আবার পড়া/তৈরি + CDN
     // manifest/hash যাচাই (cacheNextTopicBatch — নেট ছোঁয়) + regex-merge +
@@ -1642,6 +1672,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                   _state.value.subjects.size <= 1)) -> exitOwnScope()
             // ── QBank Model Test: চলমান টেস্ট/রেজাল্ট থেকে back → আবার সেটআপ স্ক্রিনে (প্ল্যান আগের মতোই) ──
             _state.value.activeQBankMt != null -> {
+                // ── Item 5: পত্রের টেস্ট সাবমিট না করে বেরিয়ে গেলে "এখন পর্যন্ত"
+                // ফলাফল হিস্ট্রিতে সেভ হয় (টেস্ট শেষ করার আগেই রেকর্ড করতে হবে) ──
+                recordUnsubmittedPaperResult()
                 timerJob?.cancel()
                 val paperReturn = _state.value.paperTestReturn
                 if (_state.value.activeQBankMt?.category == "PAPER" && paperReturn.isNotEmpty()) {
@@ -2120,6 +2153,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.paperTestLoading) return
         val paper = _state.value.questions
         if (paper.isEmpty()) return
+        // ── Item 5: নতুন পত্রের টেস্ট — আগের টেস্টের হিস্ট্রি id মুছে যাক ──
+        unsubmittedPaperHistoryId = null
         _state.update { it.copy(paperTestLoading = true, paperTestError = null, paperTestProgress = "প্রশ্ন তৈরি হচ্ছে...") }
         viewModelScope.launch {
             try {
@@ -2409,6 +2444,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPendingMcqAnswer(questionId: String, option: Int) {
         _state.update { it.copy(pendingMcqSelections = it.pendingMcqSelections + (questionId to option)) }
+        // ── Item 7: শেষ প্রশ্নের উত্তর জমা হলেই (সব উত্তর দেওয়া থাকলে) রেজাল্ট ──
+        val localIdx = _state.value.questions.indexOfFirst { it.id == questionId }
+        if (localIdx >= 0) maybeAutoSubmitOnLastAnswer(localIdx)
     }
 
     // ═════════ QBank টপিক টেস্ট ═════════
@@ -2714,6 +2752,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 saveWrongQId(q.id, _state.value.mode)     // ভুল হলে save
             }
         }
+        // ── Item 7: শেষ প্রশ্নের উত্তর দিলেই (সব উত্তর দেওয়া থাকলে) রেজাল্ট ──
+        maybeAutoSubmitOnLastAnswer(localIdx)
     }
 
     /**
@@ -2742,6 +2782,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 saveWrongQId(q.id, _state.value.mode)
             }
         }
+        // ── Item 7: শেষ প্রশ্নের উত্তর দিলেই (সব উত্তর দেওয়া থাকলে) রেজাল্ট ──
+        maybeAutoSubmitOnLastAnswer(localIdx)
     }
 
     fun answerWritten(questionIndex: Int, userText: String): Int {
@@ -2787,6 +2829,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 saveWrongQId(q.id, _state.value.mode)
             }
         }
+        // ── Item 7: শেষ প্রশ্নের উত্তর জমা হলেই (সব উত্তর দেওয়া থাকলে) রেজাল্ট ──
+        maybeAutoSubmitOnLastAnswer(localIdx)
         return matchPct
     }
 
@@ -2864,46 +2908,39 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    fun submitQuiz() {
-        timerJob?.cancel()
-        _timerSecFlow.value = 0
+    // ── Item 5+7: submitQuiz() আর সাবমিট-ছাড়া রেকর্ড/অটো-সাবমিট — তিন জায়গায়
+    // একই হিসাব (পেজ করা লিস্টের পুরো সেট + answerStore + জমানো উত্তর), তাই
+    // একবারে লেখা — submitQuiz() নিজেও এখন এগুলোই ব্যবহার করে। ──
 
-        // ── On Submission: জমানো উত্তরগুলো এখন apply করো (টাইমার শেষে অটো-সাবমিটেও যেন না হারায়) ──
-        val pending = _state.value.pendingMcqSelections
-        if (pending.isNotEmpty()) {
-            _state.value.questions.forEachIndexed { idx, q ->
-                pending[q.id]?.let { opt ->
-                    if (q.answerState is AnswerState.Unanswered) answerMcq(idx, opt)
-                }
-            }
-            _state.update { it.copy(pendingMcqSelections = emptyMap()) }
-        }
-
-        // ── স্ট্রিক্ট টাইমার: সময় শেষ হয়ে অটো-সাবমিট হয়ে গেলেও যেসব written প্রশ্নে
-        // ইউজার টাইপ করছিল কিন্তু এখনো "উত্তর জমা দিন" চাপেনি, তাদের ড্রাফট টেক্সট
-        // এখানে finalize করে ফেলা হয় — কোনো লেখা হারিয়ে যায় না ──
-        val drafts = _state.value.writtenDrafts
-        if (drafts.isNotEmpty()) {
-            _state.value.questions.forEachIndexed { idx, q ->
-                if (q.answerState is AnswerState.Unanswered && q.isWritten()) {
-                    drafts[q.sourceKey()]?.takeIf { it.isNotBlank() }?.let { draftText ->
-                        answerWritten(idx, draftText)
-                    }
-                }
-            }
-        }
-
-        // ── FIX: বর্তমান পেজের উত্তর জমা করে, পুরো কুইজ (সব পেজ) মিলিয়ে হিসাব — আগে শুধু
-        // বর্তমান পেজের ≤৫০ প্রশ্ন গোনা হতো, তাই অন্য পেজে থাকা অবস্থায় টাইমআউট হলে আগের
-        // পেজের উত্তরগুলো রেজাল্টে আসত না (সব স্কিপ/ফাঁকা)। ──
-        snapshotAnswers()
-        val pageQs = _state.value.questions   // draft-finalize এর পর আপডেটেড লিস্ট রি-রিড
+    /** পেজ করা টেস্টের পুরো প্রশ্ন-তালিকা (answerStore-এর উত্তর-সহ কপি)। */
+    private fun resolveFullQuestions(): List<QuestionItem> {
+        val pageQs = _state.value.questions
         val usePaged = _state.value.totalQuestions > pageQs.size &&
             quizAllItems.size == _state.value.totalQuestions &&
             pageQs.all { p -> quizAllItems.any { it.sourceKey() == p.sourceKey() } }
-        val questions = if (usePaged) quizAllItems.map { b -> answerStore[b.sourceKey()] ?: b } else pageQs
+        return if (usePaged) quizAllItems.map { b -> answerStore[b.sourceKey()] ?: b } else pageQs
+    }
+
+    /** On Submission মোডের জমানো উত্তর (pendingMcqSelections) স্টেট না বদলে
+     *  হিসাবে ধরো — সাবমিট না করে বেরিয়ে গেলেও "এখন পর্যন্ত" স্কোর ঠিক থাকে। */
+    private fun applyPendingInMemory(questions: List<QuestionItem>, pending: Map<String, Int>): List<QuestionItem> {
+        if (pending.isEmpty()) return questions
+        return questions.map { q ->
+            val opt = pending[q.id]
+            if (q.answerState is AnswerState.Unanswered && opt != null && opt in 1..4) {
+                val selectedText = when (opt) { 1 -> q.optionA; 2 -> q.optionB; 3 -> q.optionC; 4 -> q.optionD; else -> "" }
+                val correctIdx = q.correctOptionIndex()
+                val isCorrect = if (correctIdx in 1..4) opt == correctIdx
+                    else selectedText.trim().equals(resolveCorrectText(q).trim(), ignoreCase = true)
+                q.copy(answerState = AnswerState.McqSelected(opt, isCorrect))
+            } else q
+        }
+    }
+
+    /** প্রশ্নের তালিকা থেকে ফলাফল গণনা (সঠিক/ভুল/স্কিপ/সংরক্ষিত + সাবজেক্ট-ভাগ + রিভিউ)। */
+    private fun buildResultFromQuestions(questions: List<QuestionItem>): QuizResult {
         val totalTime  = _state.value.totalTimeSec
-        val elapsed    = totalTime - _timerSecFlow.value
+        val elapsed    = (totalTime - _timerSecFlow.value).coerceAtLeast(0)
         var correct = 0; var wrong = 0; var skipped = 0; var recorded = 0
         val subjectMap = mutableMapOf<String, SubjectScore>()
         val reviewItems = ArrayList<ResultReviewItem>()
@@ -2951,7 +2988,96 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val xp = correct * 5 + (correct - wrong).coerceAtLeast(0) * 2
-        val result = QuizResult(questions.size, correct, wrong, skipped, elapsed, xp, subjectMap, recorded, reviewItems)
+        return QuizResult(questions.size, correct, wrong, skipped, elapsed, xp, subjectMap, recorded, reviewItems)
+    }
+
+    /**
+     * ── Item 5 (মালিকের নির্দেশ 2026-12-12): পত্রের টেস্ট সাবমিট না করে বেরিয়ে
+     * গেলে (ব্যাক/ট্যাব বদল) "এখন পর্যন্ত" ফলাফল হিস্ট্রিতে সেভ/আপডেট করো —
+     * পত্রের নাম + পাওয়া নম্বর সহ। পরে সাবমিট হলে একই এন্ট্রি আপডেট হয়
+     * (upsertEntry + জমানো id), ডুপ্লিকেট হয় না। ──
+     */
+    fun recordUnsubmittedPaperResult() {
+        val qmt = _state.value.activeQBankMt
+        val st = _state.value
+        if (qmt == null || qmt.category != "PAPER") return
+        if (!st.isQuizActive || st.showResult) return
+        val questions = applyPendingInMemory(resolveFullQuestions(), st.pendingMcqSelections)
+        val total = questions.size
+        if (total == 0) return
+        val result = buildResultFromQuestions(questions)
+        if (result.correct == 0 && result.wrong == 0 && result.recorded == 0) return
+        val id = unsubmittedPaperHistoryId ?: "test_${System.currentTimeMillis()}".also { unsubmittedPaperHistoryId = it }
+        // HistoryScreen topics.firstOrNull()-কে টাইটেল হিসেবে দেখায় — তাই পত্রের
+        // লেবেল (পদ + প্রতিষ্ঠান + বছর) প্রথম টপিক হিসেবে বসে।
+        val entry = result.toHistoryEntry(
+            _state.value.mode.name,
+            listOf(paperTestLabel()),
+            source = "qbank_paper_unsubmitted"
+        ).copy(id = id)
+        viewModelScope.launch {
+            historyCache.upsertEntry(entry, result.reviewItems)
+        }
+    }
+
+
+    /**
+     * ── Item 7 (মালিকের নির্দেশ 2026-12-12): শেষ প্রশ্নের উত্তর দেওয়ার সাথে
+     * সাথেই রেজাল্ট দেখাও — "সাবমিট" চাপার অপেক্ষা নয়। শুধু তখনই, যখন —
+     * (১) টেস্ট চলছে (STUDY মোডে isQuizActive=false, তাই সেখানে কিছু হয় না),
+     * (২) উত্তর দেওয়া প্রশ্নটাই বর্তমান পেজের শেষ প্রশ্ন, (৩) আর কোনো পেজ বাকি
+     * নেই, (৪) পুরো টেস্টের (সব পেজ + জমানো উত্তর) কোনো প্রশ্নই উত্তর-ছাড়া নেই।
+     * কোনো প্রশ্ন বাকি থাকলে কিছু হয় না — ইউজার নিজে "সাবমিট" চাপলে ডায়ালগে
+     * সতর্কবার্তা দেখে সাবমিট করবে। ──
+     */
+    private fun maybeAutoSubmitOnLastAnswer(answeredLocalIdx: Int) {
+        val st = _state.value
+        if (!st.isQuizActive || st.showResult) return
+        if (answeredLocalIdx != st.questions.size - 1) return
+        if (st.totalQuestions > (st.currentPage + 1) * PAGE_SIZE) return
+        // বর্তমান পেজের উত্তর answerStore-এ জমা করো (নইলে পেজ করা টেস্টে শেষ
+        // প্রশ্নটা হিসাবে "উত্তর-ছাড়া" দেখাত) — তারপর পুরো টেস্ট মিলিয়ে গোনো।
+        snapshotAnswers()
+        val full = applyPendingInMemory(resolveFullQuestions(), _state.value.pendingMcqSelections)
+        if (full.isNotEmpty() && full.none { it.answerState is AnswerState.Unanswered }) submitQuiz()
+    }
+
+
+    fun submitQuiz() {
+        timerJob?.cancel()
+        _timerSecFlow.value = 0
+
+        // ── On Submission: জমানো উত্তরগুলো এখন apply করো (টাইমার শেষে অটো-সাবমিটেও যেন না হারায়) ──
+        val pending = _state.value.pendingMcqSelections
+        if (pending.isNotEmpty()) {
+            _state.value.questions.forEachIndexed { idx, q ->
+                pending[q.id]?.let { opt ->
+                    if (q.answerState is AnswerState.Unanswered) answerMcq(idx, opt)
+                }
+            }
+            _state.update { it.copy(pendingMcqSelections = emptyMap()) }
+        }
+
+        // ── স্ট্রিক্ট টাইমার: সময় শেষ হয়ে অটো-সাবমিট হয়ে গেলেও যেসব written প্রশ্নে
+        // ইউজার টাইপ করছিল কিন্তু এখনো "উত্তর জমা দিন" চাপেনি, তাদের ড্রাফট টেক্সট
+        // এখানে finalize করে ফেলা হয় — কোনো লেখা হারিয়ে যায় না ──
+        val drafts = _state.value.writtenDrafts
+        if (drafts.isNotEmpty()) {
+            _state.value.questions.forEachIndexed { idx, q ->
+                if (q.answerState is AnswerState.Unanswered && q.isWritten()) {
+                    drafts[q.sourceKey()]?.takeIf { it.isNotBlank() }?.let { draftText ->
+                        answerWritten(idx, draftText)
+                    }
+                }
+            }
+        }
+
+        // ── FIX: বর্তমান পেজের উত্তর জমা করে, পুরো কুইজ (সব পেজ) মিলিয়ে হিসাব — আগে শুধু
+        // বর্তমান পেজের ≤৫০ প্রশ্ন গোনা হতো, তাই অন্য পেজে থাকা অবস্থায় টাইমআউট হলে আগের
+        // পেজের উত্তরগুলো রেজাল্টে আসত না (সব স্কিপ/ফাঁকা)। ──
+        snapshotAnswers()
+        val result = buildResultFromQuestions(resolveFullQuestions())
+        val xp = result.xpEarned
         _state.update { it.copy(result = result, showResult = true, isQuizActive = false, timerSec = 0) }
 
         // ── "এখন টেস্ট দাও" (Mock Test) রেজাল্ট হিস্ট্রিতে জমা রাখো ──
@@ -2991,14 +3117,28 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val qmt = _state.value.activeQBankMt
         if (qmt != null && result.total > 0) {
             viewModelScope.launch {
-                historyCache.addEntry(
-                    result.toHistoryEntry(
+                if (qmt.category == "PAPER") {
+                    // ── Item 5: পত্রের টেস্ট — সাবমিট না করে বেরিয়ে গেলে আগেই একটা
+                    // "এখন পর্যন্ত" এন্ট্রি থাকতে পারে; সেটাই আপডেট হয় (ডুপ্লিকেট নয়)।
+                    // হিস্ট্রিতে পত্রের লেবেল (পদ + প্রতিষ্ঠান + বছর) দেখায়। ──
+                    val id = unsubmittedPaperHistoryId ?: "test_${System.currentTimeMillis()}"
+                    val entry = result.toHistoryEntry(
                         mode   = StudyMode.QBANK.name,
-                        topics = listOf(qmt.title),
+                        topics = listOf(paperTestLabel()),
                         source = "model_test"
-                    ),
-                    result.reviewItems
-                )
+                    ).copy(id = id)
+                    historyCache.upsertEntry(entry, result.reviewItems)
+                    unsubmittedPaperHistoryId = null
+                } else {
+                    historyCache.addEntry(
+                        result.toHistoryEntry(
+                            mode   = StudyMode.QBANK.name,
+                            topics = listOf(qmt.title),
+                            source = "model_test"
+                        ),
+                        result.reviewItems
+                    )
+                }
                 qbankMtStore.addRecent(qmt.category, qmt.questionIds)
             }
         }
@@ -3152,7 +3292,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 remaining = (remaining - 1).coerceAtLeast(0)
                 _timerSecFlow.value = remaining
             }
-            if (remaining <= 0 && _state.value.isQuizActive) submitQuiz()
+            if (remaining <= 0 && _state.value.isQuizActive) {
+                // ── টাইমআউট সাউন্ড (আগে playTimeUp() কোথাও ডাকাই হতো না) ──
+                com.hanif.smartstudy.util.SoundManager.playTimeUp()
+                submitQuiz()
+            }
         }
     }
 

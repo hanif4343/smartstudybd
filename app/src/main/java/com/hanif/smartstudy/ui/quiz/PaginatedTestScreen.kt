@@ -59,10 +59,24 @@ fun PaginatedTestScreen(
     val hasPrevPage = state.currentPage > 0
     // আগের পেজে ফিরলে সেই পেজের শেষ প্রশ্ন থেকে শুরু হবে
     var goToLastOfPage by remember { mutableStateOf(false) }
+    // ── Item 5: সাবমিট না করে স্ক্রিন থেকে সরে গেলে (ট্যাব বদল/নেভিগেশন) পত্রের
+    // টেস্টের "এখন পর্যন্ত" ফলাফল হিস্ট্রিতে সেভ হয় (সাবমিট/রেজাল্ট দেখা থাকলে
+    // recordUnsubmittedPaperResult() নিজেই কিছু করে না) ──
+    DisposableEffect(Unit) {
+        onDispose { viewModel.recordUnsubmittedPaperResult() }
+    }
+    // ── Item 6: ফিরে এলে একই প্রশ্ন থেকে শুরু — ট্যাব বদলে স্ক্রিন dispose হলেও
+    // VM-এ জমানো অবস্থান থেকে idx বসে। আগের পেজে ফিরলে (goToLastOfPage) আগের
+    // নিয়মেই সেই পেজের শেষ প্রশ্ন; প্রশ্ন-সেট বদলালে (নতুন টেস্ট) 0 থেকে। ──
+    val testPosKey = "${questions.firstOrNull()?.id}|${state.currentPage}"
     // প্রশ্ন-সেট/পেজ বদলালে idx নতুন করে বসে
     var idx by remember(questions.firstOrNull()?.id, state.currentPage) {
-        mutableStateOf(if (goToLastOfPage) (total - 1).coerceAtLeast(0) else 0)
+        mutableStateOf(
+            if (goToLastOfPage) (total - 1).coerceAtLeast(0)
+            else viewModel.restoreTestPosition(testPosKey).coerceIn(0, (total - 1).coerceAtLeast(0))
+        )
     }
+    LaunchedEffect(idx, testPosKey) { viewModel.saveTestPosition(testPosKey, idx) }
     LaunchedEffect(questions.firstOrNull()?.id, state.currentPage) { goToLastOfPage = false }
     // সব প্রশ্নের মধ্যে বর্তমান অবস্থান (পেজ-করা লিস্টে পেজের আগেরগুলোসহ)
     val globalIdx = if (state.totalQuestions > total) state.currentPage * QuizViewModel.PAGE_SIZE + idx.coerceIn(0, (total - 1).coerceAtLeast(0))
@@ -174,6 +188,8 @@ fun PaginatedTestScreen(
                 item = q,
                 mode = mode,
                 totalCount = totalAll,
+                // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই ──
+                allowAddContent = false,
                 onMcqAnswer = { opt ->
                     if (isOnSubmit) viewModel.setPendingMcqAnswer(q.id, opt)
                     else viewModel.answerMcq(safeIdx, opt)
