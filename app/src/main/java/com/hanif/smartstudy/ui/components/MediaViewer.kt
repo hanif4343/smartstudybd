@@ -520,7 +520,10 @@ private fun playerPage(url: String, isYoutube: Boolean): Pair<String, String>? {
             "</script></body></html>"
         return "https://www.youtube.com" to html
     }
-    val src  = "https://www.facebook.com/plugins/video.php?href=${Uri.encode(url)}&show_text=false&autoplay=true&allowfullscreen=true"
+    // Reel → watch: plugins/video.php রিল URL-এ "Video unavailable" দেয়,
+    // একই ID watch/?v= হিসেবে দিলে চলে (browser-verified 2026-12-12, signed-out)।
+    val fbUrl = Regex("""/reel/(\d+)""").find(url)?.let { "https://www.facebook.com/watch/?v=${it.groupValues[1]}" } ?: url
+    val src  = "https://www.facebook.com/plugins/video.php?href=${Uri.encode(fbUrl)}&show_text=false&autoplay=true&allowfullscreen=true"
     val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
         "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}" +
         "iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}</style></head><body>" +

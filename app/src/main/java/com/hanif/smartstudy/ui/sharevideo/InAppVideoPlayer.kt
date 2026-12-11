@@ -86,7 +86,8 @@ private suspend fun resolveCanonical(url: String): String = withContext(Dispatch
                 if (n.contains("/reel/") || n.contains("watch/?v=")) return@withContext n
             }
             Regex("""/reel/(\d+)""").find(body)?.let {
-                return@withContext "https://www.facebook.com/reel/${it.groupValues[1]}/"
+                // normalizeFb দিয়ে যাবে, যাতে রিল → watch/?v= ম্যাপিং এখানেও লাগে
+                return@withContext normalizeFb("https://www.facebook.com/reel/${it.groupValues[1]}/")
             }
         } catch (e: Exception) { /* পরের UA চেষ্টা */ }
     }
@@ -96,7 +97,10 @@ private suspend fun resolveCanonical(url: String): String = withContext(Dispatch
 private fun normalizeFb(u: String): String {
     val s = u.replace("://m.facebook.com", "://www.facebook.com")
         .replace("://mbasic.facebook.com", "://www.facebook.com")
-    Regex("""/reel/(\d+)""").find(s)?.let { return "https://www.facebook.com/reel/${it.groupValues[1]}/" }
+    // Reel → watch: plugins/video.php রিল URL-এ "Video unavailable" দেয়,
+    // একই ID watch/?v= হিসেবে দিলে চলে (browser-verified 2026-12-12, signed-out —
+    // tap Play; Pause/Mute/Fullscreen কাজ করে, লগইন চায় না)।
+    Regex("""/reel/(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
     Regex("""/videos/(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
     Regex("""[?&]v=(\d+)""").find(s)?.let { return "https://www.facebook.com/watch/?v=${it.groupValues[1]}" }
     return s.substringBefore("?").substringBefore("#")
