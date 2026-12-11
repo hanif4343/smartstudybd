@@ -300,6 +300,26 @@ interface ReferenceDao {
     @Query("DELETE FROM exam_appearances")
     suspend fun deleteAllExamAppearances()
 
+    // ── QBank ইনডেক্স+শার্ড (ধাপ ১, 2026-12-11): প্রতি পদের শার্ড আলাদা
+    // sync হয় — পুরো টেবিল না মুছে শুধু ওই পদের সারি বদলানো হয়। ──
+    @Query("DELETE FROM exam_appearances WHERE postId = :postId")
+    suspend fun deleteAppearancesForPost(postId: String)
+
+    // শার্ডের hash মিললেও Room-এ ওই পদের সারি আছে কিনা যাচাই (হালকা COUNT —
+    // পুরো সারি লোড নয়); না থাকলে hash মিললেও শার্ড আবার নামাতে হবে।
+    @Query("SELECT COUNT(*) FROM exam_appearances WHERE postId = :postId")
+    suspend fun countAppearancesForPost(postId: String): Int
+
+    // ইনডেক্সে নেই এমন পদের বাসি সারি মোছা (পদ ডিলিট হলে) — শুধু ইনডেক্স
+    // আনার পরেই ডাকা হয়; postIds খালি হলে কিছুই মোছা হয় না (NOT IN () অবৈধ)।
+    @Query("DELETE FROM exam_appearances WHERE postId NOT IN (:postIds)")
+    suspend fun deleteAppearancesNotInPosts(postIds: List<String>)
+
+    // doneQ গুনতে শুধু উত্তর-দেওয়া প্রশ্নগুলোর (post, প্রতিষ্ঠান, সাল) ম্যাপ
+    // লাগে — পুরো ৩৬ হাজার সারি নয়, শুধু ওই কয়টা ID-র ছোট প্রজেকশন।
+    @Query("SELECT questionId, postId, institutionId, year FROM exam_appearances WHERE questionId IN (:ids)")
+    suspend fun getAppearanceKeysForQuestions(ids: List<String>): List<AppearanceKey>
+
     // ── পুরো reference dataset রিফ্রেশ (GAS getReferenceData কল করার পর) —
     // ছোট টেবিল বলে delete-then-insert নিরাপদ, @Transaction দিয়ে atomic রাখা হলো
     // (মাঝপথে crash হলে অর্ধেক পুরনো/অর্ধেক নতুন ডেটা থেকে যাবে না)। ──
@@ -320,3 +340,12 @@ interface ReferenceDao {
         deleteAllInstitutions(); upsertInstitutions(institutions)
     }
 }
+
+/** getAppearanceKeysForQuestions-এর ছোট প্রজেকশন — কলাম-নাম entity-র
+ *  ফিল্ড-নামের সাথে হুবহু মিলতে হবে (Room ম্যাচ করে)। */
+data class AppearanceKey(
+    val questionId    : String = "",
+    val postId        : String = "",
+    val institutionId : String = "",
+    val year          : String = ""
+)

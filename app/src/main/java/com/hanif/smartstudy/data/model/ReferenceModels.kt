@@ -92,6 +92,49 @@ data class ExamAppearanceRef(
     @SerializedName("qtype", alternate = ["Qtype", "QTYPE"]) val qtype : String? = null
 )
 
+/* ─────────────────────────────────────────────────────────────────────────
+   QBank ইনডেক্স+শার্ড (ধাপ ১ — অ্যাপ, 2026-12-11):
+   `qbank-index.json` — পুরো exam-appearances (৩৬ হাজার+ সারি) না নামিয়ে
+   হোমের তালিকা বানানোর জন্য ছোট সূচি। প্রতি পদের (postId) appearance-সারি
+   আলাদা শার্ড ফাইল `appearances/<postId>.json`-এ থাকে; ইনডেক্সে শুধু
+   তালিকা বানাতে যা লাগে তাই থাকে — প্রতিষ্ঠান×সাল×ধরনের সংখ্যা + শার্ডের
+   hash + ক্রমের rank। প্রশ্নের ID ইনডেক্সে নেই (নইলে ইনডেক্সটাই বড় হবে) —
+   পেপার খুললে ID Room থেকে আসে (দেখো QuizViewModel.resolvePaperQuestionIds)।
+   ফাইলটা না থাকলে (পুরনো publish) অ্যাপ আগের মতো বাল্ক
+   exam-appearances.json দিয়েই চলে — কোনো ভাঙন নেই।
+   ── Phase 2 (publish-side) চুক্তি ──
+   • `version` = manifest version-এর সমান হতে হবে; না মিললে অ্যাপ ইনডেক্স
+     বাতিল করে বাল্ক পথে যাবে।
+   • `papers` = একই (institutionId, year)-এর সব appearance-রো এক করে
+     গোনা: mcq/written = ধরন-ভাগের পরের চূড়ান্ত সংখ্যা (qbankPapers-এর
+     মতোই — typeMap + majority-fallback); year = appearance-রো-র year
+     স্ট্রিং হুবহু (\"২০১৯\"/\"2019\" যেমন আসে তেমন)।
+   • `addedRank` = ওই পত্রের প্রশ্নগুলোর মধ্যে সবচেয়ে বড় rank —
+     qbankPapers-এর মতোই: max(appearanceRank(appearanceId)) > 0 হলে সেটা,
+     নইলে max(questionRank(questionId)), নইলে 0। তালিকার ক্রম এটার ওপরেই
+     নির্ভর করে (sortQBankPapers), তাই ভুল rank = ভুল ক্রম।
+   • `hash` = শার্ড ফাইলের content hash (বদলালেই বদলায়) — অ্যাপ এটা দিয়ে
+     বোঝে কোন পদের শার্ড আবার নামাতে হবে।
+   ───────────────────────────────────────────────────────────────────────── */
+data class QBankIndex(
+    @SerializedName("version") val version : Int = 0,
+    @SerializedName("posts")   val posts   : Map<String, QBankIndexPost> = emptyMap()
+)
+
+data class QBankIndexPost(
+    @SerializedName("shard")  val shard  : String = "",
+    @SerializedName("hash")   val hash   : String = "",
+    @SerializedName("papers") val papers : List<QBankIndexPaper> = emptyList()
+)
+
+data class QBankIndexPaper(
+    @SerializedName("institutionId") val institutionId : String = "",
+    @SerializedName("year")          val year          : String = "",
+    @SerializedName("mcq")           val mcq           : Int = 0,
+    @SerializedName("written")       val written       : Int = 0,
+    @SerializedName("addedRank")     val addedRank     : Long = 0L
+)
+
 /** GAS action=getReferenceData → {"status":"success","data":{...}} এর "data" অংশ */
 data class ReferenceData(
     val subjects     : List<SubjectRef>     = emptyList(),

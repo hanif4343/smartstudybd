@@ -87,4 +87,45 @@ object QBankTypeStore {
         }
         return true
     }
+
+    /**
+     * QBank ইনডেক্স+শার্ড (ধাপ ১, 2026-12-11): একটা পদের শার্ড sync হলে শুধু
+     * ওই পদের প্রশ্নের ধরন যোগ/বদলায় — replaceAll-এর মতো পুরো ফাইল বদলায় না।
+     * মুছে ফেলা হয় না ইচ্ছা করেই: একই প্রশ্ন একাধিক পদে থাকতে পারে — এক পদের
+     * পুরনো ID মুছতে গেলে অন্য পদের জীবন্ত এন্ট্রিও মুছে যেত। বাসি এন্ট্রি
+     * (সব পদ থেকে মুছে যাওয়া প্রশ্ন) ক্ষতিকর নয় — তালিকা বানানোর সময়
+     * সেগুলো কখনো খোঁজা হয় না; পরের বাল্ক sync-এ (replaceAll) পরিষ্কার হয়।
+     * বৈধ এন্ট্রি একটাও না থাকলে (পুরনো JSON) কিছু বদলায় না, false ফেরত দেয়।
+     */
+    fun putAll(ctx: Context, pairs: List<Pair<String, String?>>): Boolean {
+        val fresh = HashMap<String, Boolean>()
+        for ((id, t) in pairs) {
+            if (id.isBlank()) continue
+            when (t?.trim()?.uppercase()) {
+                "W" -> fresh[id.trim()] = true
+                "M" -> fresh[id.trim()] = false
+            }
+        }
+        if (fresh.isEmpty()) return false
+        synchronized(lock) {
+            val merged = HashMap(all(ctx)).apply { putAll(fresh) }
+            cache = merged
+            try {
+                val tmp = File(ctx.applicationContext.filesDir, "$FILE.tmp")
+                tmp.bufferedWriter().use { w ->
+                    for ((k, v) in merged) { w.write(k); w.write("\t"); w.write(if (v) "W" else "M"); w.write("\n") }
+                }
+                val f = file(ctx)
+                val renamed = tmp.renameTo(f)
+                if (!renamed) {
+                    f.delete()
+                    tmp.renameTo(f)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "save failed (memory cache still valid): ${e.message}")
+            }
+            Unit
+        }
+        return true
+    }
 }

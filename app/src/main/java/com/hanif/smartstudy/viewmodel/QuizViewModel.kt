@@ -478,7 +478,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     // আগেই setMode(QBANK) চালিয়ে তালিকা বানিয়ে রাখে; ট্যাবে ফিরে এলে
                     // তালিকা ইতিমধ্যেই state-এ আছে — আবার বানানো নয়, শুধু পেছনে
                     // manifest যাচাই (নতুন publish থাকলেই আবার বানানো হবে)। ──
-                    if (_state.value.qbankPosts.isNotEmpty()) launchQBankSyncCheck { buildQBankPostsFromRoom() }
+                    if (_state.value.qbankPosts.isNotEmpty()) launchQBankSyncCheck { buildQBankPosts() }
                     else rebuildQBankPosts()
                 }
             }
@@ -633,7 +633,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true) }
             repo.syncReferenceData(force = true)
-            if (_state.value.mode == StudyMode.QBANK) repo.syncExamAppearances()
+            // ── QBank ইনডেক্স+শার্ড (ধাপ ১): ইনডেক্স থাকলে শুধু বদলানো শার্ড,
+            // না থাকলে আগের মতো বাল্ক। ──
+            if (_state.value.mode == StudyMode.QBANK) repo.syncQBankAppearances()
             rebuildCurrentTopLevelList()
             _state.update { it.copy(isRefreshing = false) }
         }
@@ -2110,10 +2112,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadQBankMtPool(category: String): List<QuestionItem> {
         qbmtPoolCache[category]?.let { return it }
         if (_state.value.qbankPosts.isEmpty()) rebuildQBankPosts()
-        val ids = _state.value.qbankPosts
+        val matchingPosts = _state.value.qbankPosts
             .filter { com.hanif.smartstudy.util.QBankCategory.matches(listOf(it.name) + it.subTopics.map { st -> st.paperInst.ifBlank { st.name } }.distinct(), category) }
+        var ids = matchingPosts
             .flatMap { e -> e.subTopics.flatMap { it.linkedQuestionIds } }
             .distinct()
+        if (ids.isEmpty()) {
+            // ── QBank ইনডেক্স+শার্ড (ধাপ ১): ইনডেক্স-বিল্ড এন্ট্রিতে
+            // linkedQuestionIds খালি — মিলে যাওয়া পদগুলোর appearance Room
+            // থেকে পড়ে ID জোগাড় করো (শুধু মডেল টেস্ট খুললেই, তালিকা নয়)। ──
+            ids = matchingPosts.flatMap { post ->
+                try { repo.getRoomAppearancesForPost(post.subjectId) } catch (e: Exception) { emptyList() }
+            }.map { it.questionId }.distinct()
+        }
         if (ids.isEmpty()) return emptyList()
         repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, ids)
         val user = session.getCurrentUser().withQuizOwnAudience(StudyMode.QBANK)
@@ -3160,7 +3171,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     // শুধু পেছনে manifest যাচাই। ──
                     if (_state.value.qbankPosts.isNotEmpty()) {
                         _state.update { it.copy(isLoading = false) }
-                        launchQBankSyncCheck { buildQBankPostsFromRoom() }
+                        launchQBankSyncCheck { buildQBankPosts() }
                     } else rebuildQBankPosts()
                 }
                 QBankFilterMode.INSTITUTION -> rebuildQBankInstitutions()
@@ -3548,12 +3559,134 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         // নেটওয়ার্ক sync পেছনে — ঢুকতেই "MCQ — ০টি / প্রশ্নপত্র নেই" আর নয়।
         // Room একদম খালি হলেই (প্রথমবার) sync-এর জন্য অপেক্ষা। ──
         if (repo.getRoomPosts().isNotEmpty()) {
-            buildQBankPostsFromRoom()
-            launchQBankSyncCheck { buildQBankPostsFromRoom() }
+            buildQBankPosts()
+            launchQBankSyncCheck { buildQBankPosts() }
             return
         }
         repo.syncExamAppearances()
-        buildQBankPostsFromRoom()
+        buildQBankPosts()
+    }
+
+    /**
+     * QBank পদবী-তালিকা: ইনডেক্স থাকলে ইনডেক্স থেকে (৩৬ হাজার সারি না পড়েই),
+     * না থাকলে আগের বাল্ক Room-পথ (05dedd8-এর ফিক্সসহ — একবারে পড়া, ক্যাশড
+     * টাইপ-ম্যাপ, ব্যাকগ্রাউন্ড সাজানো)। দুই পথেই ক্রম/সাজানো/সিরিয়াল এক —
+     * দেখতে একই তালিকা আসে, শুধু উৎস আলাদা।
+     */
+    private suspend fun buildQBankPosts() {
+        val index = repo.getPersistedQBankIndex()
+        if (index != null) buildQBankPostsFromIndex(index)
+        else buildQBankPostsFromRoom()
+    }
+
+    /** ইনডেক্সের (পদ × প্রতিষ্ঠান × সাল × ধরন) সংখ্যা থেকে তালিকা — একটা
+     *  appearance-সারিও পড়া হয় না। linkedQuestionIds খালি থাকে (YEAR
+     *  মোডের মতোই) — পেপার খুললে Room থেকে আনা হয় (resolvePaperQuestionIds)।
+     *  doneQ শুধু উত্তর-দেওয়া প্রশ্নগুলোর ছোট প্রজেকশন থেকে গোনা হয়। */
+    private suspend fun buildQBankPostsFromIndex(index: com.hanif.smartstudy.data.model.QBankIndex) {
+        val posts        = repo.getRoomPosts()
+        val institutions = repo.getRoomInstitutions().associateBy { it.institutionId }
+        val progressMap  = loadProgressMap()
+        val doneCounts   = computeQBankDoneCounts(index, progressMap)
+        // ── PERF: group/sort — Main থ্রেডে নয়, ব্যাকগ্রাউন্ডে (05dedd8-এর মতোই)। ──
+        val entries = withContext(Dispatchers.Default) {
+            posts.mapNotNull { post ->
+                val idxPost = index.posts[post.postId] ?: return@mapNotNull null
+                // একই (প্রতিষ্ঠান, সাল) দুইবার থাকলে (publish-এর ডুপ্লিকেট) এক করে নাও
+                val mergedPapers = idxPost.papers.groupBy { it.institutionId to com.hanif.smartstudy.util.YearFormat.latin(it.year) }
+                    .map { (_, grp) ->
+                        grp.reduce { a, b -> a.copy(mcq = a.mcq + b.mcq, written = a.written + b.written, addedRank = maxOf(a.addedRank, b.addedRank)) }
+                    }
+                val subTopics = mergedPapers.mapNotNull { paper ->
+                    val instName = institutions[paper.institutionId]?.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val yLatin = com.hanif.smartstudy.util.YearFormat.latin(paper.year)
+                    val yBn    = if (yLatin.isBlank()) "" else com.hanif.smartstudy.util.YearFormat.toBn(yLatin)
+                    val title  = if (yBn.isBlank()) instName else "$instName - $yBn"
+                    listOf(0 to paper.mcq, 1 to paper.written).filter { it.second > 0 }.map { (type, count) ->
+                        SubTopicEntry(
+                            name              = title,
+                            subject           = post.name,
+                            totalQ            = count,
+                            doneQ             = doneCounts[QBankPaperKey(post.postId, paper.institutionId, yLatin, type)] ?: 0,
+                            subjectId         = post.postId,
+                            topicId           = paper.institutionId,
+                            linkedQuestionIds = emptyList(),
+                            mcqCount          = if (type == 0) count else 0,
+                            writtenCount      = if (type == 1) count else 0,
+                            years             = if (yBn.isBlank()) emptyList() else listOf(yBn),
+                            paperType         = type,
+                            paperYear         = yBn,
+                            paperInst         = instName,
+                            addedRank         = paper.addedRank
+                        )
+                    }
+                }.flatten().let { sortQBankPapers(it) }.let { l -> qbankSerial(l) }
+                if (subTopics.isEmpty()) return@mapNotNull null
+                SubjectEntry(
+                    name      = post.name,
+                    totalQ    = subTopics.sumOf { it.totalQ },
+                    doneQ     = subTopics.sumOf { it.doneQ },
+                    subTopics = subTopics,
+                    subjectId = post.postId,
+                    years     = yearsNewestFirst(idxPost.papers.map { it.year })
+                )
+            }.sortedBy { it.name }
+                .let { l -> com.hanif.smartstudy.util.QBankOrderStore.apply(com.hanif.smartstudy.util.QBankOrderStore.POST, l) { it.subjectId } }
+                // ── শিক্ষক নিবন্ধন: একই পদবী কিন্তু প্রতিষ্ঠান আলাদা হলে
+                // প্রশ্নপত্র মার্জ না হয়ে আলাদা কার্ড হবে (buildQBankPostsFromRoom-এর মতোই)। ──
+                .flatMap { e -> splitNibondhonByInstitution(e) }
+        }
+
+        Log.d("QuizVM", "rebuildQBankPosts(index): ${entries.size}")
+        _state.update { it.copy(qbankPosts = entries, isLoading = false) }
+    }
+
+    /** একটা প্রশ্নপত্রের চাবি (doneQ গোনার জন্য)। */
+    private data class QBankPaperKey(
+        val postId: String,
+        val institutionId: String,
+        val yearLatin: String,
+        val paperType: Int
+    )
+
+    /**
+     * doneQ — শুধু উত্তর-দেওয়া প্রশ্নগুলোর জন্য: progressMap-এর "QBANK:<id>"
+     * কীগুলো থেকে Room-এ ওই প্রশ্নগুলোর (পদ, প্রতিষ্ঠান, সাল) এনে প্রতি পত্রে
+     * গোনা হয়। ধরন (MCQ/লিখিত) typeMap থেকে; typeMap-এ না থাকলে ইনডেক্সের
+     * সংখ্যাগরিষ্ঠ ধরন (লিখিত > MCQ হলে লিখিত) — qbankPapers-এর majority-
+     * fallback-এর কাছাকাছি অনুমান; typeMap-এ থাকলে হুবহু মেলে।
+     * উত্তর-দেওয়া প্রশ্ন না থাকলে কোনো কোয়েরিই চলে না।
+     */
+    private suspend fun computeQBankDoneCounts(
+        index: com.hanif.smartstudy.data.model.QBankIndex,
+        progressMap: Set<String>
+    ): Map<QBankPaperKey, Int> {
+        val attemptedIds = progressMap.mapNotNull { key ->
+            if (key.startsWith("QBANK:")) key.removePrefix("QBANK:").takeIf { it.isNotBlank() } else null
+        }.toSet()
+        if (attemptedIds.isEmpty()) return emptyMap()
+        val keys = repo.getAttemptedAppearanceKeys(attemptedIds.toList())
+        if (keys.isEmpty()) return emptyMap()
+        val typeMap = repo.getQBankTypeMap()
+        val counts = HashMap<QBankPaperKey, Int>()
+        // একই প্রশ্ন একই পত্রে দুই appearance-রো থাকলে একবারই গুনবে (Room-পথের distinct-এর মতো)
+        val seen = HashSet<String>()
+        for (k in keys) {
+            val yLatin = com.hanif.smartstudy.util.YearFormat.latin(k.year)
+            val dedupKey = "${k.questionId}|${k.postId}|${k.institutionId}|$yLatin"
+            if (!seen.add(dedupKey)) continue
+            // একই (প্রতিষ্ঠান, সাল) দুইবার থাকলে (publish-এর ডুপ্লিকেট) সংখ্যা যোগ করে নাও — তালিকার merge-এর মতোই
+            val matchingPapers = index.posts[k.postId]?.papers?.filter {
+                it.institutionId == k.institutionId && com.hanif.smartstudy.util.YearFormat.latin(it.year) == yLatin
+            }.orEmpty()
+            if (matchingPapers.isEmpty()) continue
+            val written = matchingPapers.sumOf { it.written }
+            val mcq = matchingPapers.sumOf { it.mcq }
+            val isWritten = typeMap[k.questionId] ?: (written > mcq)
+            val key = QBankPaperKey(k.postId, k.institutionId, yLatin, if (isWritten) 1 else 0)
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+        return counts
     }
 
     private suspend fun buildQBankPostsFromRoom() {
@@ -3614,6 +3747,35 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 subjectId = e.subjectId
             )
         }
+    }
+
+    /**
+     * ইনডেক্স-বিল্ড পেপার-এন্ট্রির linkedQuestionIds খালি থাকে — পেপার খুলতে
+     * Room থেকে ওই পদের appearance পড়ে একই qbankPapers-ভাগে ID বের করা হয়,
+     * তাই ধরন-ভাগ (MCQ/লিখিত) তালিকার মতোই হুবহু মেলে। Room-পথের এন্ট্রিতে
+     * ID আগেই থাকে, তখন কিছুই করা হয় না। Room-এ ওই পদের সারি না থাকলে
+     * একবার শার্ড sync-এর চেষ্টা হয় (ইনডেক্স থাকলে)।
+     */
+    private suspend fun resolvePaperQuestionIds(entry: SubTopicEntry): List<String> {
+        if (entry.linkedQuestionIds.isNotEmpty()) return entry.linkedQuestionIds
+        var apps = try { repo.getRoomAppearancesForPost(entry.subjectId) } catch (e: Exception) { emptyList() }
+        if (apps.isEmpty()) {
+            try { repo.syncQBankShardForPost(entry.subjectId) } catch (e: Exception) {
+                Log.w("QuizVM", "resolvePaperQuestionIds shard sync failed: ${e.message}")
+            }
+            apps = try { repo.getRoomAppearancesForPost(entry.subjectId) } catch (e: Exception) { emptyList() }
+        }
+        if (apps.isEmpty()) return emptyList()
+        val typeMap = repo.getQBankTypeMap()
+        val progressMap = loadProgressMap()
+        val postName = _state.value.qbankPosts.find { it.subjectId == entry.subjectId }?.name ?: entry.subject
+        val papers = qbankPapers(
+            apps.filter { it.institutionId == entry.topicId },
+            entry.paperInst, postName, entry.topicId, entry.subjectId, typeMap, progressMap
+        )
+        return papers.firstOrNull { it.paperYear == entry.paperYear && it.paperType == entry.paperType }?.linkedQuestionIds
+            ?: papers.firstOrNull { it.name == entry.name && it.paperType == entry.paperType }?.linkedQuestionIds
+            ?: emptyList()
     }
 
     /** পদ-মোডের depth0 → একটা পদ বাছাই — নেস্টেড ডেটা আগে থেকেই qbankPosts-এ আছে,
@@ -3705,11 +3867,16 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                 .let { if (user?.isAdmin() == true && adminTag.isNotBlank()) adminTag else it }
             val bookmarks = _state.value.bookmarkedIds
 
+            // ── QBank ইনডেক্স+শার্ড (ধাপ ১): ইনডেক্স-বিল্ড এন্ট্রির linkedQuestionIds
+            // খালি থাকে — পেপার খুলতে Room থেকে ওই পদের appearance পড়ে ID বের
+            // করা হয় (Room-পথের এন্ট্রিতে ID আগেই থাকে, তখন কিছুই বদলায় না)। ──
+            val ids = resolvePaperQuestionIds(entry)
+
             // ── FIX ("০/০ প্রশ্ন" বাগ): Room-এ না-থাকা linkedQuestionId গুলো আগে
             // GAS থেকে টার্গেটেড এনে ক্যাশ করে নাও, তারপর Room থেকে পড়ো ──
-            repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, entry.linkedQuestionIds)
+            repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, ids)
 
-            val items = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, entry.linkedQuestionIds, tag)
+            val items = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, ids, tag)
                 .map { q ->
                     q.copy(
                         isBookmarked = bookmarks.contains(q.id),

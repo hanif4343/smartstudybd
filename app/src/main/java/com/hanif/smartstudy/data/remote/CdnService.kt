@@ -192,6 +192,34 @@ object CdnService {
         }
 
     /**
+     * QBank ইনডেক্স (`qbank-index.json`) — ছোট JSON অবজেক্ট (অ্যারে নয়, তাই
+     * fetchReferenceJson নয় — সেটা asJsonArray ধরে)। `?v=`-এ manifest version
+     * বসে, যাতে Worker-এর TTL cache পেরিয়ে নতুন publish-এর ইনডেক্সই আসে।
+     * @return null মানে ফাইল নেই (পুরনো publish — caller বাল্ক পথে যাবে) বা
+     * fetch/parse ব্যর্থ — caller Room cache থেকে দেখাবে।
+     */
+    suspend fun fetchQBankIndex(version: Int): com.hanif.smartstudy.data.model.QBankIndex? =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured()) { lastDiag = "qbank-index.json CDN_NOT_CONFIGURED (WORKER_URL/APP_SECRET ফাঁকা)"; return@withContext null }
+            try {
+                val path = if (version > 0) "/qbank-index.json?v=$version" else "/qbank-index.json"
+                val resp = bulkClient.newCall(requestBuilder(path).get().build()).execute()
+                val body = resp.body?.string() ?: ""
+                resp.close()
+                if (!resp.isSuccessful || body.isBlank()) {
+                    lastDiag = "qbank-index.json HTTP_${resp.code}${if (body.isBlank()) " (খালি body)" else ""}"
+                    Log.w(TAG, "fetchQBankIndex: HTTP ${resp.code}")
+                    return@withContext null
+                }
+                gson.fromJson(body, com.hanif.smartstudy.data.model.QBankIndex::class.java)
+            } catch (e: Exception) {
+                lastDiag = "qbank-index.json EXC_${e.javaClass.simpleName}: ${e.message}"
+                Log.w(TAG, "fetchQBankIndex error: ${e.message}")
+                null
+            }
+        }
+
+    /**
      * একটা Topic-এর পুরো JSON ফাইল — sheetPath: "quiz"|"qbank"|"study", hash
      * manifest থেকে পাওয়া (cache-busting query param — Worker-এর immutable
      * forever-cache লজিক এটার ওপর নির্ভর করে, দেখো worker.js)।

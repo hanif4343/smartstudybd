@@ -97,6 +97,43 @@ class ContentRepository(private val context: Context) {
 
     private fun storedManifestVersion(): Int = manifestPrefs.getInt("last_synced_manifest_version", 0)
 
+    // ── QBank ইনডেক্স+শার্ড (ধাপ ১, 2026-12-11): ছোট `qbank-index.json`
+    // SharedPreferences-এ JSON স্ট্রিং হিসেবে রাখা হয় (কয়েক দশ KB) — অ্যাপ
+    // আবার খুললেও তালিকা ইনডেক্স থেকেই বানানো যায়, Room-এর ৩৬ হাজার সারি
+    // না পড়েই। version = manifest version — বাল্ক sync-এর পর ইনডেক্সের
+    // version না মিললে বাতিল করা হয় (দেখো syncExamAppearances)। ──
+    @Volatile private var qbankIndexCache: com.hanif.smartstudy.data.model.QBankIndex? = null
+    @Volatile private var qbankIndexCacheLoaded = false
+
+    fun getPersistedQBankIndex(): com.hanif.smartstudy.data.model.QBankIndex? {
+        qbankIndexCache?.let { return it }
+        if (qbankIndexCacheLoaded) return null
+        qbankIndexCacheLoaded = true
+        val json = manifestPrefs.getString("qbank_index_json", null) ?: return null
+        return try {
+            com.google.gson.Gson().fromJson(json, com.hanif.smartstudy.data.model.QBankIndex::class.java)?.also { qbankIndexCache = it }
+        } catch (e: Exception) {
+            Log.w("Repo", "persisted qbank-index parse failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun persistQBankIndex(index: com.hanif.smartstudy.data.model.QBankIndex) {
+        qbankIndexCache = index
+        qbankIndexCacheLoaded = true
+        try {
+            manifestPrefs.edit().putString("qbank_index_json", com.google.gson.Gson().toJson(index)).apply()
+        } catch (e: Exception) {
+            Log.w("Repo", "persist qbank-index failed: ${e.message}")
+        }
+    }
+
+    private fun clearPersistedQBankIndex() {
+        qbankIndexCache = null
+        qbankIndexCacheLoaded = true
+        manifestPrefs.edit().remove("qbank_index_json").apply()
+    }
+
     // ── QBank sync অবস্থা (UI-তে দেখানোর জন্য, স্থায়ী): লোকাল sync হওয়া
     // version, শেষবার সার্ভারে দেখা version, শেষ সফল sync-এর সময়, আর
     // শেষ ব্যর্থতার আসল কারণ (exception/HTTP কোডসহ)। আগে ব্যর্থতা শুধু
@@ -196,7 +233,9 @@ class ContentRepository(private val context: Context) {
                 }
                 Log.d("Repo", "syncQBankIfManifestNewer: সার্ভার version ${manifest.version}, সংরক্ষিত $stored, force=$force — appearances+reference sync হচ্ছে (gate উপেক্ষা)")
                 val refOk = syncReferenceData(force = true, manifestVersion = manifest.version)
-                val appOk = syncExamAppearances(manifestVersion = manifest.version)
+                // ── QBank ইনডেক্স+শার্ড (ধাপ ১): ইনডেক্স থাকলে শুধু বদলানো
+                // পদের শার্ড নামে; না থাকলে আগের মতো বাল্ক exam-appearances.json। ──
+                val appOk = syncQBankAppearances(manifestVersion = manifest.version, force = force)
                 if (refOk && appOk) {
                     manifestPrefs.edit()
                         .putInt("last_synced_manifest_version", manifest.version)
@@ -1027,8 +1066,158 @@ class ContentRepository(private val context: Context) {
         // ── PERF: appearances/qtype বদলেছে — ধরনের ম্যাপের ক্যাশ মুছে দাও, যাতে পরের
         // তালিকা-বিল্ডে টাটকা ম্যাপ বানানো হয় (সংখ্যা একই থাকলেও ধরন বদলে যেতে পারে) ──
         qbankTypeMapCache = null
+        // ── QBank ইনডেক্স+শার্ড (ধাপ ১): বাল্ক sync-এর পর সংরক্ষিত ইনডেক্সের
+        // version না মিললে সেটা বাসি — বাতিল করো, নইলে তালিকা পুরনো সংখ্যায়
+        // বানানো হবে আর Room-এর টাটকা সারি দেখাবে না। ──
+        val savedIndex = getPersistedQBankIndex()
+        if (savedIndex != null && savedIndex.version != appVersion) clearPersistedQBankIndex()
         Log.d("Repo", "syncExamAppearances (CDN): ${appearances.size}")
         true
+    }
+
+    /**
+     * QBank appearances sync — ইনডেক্স+শার্ড (ধাপ ১, 2026-12-11) নইলে বাল্ক ফলব্যাক।
+     * ইনডেক্স (`qbank-index.json`) থাকলে আর version manifest-এর সাথে মিললে শুধু
+     * বদলানো পদের শার্ড নামে; ইনডেক্স না থাকলে (পুরনো publish — Phase 2 এখনো
+     * হয়নি) আগের মতো পুরো `exam-appearances.json` নামে (syncExamAppearances)।
+     * manifestVersion null হলে ভেতরেই manifest আনা হয় (pull-to-refresh-এর মতো)।
+     */
+    suspend fun syncQBankAppearances(manifestVersion: Int? = null, force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        val appVersion = manifestVersion ?: fetchManifestWithRetry()?.version ?: run {
+            Log.w("Repo", "syncQBankAppearances: manifest আনা যায়নি — sync হচ্ছে না")
+            return@withContext false
+        }
+        if (appVersion <= 0) return@withContext false
+        val index = try {
+            com.hanif.smartstudy.data.remote.CdnService.fetchQBankIndex(appVersion)
+        } catch (e: Exception) {
+            Log.w("Repo", "syncQBankAppearances: index fetch exception: ${e.message}")
+            null
+        }
+        if (index != null && index.version == appVersion && index.posts.isNotEmpty()) {
+            return@withContext syncQBankShards(index, appVersion, force)
+        }
+        if (index != null) {
+            Log.w("Repo", "syncQBankAppearances: index version ${index.version} != manifest $appVersion বা খালি — বাল্ক পথে যাচ্ছি")
+        } else {
+            Log.d("Repo", "syncQBankAppearances: ইনডেক্স নেই (পুরনো publish?) — বাল্ক পথে যাচ্ছি")
+        }
+        syncExamAppearances(appVersion)
+    }
+
+    /**
+     * ইনডেক্সের প্রতি পদের শার্ড: সংরক্ষিত hash মিললে আর Room-এ ওই পদের সারি
+     * থাকলে নামানো হয় না; বদলালে বা Room খালি থাকলে শুধু ওই পদের ফাইল নামে
+     * আর Room-এ per-post replace হয় (পুরো টেবিল মোছা হয় না)। একটা শার্ড
+     * ব্যর্থ হলে বাকিগুলো তবু sync হয়; false ফিরলে caller version সংরক্ষণ
+     * করে না বলে পরের ঢোকায় শুধু ব্যর্থ শার্ডটাই আবার চেষ্টা হয়।
+     */
+    private suspend fun syncQBankShards(
+        index: com.hanif.smartstudy.data.model.QBankIndex,
+        manifestVersion: Int,
+        force: Boolean
+    ): Boolean {
+        var allOk = true
+        val typePairs = mutableListOf<Pair<String, String?>>()
+        for ((postId, post) in index.posts) {
+            val storedHash = manifestPrefs.getString("qbank_shard_hash_$postId", null)
+            val roomCount = try { refDao.countAppearancesForPost(postId) } catch (e: Exception) { 0 }
+            if (!force && storedHash != null && storedHash == post.hash && roomCount > 0) continue
+            val shardPath = post.shard.ifBlank { "appearances/$postId.json" }
+            val rows = try {
+                com.hanif.smartstudy.data.remote.CdnService
+                    .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>(shardPath, manifestVersion)
+            } catch (e: Exception) {
+                Log.w("Repo", "syncQBankShards: $shardPath exception: ${e.message}")
+                null
+            }
+            if (rows == null) {
+                recordSyncError("শার্ড আনা যায়নি: $shardPath (${com.hanif.smartstudy.data.remote.CdnService.lastDiag})")
+                allOk = false
+                continue
+            }
+            try {
+                refDao.deleteAppearancesForPost(postId)
+                if (rows.isNotEmpty()) refDao.upsertExamAppearances(rows.map { it.toEntity() })
+            } catch (e: Exception) {
+                recordSyncError("শার্ড Room-এ বসানো যায়নি ($postId): ${e.message}")
+                allOk = false
+                continue
+            }
+            typePairs += rows.map { (it.questionId ?: "") to it.qtype }
+            manifestPrefs.edit().putString("qbank_shard_hash_$postId", post.hash).apply()
+        }
+        // ইনডেক্সে নেই এমন পদের বাসি সারি মোছা (পদ ডিলিট হলে) — শুধু ইনডেক্স
+        // আনার পরেই; posts খালি হলে কিছুই মোছা হয় না।
+        if (index.posts.isNotEmpty()) {
+            try { refDao.deleteAppearancesNotInPosts(index.posts.keys.toList()) } catch (e: Exception) {
+                Log.w("Repo", "syncQBankShards: prune failed: ${e.message}")
+            }
+        }
+        // ── ধরনের ম্যাপ: নতুন শার্ডের ধরনগুলো merge (অন্য পদের ধরন মুছে না যায়) ──
+        try {
+            com.hanif.smartstudy.util.QBankTypeStore.putAll(context, typePairs)
+        } catch (e: Exception) {
+            Log.w("Repo", "QBankTypeStore update failed: ${e.message}")
+        }
+        qbankTypeMapCache = null
+        // সব শার্ড ঠিকঠাক এলে ইনডেক্স সংরক্ষণ — তালিকা এরপর এখান থেকেই বানানো হবে।
+        if (allOk) persistQBankIndex(index)
+        Log.d("Repo", "syncQBankShards: allOk=$allOk posts=${index.posts.size}")
+        return allOk
+    }
+
+    /**
+     * একটা পদের শার্ড চাহিদা-মাফিক sync (পেপার খুলতে Room-এ ওই পদের সারি না
+     * থাকলে) — সংরক্ষিত ইনডেক্স থেকে shard path + hash নিয়ে শুধু ওই পদটাই
+     * নামানো হয়। ইনডেক্স না থাকলে false (caller বাল্ক পথের পুরনো ডেটা দেখাবে)।
+     */
+    suspend fun syncQBankShardForPost(postId: String): Boolean = withContext(Dispatchers.IO) {
+        val index = getPersistedQBankIndex() ?: return@withContext false
+        val post = index.posts[postId] ?: return@withContext false
+        if (!isOnline()) return@withContext false
+        val storedHash = manifestPrefs.getString("qbank_shard_hash_$postId", null)
+        val roomCount = try { refDao.countAppearancesForPost(postId) } catch (e: Exception) { 0 }
+        if (storedHash != null && storedHash == post.hash && roomCount > 0) return@withContext true
+        val shardPath = post.shard.ifBlank { "appearances/$postId.json" }
+        val rows = try {
+            com.hanif.smartstudy.data.remote.CdnService
+                .fetchReferenceJson<com.hanif.smartstudy.data.model.ExamAppearanceRef>(shardPath, index.version)
+        } catch (e: Exception) {
+            Log.w("Repo", "syncQBankShardForPost: $shardPath exception: ${e.message}")
+            null
+        } ?: return@withContext false
+        return@withContext try {
+            refDao.deleteAppearancesForPost(postId)
+            if (rows.isNotEmpty()) refDao.upsertExamAppearances(rows.map { it.toEntity() })
+            try {
+                com.hanif.smartstudy.util.QBankTypeStore.putAll(context, rows.map { (it.questionId ?: "") to it.qtype })
+            } catch (e: Exception) {
+                Log.w("Repo", "QBankTypeStore update failed: ${e.message}")
+            }
+            qbankTypeMapCache = null
+            manifestPrefs.edit().putString("qbank_shard_hash_$postId", post.hash).apply()
+            true
+        } catch (e: Exception) {
+            Log.w("Repo", "syncQBankShardForPost Room failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * doneQ গুনতে শুধু উত্তর-দেওয়া প্রশ্নগুলোর appearance-কি (post, প্রতিষ্ঠান,
+     * সাল) — পুরো ৩৬ হাজার সারি নয়। SQLite IN-এর ভ্যারিয়েবল-সীমার জন্য
+     * ৫০০ করে ভাগে চলে।
+     */
+    suspend fun getAttemptedAppearanceKeys(ids: List<String>): List<com.hanif.smartstudy.data.local.AppearanceKey> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyList()
+        val out = mutableListOf<com.hanif.smartstudy.data.local.AppearanceKey>()
+        ids.distinct().chunked(500).forEach { chunk ->
+            try { out += refDao.getAppearanceKeysForQuestions(chunk) } catch (e: Exception) {
+                Log.w("Repo", "getAttemptedAppearanceKeys failed: ${e.message}")
+            }
+        }
+        out
     }
 
     /**
