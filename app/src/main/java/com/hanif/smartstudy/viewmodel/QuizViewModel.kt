@@ -473,7 +473,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             loadJob?.cancel()
             loadJob = viewModelScope.launch {
                 rebuildSubjectsLazy(newMode)
-                if (newMode == StudyMode.QBANK) rebuildQBankPosts()
+                if (newMode == StudyMode.QBANK) {
+                    // ── PERF (তালিকা দুইবার বানানো, 2026-12-11): অ্যাপ-শুরুতে MainScreen
+                    // আগেই setMode(QBANK) চালিয়ে তালিকা বানিয়ে রাখে; ট্যাবে ফিরে এলে
+                    // তালিকা ইতিমধ্যেই state-এ আছে — আবার বানানো নয়, শুধু পেছনে
+                    // manifest যাচাই (নতুন publish থাকলেই আবার বানানো হবে)। ──
+                    if (_state.value.qbankPosts.isNotEmpty()) launchQBankSyncCheck { buildQBankPostsFromRoom() }
+                    else rebuildQBankPosts()
+                }
             }
             return
         }
@@ -3146,10 +3153,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             when (newMode) {
-                QBankFilterMode.DESIGNATION -> rebuildQBankPosts()
+                QBankFilterMode.DESIGNATION, QBankFilterMode.POST -> {
+                    // ── PERF (তালিকা দুইবার বানানো, 2026-12-11): পদবী/পদ — দুই চিপেই
+                    // একই qbankPosts তালিকা দেখায় (SubjectListScreen শুধু
+                    // ক্যাটাগরি-ফিল্টার বদলায়), তাই তালিকা থাকলে আবার বানানো নয় —
+                    // শুধু পেছনে manifest যাচাই। ──
+                    if (_state.value.qbankPosts.isNotEmpty()) {
+                        _state.update { it.copy(isLoading = false) }
+                        launchQBankSyncCheck { buildQBankPostsFromRoom() }
+                    } else rebuildQBankPosts()
+                }
                 QBankFilterMode.INSTITUTION -> rebuildQBankInstitutions()
                 QBankFilterMode.YEAR        -> rebuildQBankYears((repo.getContent() as? DataState.Success)?.data ?: AppContent())
-                QBankFilterMode.POST        -> rebuildQBankPosts()
             }
         }
     }
@@ -3172,11 +3187,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun rebuildQBankInstitutions() {
         if (repo.getRoomInstitutions().isNotEmpty()) {
             buildQBankInstitutionsFromRoom()
-            viewModelScope.launch {
-                // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
-                if (repo.syncQBankIfManifestNewer()) buildQBankInstitutionsFromRoom()
-                refreshQBankSyncStatus()
-            }
+            launchQBankSyncCheck { buildQBankInstitutionsFromRoom() }
             return
         }
         repo.syncExamAppearances()
@@ -3188,24 +3199,29 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val posts        = repo.getRoomPosts().associateBy { it.postId }
         val progressMap  = loadProgressMap()
         val typeMap = repo.getQBankTypeMap()   // কার্ডে MCQ/লিখিত আলাদা গোনার জন্য (Room + Exam_Appearances qtype)
-
-        val entries = institutions.map { inst ->
-            val appearances = repo.getRoomAppearancesForInstitution(inst.institutionId)
-            val byPost = appearances.groupBy { it.postId }
-            // ── প্রশ্নপত্র-ভিত্তিক: পদবী × সাল × ধরন প্রতিটা আলাদা কার্ড ("পদবী - সাল") ──
-            val subTopics = byPost.flatMap { (postId, apps) ->
-                val postName = posts[postId]?.name?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList<SubTopicEntry>()
-                qbankPapers(apps, postName, inst.name, postId, inst.institutionId, typeMap, progressMap)
-            }.sortedWith(qbankPaperOrder).let { l -> qbankSerial(l) }
-            SubjectEntry(
-                name      = inst.name,
-                totalQ    = subTopics.sumOf { it.totalQ },
-                doneQ     = subTopics.sumOf { it.doneQ },
-                subTopics = subTopics,
-                subjectId = inst.institutionId
-            )
-        }.filter { it.subTopics.isNotEmpty() }.sortedBy { it.name }
-            .let { l -> com.hanif.smartstudy.util.QBankOrderStore.apply(com.hanif.smartstudy.util.QBankOrderStore.INSTITUTION, l) { it.subjectId } }
+        // ── PERF (QBank তালিকা ধীর, 2026-12-11): আগে প্রতিটা প্রতিষ্ঠানের জন্য আলাদা
+        // কোয়েরি (শত শত) চলত — এখন একবারে পুরো টেবিল এনে মেমরিতে ভাগ করা হয়। ──
+        val appearancesByInst = repo.getRoomAllAppearances().groupBy { it.institutionId }
+        // ── PERF: ৩৬ হাজার রো-র group/sort — Main থ্রেডে নয়, ব্যাকগ্রাউন্ডে। ──
+        val entries = withContext(Dispatchers.Default) {
+            institutions.map { inst ->
+                val appearances = appearancesByInst[inst.institutionId].orEmpty()
+                val byPost = appearances.groupBy { it.postId }
+                // ── প্রশ্নপত্র-ভিত্তিক: পদবী × সাল × ধরন প্রতিটা আলাদা কার্ড ("পদবী - সাল") ──
+                val subTopics = byPost.flatMap { (postId, apps) ->
+                    val postName = posts[postId]?.name?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList<SubTopicEntry>()
+                    qbankPapers(apps, postName, inst.name, postId, inst.institutionId, typeMap, progressMap)
+                }.let { sortQBankPapers(it) }.let { l -> qbankSerial(l) }
+                SubjectEntry(
+                    name      = inst.name,
+                    totalQ    = subTopics.sumOf { it.totalQ },
+                    doneQ     = subTopics.sumOf { it.doneQ },
+                    subTopics = subTopics,
+                    subjectId = inst.institutionId
+                )
+            }.filter { it.subTopics.isNotEmpty() }.sortedBy { it.name }
+                .let { l -> com.hanif.smartstudy.util.QBankOrderStore.apply(com.hanif.smartstudy.util.QBankOrderStore.INSTITUTION, l) { it.subjectId } }
+        }
 
         Log.d("QuizVM", "rebuildQBankInstitutions: ${entries.size}")
         _state.update { it.copy(qbankInstitutions = entries, isLoading = false) }
@@ -3303,11 +3319,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun rebuildQBankYears(@Suppress("UNUSED_PARAMETER") content: AppContent) {
         if (repo.getRoomAppearanceYearCounts().isNotEmpty()) {
             buildQBankYearsFromRoom()
-            viewModelScope.launch {
-                // manifest version নতুন হলেই sync+rebuild (দেখো rebuildQBankPosts)
-                if (repo.syncQBankIfManifestNewer()) buildQBankYearsFromRoom()
-                refreshQBankSyncStatus()
-            }
+            launchQBankSyncCheck { buildQBankYearsFromRoom() }
             return
         }
         repo.syncExamAppearances()
@@ -3490,12 +3502,22 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** প্রশ্নপত্রের ক্রম (মালিকের নিয়ম 2026-12-10): সর্বশেষ যোগ করা সবার উপরে
-     *  (নতুন → পুরনো) → নতুন সাল আগে → নাম → MCQ আগে, লিখিত পরে */
-    private val qbankPaperOrder: Comparator<SubTopicEntry>
-        get() = compareByDescending<SubTopicEntry> { it.addedRank }
-            .thenByDescending {
-                com.hanif.smartstudy.util.YearFormat.latin(it.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
-            }.thenBy { it.paperInst }.thenBy { it.paperType }
+     *  (নতুন → পুরনো) → নতুন সাল আগে → নাম → MCQ আগে, লিখিত পরে।
+     *  ── PERF (QBank তালিকা ধীর, 2026-12-11): আগে সালের সংখ্যা প্রতিটা
+     *  তুলনায় আবার পার্স করা হতো; এখন প্রতিটা আলাদা সালের সংখ্যা একবারই
+     *  বের করে ক্যাশে রাখা হয়। ── */
+    private fun sortQBankPapers(list: List<SubTopicEntry>): List<SubTopicEntry> {
+        val yearInt = HashMap<String, Int>()
+        fun y(e: SubTopicEntry) = yearInt.getOrPut(e.paperYear) {
+            com.hanif.smartstudy.util.YearFormat.latin(e.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+        }
+        return list.sortedWith(
+            compareByDescending<SubTopicEntry> { it.addedRank }
+                .thenByDescending { y(it) }
+                .thenBy { it.paperInst }
+                .thenBy { it.paperType }
+        )
+    }
 
     /** প্রশ্নপত্রের নাম একই হতে পারে (একই প্রতিষ্ঠান+সাল, MCQ ও লিখিত দুটো) — তাই ট্যাবের ধরন
      *  (QBankTypeScope.part) দিয়ে সঠিকটা বাছা হয়; ধরন-ভাগ না থাকলে আগের মতো শুধু নাম মেলে */
@@ -3505,21 +3527,29 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             ?: firstOrNull { it.name == name }
     }
 
+    /** পেছনে manifest যাচাই — manifest version সংরক্ষিতের চেয়ে বড় হলেই
+     *  appearances+reference sync (১০-মিনিট gate উপেক্ষা), নইলে কিছুই নয়।
+     *  (আগে manifest-ব্যর্থতায় version=0 ধরে পুরনো cached appearances টেনে
+     *  "সফল" ধরা হতো, ফলে নতুন publish আটকে যেত — সেই ফিক্স এখানেই আছে,
+     *  দেখো syncQBankIfManifestNewer।)
+     *  তালিকা দুইবার বানানো এড়াতে (PERF, QBank তালিকা ধীর, 2026-12-11):
+     *  অ্যাপ-শুরুতে MainScreen আগেই QBank তালিকা বানিয়ে রাখে, ট্যাবে ফিরে এলে বা
+     *  পদবী/পদ চিপ বদলালে তালিকা ইতিমধ্যেই state-এ থাকে — তখন সামনে থেকে আবার
+     *  না বানিয়ে শুধু এই যাচাইটুকুই চলে। */
+    private fun launchQBankSyncCheck(rebuild: suspend () -> Unit) {
+        viewModelScope.launch {
+            if (repo.syncQBankIfManifestNewer()) rebuild()
+            refreshQBankSyncStatus()
+        }
+    }
+
     private suspend fun rebuildQBankPosts() {
         // ── ক্যাশ-ফার্স্ট: Room-এ যা আছে তা দিয়ে তালিকা সাথে সাথে (instant),
         // নেটওয়ার্ক sync পেছনে — ঢুকতেই "MCQ — ০টি / প্রশ্নপত্র নেই" আর নয়।
         // Room একদম খালি হলেই (প্রথমবার) sync-এর জন্য অপেক্ষা। ──
         if (repo.getRoomPosts().isNotEmpty()) {
             buildQBankPostsFromRoom()
-            viewModelScope.launch {
-                // FIX (QBank সংখ্যা পুরনো থাকা): আগে এখানে reference-এর
-                // ১০-মিনিট gate আর manifest-ব্যর্থতায় version=0 ধরে পুরনো
-                // cached appearances টেনে "সফল" ধরায় নতুন publish আটকে
-                // যেত। এখন manifest version সংরক্ষিতের চেয়ে বড় হলেই
-                // appearances+reference sync (gate উপেক্ষা), নইলে কিছুই নয়।
-                if (repo.syncQBankIfManifestNewer()) buildQBankPostsFromRoom()
-                refreshQBankSyncStatus()
-            }
+            launchQBankSyncCheck { buildQBankPostsFromRoom() }
             return
         }
         repo.syncExamAppearances()
@@ -3531,30 +3561,35 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val institutions = repo.getRoomInstitutions().associateBy { it.institutionId }
         val progressMap  = loadProgressMap()
         val typeMap = repo.getQBankTypeMap()   // কার্ডে MCQ/লিখিত আলাদা গোনার জন্য (Room + Exam_Appearances qtype)
-
-        val entries = posts.map { post ->
-            val appearances   = repo.getRoomAppearancesForPost(post.postId)
-            val byInstitution = appearances.groupBy { it.institutionId }
-            // ── প্রশ্নপত্র-ভিত্তিক: প্রতিষ্ঠান × সাল × ধরন (MCQ/লিখিত) প্রতিটা আলাদা কার্ড — দেখো qbankPapers() ──
-            val subTopics = byInstitution.flatMap { (instId, apps) ->
-                val instName = institutions[instId]?.name?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList<SubTopicEntry>()
-                qbankPapers(apps, instName, post.name, instId, post.postId, typeMap, progressMap)
-            }.sortedWith(qbankPaperOrder).let { l -> qbankSerial(l) }
-            SubjectEntry(
-                name      = post.name,
-                totalQ    = subTopics.sumOf { it.totalQ },
-                doneQ     = subTopics.sumOf { it.doneQ },
-                subTopics = subTopics,
-                subjectId = post.postId,
-                years     = yearsNewestFirst(appearances.map { it.year })
-            )
-        }.filter { it.subTopics.isNotEmpty() }.sortedBy { it.name }
-            .let { l -> com.hanif.smartstudy.util.QBankOrderStore.apply(com.hanif.smartstudy.util.QBankOrderStore.POST, l) { it.subjectId } }
-            // ── শিক্ষক নিবন্ধন: একই পদবী (যেমন "১০ম শিক্ষক নিবন্ধন") কিন্তু প্রতিষ্ঠান আলাদা
-            // (কলেজ পর্যায় / স্কুল পর্যায়) হলে প্রশ্নপত্র মার্জ না হয়ে আলাদা কার্ড হবে:
-            // "১০ম শিক্ষক নিবন্ধন, কলেজ পর্যায়" ও "১০ম শিক্ষক নিবন্ধন, স্কুল পর্যায়"।
-            // সিরিয়াল apply হয়ে যাওয়ার পরে ভাঙা হয়, তাই আগের ক্রম অক্ষুণ্ণ থাকে ──
-            .flatMap { e -> splitNibondhonByInstitution(e) }
+        // ── PERF (QBank তালিকা ধীর, 2026-12-11): আগে প্রতিটা পদের জন্য আলাদা
+        // কোয়েরি (শত শত) চলত — এখন একবারে পুরো টেবিল এনে মেমরিতে ভাগ করা হয়। ──
+        val appearancesByPost = repo.getRoomAllAppearances().groupBy { it.postId }
+        // ── PERF: ৩৬ হাজার রো-র group/sort — Main থ্রেডে নয়, ব্যাকগ্রাউন্ডে। ──
+        val entries = withContext(Dispatchers.Default) {
+            posts.map { post ->
+                val appearances   = appearancesByPost[post.postId].orEmpty()
+                val byInstitution = appearances.groupBy { it.institutionId }
+                // ── প্রশ্নপত্র-ভিত্তিক: প্রতিষ্ঠান × সাল × ধরন (MCQ/লিখিত) প্রতিটা আলাদা কার্ড — দেখো qbankPapers() ──
+                val subTopics = byInstitution.flatMap { (instId, apps) ->
+                    val instName = institutions[instId]?.name?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList<SubTopicEntry>()
+                    qbankPapers(apps, instName, post.name, instId, post.postId, typeMap, progressMap)
+                }.let { sortQBankPapers(it) }.let { l -> qbankSerial(l) }
+                SubjectEntry(
+                    name      = post.name,
+                    totalQ    = subTopics.sumOf { it.totalQ },
+                    doneQ     = subTopics.sumOf { it.doneQ },
+                    subTopics = subTopics,
+                    subjectId = post.postId,
+                    years     = yearsNewestFirst(appearances.map { it.year })
+                )
+            }.filter { it.subTopics.isNotEmpty() }.sortedBy { it.name }
+                .let { l -> com.hanif.smartstudy.util.QBankOrderStore.apply(com.hanif.smartstudy.util.QBankOrderStore.POST, l) { it.subjectId } }
+                // ── শিক্ষক নিবন্ধন: একই পদবী (যেমন "১০ম শিক্ষক নিবন্ধন") কিন্তু প্রতিষ্ঠান আলাদা
+                // (কলেজ পর্যায় / স্কুল পর্যায়) হলে প্রশ্নপত্র মার্জ না হয়ে আলাদা কার্ড হবে:
+                // "১০ম শিক্ষক নিবন্ধন, কলেজ পর্যায়" ও "১০ম শিক্ষক নিবন্ধন, স্কুল পর্যায়"।
+                // সিরিয়াল apply হয়ে যাওয়ার পরে ভাঙা হয়, তাই আগের ক্রম অক্ষুণ্ণ থাকে ──
+                .flatMap { e -> splitNibondhonByInstitution(e) }
+        }
 
         Log.d("QuizVM", "rebuildQBankPosts: ${entries.size}")
         _state.update { it.copy(qbankPosts = entries, isLoading = false) }

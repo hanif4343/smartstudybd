@@ -266,6 +266,12 @@ interface ReferenceDao {
     @Query("SELECT * FROM exam_appearances WHERE institutionId = :institutionId")
     suspend fun getAppearancesForInstitution(institutionId: String): List<ExamAppearanceEntity>
 
+    // ── PERF (QBank তালিকা ধীর, 2026-12-11): আগে প্রতিটা পদ/প্রতিষ্ঠানের জন্য
+    // আলাদা কোয়েরি চলত (শত শত) — ৩৬ হাজার রো টুকরো টুকরো করে আনা হতো। এখন
+    // একবারে পুরো টেবিল এনে ViewModel-এ মেমরিতে পদ/প্রতিষ্ঠান ধরে ভাগ করা হয়। ──
+    @Query("SELECT * FROM exam_appearances")
+    suspend fun getAllAppearances(): List<ExamAppearanceEntity>
+
     // ── FIX (QBank সংখ্যা ০): posts থাকলেও exam_appearances খালি থাকলে কার্ডে
     // "MCQ ০ • লিখিত ০" দেখায় — auto-sync-কে খালি কিনা যাচাই করতে হালকা COUNT
     // কোয়েরি (৩৬ হাজার সারি পুরো লোড না করে) ──

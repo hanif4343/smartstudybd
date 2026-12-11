@@ -823,13 +823,29 @@ class ContentRepository(private val context: Context) {
      * থেকে পাওয়া ধরনকে ভিত্তি ধরে, তার ওপর Room-এর (আসল, ডাউনলোড-করা) ধরন বসানো হয় — তাই Room-এ
      * যা আছে সেটাই প্রাধান্য পায়, বাকিগুলোর জন্য appearance-এর ধরন কাজে লাগে। qtype না থাকলে ফল
      * আগের আচরণের (শুধু Room) সমান।
+     *
+     * ── PERF (QBank তালিকা ধীর, 2026-12-11): এই ম্যাপ প্রতিটা rebuild-এ আবার বানানো হতো —
+     * Room-এর পুরো QBANK প্রশ্ন-টেবিল স্ক্যান + ~৩৬ হাজার এন্ট্রির HashMap কপি, প্রতিবার।
+     * এখন ফিঙ্গারপ্রিন্ট (appearances সংখ্যা + QBANK প্রশ্ন-সংখ্যা — দুটোই COUNT কোয়েরি,
+     * সারি পড়ে না) না বদলালে আগের ম্যাপই ফেরত যায়; sync-এ appearances বদলালে ক্যাশ
+     * সাথে সাথে মুছে যায় (দেখো syncExamAppearances)। ──
      */
+    @Volatile private var qbankTypeMapCache: Map<String, Boolean>? = null
+    @Volatile private var qbankTypeMapFingerprint: Pair<Int, Int>? = null
+
     suspend fun getQBankTypeMap(): Map<String, Boolean> = withContext(Dispatchers.IO) {
+        val fingerprint = refDao.countExamAppearances() to dao.countAll("QBANK")
+        val cached = qbankTypeMapCache
+        if (cached != null && qbankTypeMapFingerprint == fingerprint) return@withContext cached
         val room = getRoomQuestionTypeMap("QBANK")
         val fromAppearances = try {
             com.hanif.smartstudy.util.QBankTypeStore.all(context)
         } catch (e: Exception) { emptyMap() }
-        if (fromAppearances.isEmpty()) room else HashMap(fromAppearances).apply { putAll(room) }
+        val merged: Map<String, Boolean> =
+            if (fromAppearances.isEmpty()) room else HashMap(fromAppearances).apply { putAll(room) }
+        qbankTypeMapCache = merged
+        qbankTypeMapFingerprint = fingerprint
+        merged
     }
     // Move ডায়ালগে সব Subject/Topic দেখাতে — প্রশ্নের টেবিল থেকে distinct (reference-এ না থাকলেও)
     suspend fun getRoomQuestionSubjects(sheet: String): List<String> = dao.getSubjects(sheet.uppercase())
@@ -861,6 +877,8 @@ class ContentRepository(private val context: Context) {
     suspend fun getRoomAppearancesForQuestion(questionId: String) = refDao.getAppearancesForQuestion(questionId)
     suspend fun getRoomAppearancesForPost(postId: String)          = refDao.getAppearancesForPost(postId)
     suspend fun getRoomAppearancesForInstitution(institutionId: String) = refDao.getAppearancesForInstitution(institutionId)
+    // ── PERF (QBank তালিকা ধীর): একবারে সব appearance — পদ/প্রতিষ্ঠান ধরে মেমরিতে ভাগ করা হয় ──
+    suspend fun getRoomAllAppearances() = refDao.getAllAppearances()
     // ── FIX ("সাল ট্যাবে ডেটা আসেনি") — দেখো ReferenceDao.getAppearanceYearCounts এর নোট ──
     suspend fun getRoomAppearancesWithYear()                      = refDao.getAllAppearancesWithYear()
     suspend fun getRoomAppearanceYearCounts()                     = refDao.getAppearanceYearCounts()
@@ -1006,6 +1024,9 @@ class ContentRepository(private val context: Context) {
         } catch (e: Exception) {
             Log.w("Repo", "QBankTypeStore update failed: ${e.message}")
         }
+        // ── PERF: appearances/qtype বদলেছে — ধরনের ম্যাপের ক্যাশ মুছে দাও, যাতে পরের
+        // তালিকা-বিল্ডে টাটকা ম্যাপ বানানো হয় (সংখ্যা একই থাকলেও ধরন বদলে যেতে পারে) ──
+        qbankTypeMapCache = null
         Log.d("Repo", "syncExamAppearances (CDN): ${appearances.size}")
         true
     }
