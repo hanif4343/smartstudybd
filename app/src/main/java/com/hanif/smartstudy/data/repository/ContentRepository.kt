@@ -158,6 +158,14 @@ class ContentRepository(private val context: Context) {
      * উপেক্ষা করে — নতুন publish এলে gate-এর জন্য অপেক্ষা নয়)।
      * force=true ("এখনই sync করো" বাটন) হলে version একই হলেও জোর করে
      * manifest+reference+exam-appearances পুরোটা আবার sync হয়।
+     * ── FIX (QBank সংখ্যা ০ — 2026-12-11): version মিললেই sync লাগবে না
+     * ধরা হতো শুধু posts খালি কিনা দেখে — কিন্তু সংখ্যা আসে
+     * exam_appearances টেবিল থেকে, posts থেকে না। posts থাকলেও appearances
+     * খালি/ব্যর্থ থাকলে (যেমন ৩৬ হাজার সারির ফাইল মাঝপথে কাটা গেলে) সংখ্যা
+     * ০-ই থেকে যেত, আর auto-sync "লাগবে না" বলে আর কখনো retry করত না —
+     * শুধু manual "এখনই sync করো"-ই ঠিক করত। এখন appearances খালি
+     * থাকলেও version মিললে sync হবে (posts খালির মতোই), তারপর caller
+     * তালিকা rebuild করবে। ──
      * @return true মানে sync সফল (নতুন ডেটা এসেছে বা force-sync সম্পূর্ণ)
      *         — caller তালিকা rebuild করবে। ব্যর্থ হলে false, সংরক্ষিত
      *         version অপরিবর্তিত, আর কারণ qbankSyncStatus().lastError-এ
@@ -177,7 +185,10 @@ class ContentRepository(private val context: Context) {
                 val stored = storedManifestVersion()
                 // Room একদম খালি হলে (প্রথমবার/ডেটা মোছা) version মিললেও sync লাগবে
                 val roomEmpty = refDao.getAllPosts().isEmpty()
-                if (!force && manifest.version <= stored && !roomEmpty) {
+                // ── FIX (QBank সংখ্যা ০): সংখ্যা আসে exam_appearances থেকে —
+                // posts থাকলেও appearances খালি থাকলে version মিললেও sync লাগবে ──
+                val appearancesEmpty = refDao.countExamAppearances() == 0
+                if (!force && manifest.version <= stored && !roomEmpty && !appearancesEmpty) {
                     Log.d("Repo", "syncQBankIfManifestNewer: version ${manifest.version} <= সংরক্ষিত $stored — sync লাগবে না")
                     // সার্ভার-লোকাল মিলে গেছে — আগের ব্যর্থতার লেখা আর দেখানোর দরকার নেই
                     manifestPrefs.edit().remove("last_qbank_sync_error").apply()

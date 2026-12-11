@@ -266,6 +266,12 @@ interface ReferenceDao {
     @Query("SELECT * FROM exam_appearances WHERE institutionId = :institutionId")
     suspend fun getAppearancesForInstitution(institutionId: String): List<ExamAppearanceEntity>
 
+    // ── FIX (QBank সংখ্যা ০): posts থাকলেও exam_appearances খালি থাকলে কার্ডে
+    // "MCQ ০ • লিখিত ০" দেখায় — auto-sync-কে খালি কিনা যাচাই করতে হালকা COUNT
+    // কোয়েরি (৩৬ হাজার সারি পুরো লোড না করে) ──
+    @Query("SELECT COUNT(*) FROM exam_appearances")
+    suspend fun countExamAppearances(): Int
+
     // ── FIX ("সাল ট্যাবে ডেটা আসেনি"): সাল-মোড আগে পুরনো `questions.year` raw
     // কলাম থেকে গোনা হতো (দেখো QuestionDao.getYearCounts/getPagedByYear) — কিন্তু
     // পদবী/প্রতিষ্ঠান-মোড ইতিমধ্যে নতুন Posts/Institutions/Exam_Appearances

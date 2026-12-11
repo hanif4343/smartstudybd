@@ -315,6 +315,12 @@ fun QuestionCard(
     // QuizViewModel.explainQuestionWithAi()/WrittenAnswerAiService.explainQuestion())।
     // null থাকলে (API key সেট নেই, বা এই স্ক্রিনে এখনো wire করা হয়নি) কিছুই দেখাবে না। ──
     onRequestAiExplanation: (suspend (question: String, answer: String, subjectTopic: String, options: List<String>) -> String?)? = null,
+    // ── Paginated Mode (মালিকের নির্দেশ 2026-12-11): অপশন চাপলেই ব্যাখ্যা+কৌশল
+    // অটো-খুলবে — DB-ব্যাখ্যা থাকলে সেটাই, না থাকলে AI ব্যাখ্যা সাথে সাথে লোড শুরু
+    // হবে ("ব্যাখ্যা দেখুন" চাপার অপেক্ষা নয়)। Continuous Scroll-এ আগের নিয়মই
+    // থাকবে (false) — সেখানে AI শুধু বাটন চাপলেই আসে। কৌশল (technique) আগের
+    // মতোই উত্তর দিলেই showAnswerBox-এ অটো-খোলা দেখায় — এখানে আলাদা কিছু লাগে না। ──
+    autoOpenExplanationOnAnswer: Boolean = false,
     studyRevealMode: Boolean = false,
     // ── এক্সটার্নাল কিবোর্ড: ↑/↓-এ বাছা অপশন (০ = কিছু না) আর Ctrl+T-তে টেকনিক-যোগ ডায়ালগ খোলার সিগন্যাল ──
     kbOption       : Int = 0,
@@ -854,15 +860,34 @@ fun QuestionCard(
                 StudyMode.STUDY -> true
                 else -> item.answerState !is AnswerState.Unanswered
             }
-            // ── UX ফিচার: MCQ-তে AI ব্যাখ্যা শুধু "ব্যাখ্যা দেখুন" বাটন চাপলেই আসে —
-            // অপশন সিলেক্ট করলেই আর অটো-লোড হয় না (মালিকের নির্দেশ)। শুধু MCQ-এর
-            // জন্যই (Study mode-এ showAnswerBox সবসময় true, প্রতিটা কার্ডে না চেয়েই
-            // AI কল হয়ে যেত, তাই এখানে item.isMcq() চেক আছে) ──
-            // ── নিয়ম: AI ব্যাখ্যা কখনো অটো আসে না — "ব্যাখ্যা দেখুন" বাটন চাপলেই
-            // আসে। DB-তে ব্যাখ্যা থাকলে বাটনে DB-রটাই দেখায়, AI কল হয় না। ──
+            // ── UX ফিচার: MCQ-তে AI ব্যাখ্যা Continuous Scroll-এ শুধু "ব্যাখ্যা দেখুন"
+            // বাটন চাপলেই আসে — অপশন সিলেক্ট করলেই আর অটো-লোড হয় না (মালিকের আগের
+            // নির্দেশ)। Paginated Mode-এ নতুন নির্দেশ (2026-12-11): অপশন চাপলেই
+            // ব্যাখ্যা অটো-খুলবে + AI লোড শুরু হবে (দেখো autoOpenExplanationOnAnswer)।
+            // শুধু MCQ-এর জন্যই (Study mode-এ showAnswerBox সবসময় true, প্রতিটা কার্ডে
+            // না চেয়েই AI কল হয়ে যেত, তাই এখানে item.isMcq() চেক আছে) ──
+            // ── নিয়ম: AI ব্যাখ্যা অটো আসে শুধু Paginated Mode-এ (উপরে) — অন্য
+            // স্ক্রিনে "ব্যাখ্যা দেখুন" বাটন চাপলেই আসে। DB-তে ব্যাখ্যা থাকলে বাটনে
+            // DB-রটাই দেখায়, AI কল হয় না। ──
             val dbExplanationVisible = displayExplanation.isNotBlank() &&
                 (item.explanationIsPublic || isAdminUser)
             val cardContext = androidx.compose.ui.platform.LocalContext.current
+            // ── Paginated Mode (মালিকের নির্দেশ 2026-12-11): অপশন চাপলেই ব্যাখ্যা
+            // অটো-খুলবে — DB-ব্যাখ্যা থাকলে সেটাই সাথে সাথে দেখাবে, না থাকলে AI
+            // ব্যাখ্যা সাথে সাথে লোড শুরু হবে (নিচের LaunchedEffect aiRequested
+            // দেখে চলে), তাই "ব্যাখ্যা দেখুন" চাপার অপেক্ষা নেই বলে AI-ও তাড়াতাড়ি
+            // আসে; ক্যাশে থাকলে সাথে সাথে। On Submission মোডে উত্তর এখনো apply
+            // হয়নি (answerState Unanswered থাকে) বলে কিছু খুলবে না। ইউজার "ব্যাখ্যা
+            // লুকান" চাপলে বন্ধই থাকবে — এই effect-এর key বদলায় না বলে আবার জোর
+            // করে খুলবে না। ──
+            if (autoOpenExplanationOnAnswer) {
+                LaunchedEffect(item.id, item.answerState) {
+                    if (item.isMcq() && item.answerState !is AnswerState.Unanswered && !explanationRequested) {
+                        explanationRequested = true
+                        if (!dbExplanationVisible) aiRequested = true
+                    }
+                }
+            }
             LaunchedEffect(item.id, item.answerState, aiRequested, aiAttempt) {
                 val requestFn = onRequestAiExplanation
                 val allowed = aiRequested

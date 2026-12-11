@@ -177,6 +177,17 @@ fun PaginatedTestScreen(
                 isAdminOverride = state.isAdmin,
                 onAdminEdit = onAdminEdit,
                 onAdminDelete = onAdminDelete,
+                // ── FIX (মালিকের নির্দেশ 2026-12-11): Paginated MCQ-তে অপশন চাপলেই
+                // ব্যাখ্যা+কৌশল অটো-খুলবে — আগে এই স্ক্রিনে onRequestAiExplanation
+                // একদমই পাস করা হতো না, তাই "ব্যাখ্যা দেখুন" বাটনটাই আসত না, DB/AI
+                // কোনো ব্যাখ্যাই দেখা যেত না। এখন QuestionListScreen-এর মতোই AI
+                // wire করা হলো + autoOpen চালু — DB-ব্যাখ্যা থাকলে সেটাই সাথে সাথে,
+                // না থাকলে AI অপশন-চাপার সাথে সাথে লোড শুরু হবে। On Submission
+                // মোডে উত্তর apply না হওয়া পর্যন্ত কিছু খুলবে না। ──
+                onRequestAiExplanation = { question, answer, subjectTopic, options ->
+                    viewModel.explainQuestionWithAi(question, answer, subjectTopic, options)
+                },
+                autoOpenExplanationOnAnswer = true,
                 // On Submission-এ বাছা অপশনটা নীল বর্ডারে দেখানো হয় (উত্তর না খুলে)
                 kbOption = pendingSel
             )

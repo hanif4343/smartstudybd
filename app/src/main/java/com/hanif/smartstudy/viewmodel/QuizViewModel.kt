@@ -375,6 +375,34 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private var quizAllItems: List<QuestionItem> = emptyList()
     private var keepPageProgress = false
 
+    // ── গতি ফিক্স (প্রশ্ন-লোড ধীর — 2026-12-11): goToPage()-এর প্রতিটা পেজ-বদলে
+    // পুরো টপিক আবার Room থেকে পড়া + derived MCQ আবার পড়া/তৈরি + CDN
+    // manifest/hash যাচাই (cacheNextTopicBatch — নেট ছোঁয়) + regex-merge +
+    // পুরো sort আবার চলত — ৫০টা প্রশ্ন দেখাতে পুরো টপিকের ভারী পাইপলাইন।
+    // এখন একই টপিকের raw (merge করা, flag/sort-এর আগের) লিস্ট একবার ক্যাশে
+    // রাখা হয় — পেজ বদলে Room/নেট/derived আর ছোঁয়া হয় না, শুধু ক্যাশ থেকে
+    // flag+sort করে পেজ কাটা হয় (ক্রম আগের মতোই, কারণ sort প্রতিবার নতুন
+    // mastered-অবস্থা দিয়েই চলে)। টপিক/মোড/sheet/tag বদলালে key বদলে ক্যাশ
+    // অকার্যকর হয়; টপিক আবার খুললে নতুন করে লোড হয়। ──
+    private var pageTurnCacheKey: String? = null
+    private var pageTurnCacheBase: List<QuestionItem> = emptyList()
+
+    private fun pageTurnKey(sheet: String, topicKey: String, tag: String): String =
+        "${_state.value.mode}|$sheet|$topicKey|$tag"
+
+    /** flag-mapping এক জায়গায় — isStudyDone() প্রতিটা প্রশ্নে prefs থেকে পুরো
+     *  study_done_ids set পড়ত; এখন set একবারই পড়ে একই ফলাফল দেয় ── */
+    private fun withTopicFlags(items: List<QuestionItem>, bookmarks: Set<String>): List<QuestionItem> {
+        val studyDoneSet = prefs.getStringSet("study_done_ids", emptySet()) ?: emptySet()
+        return items.map { q ->
+            q.copy(
+                isBookmarked = bookmarks.contains(q.id),
+                isWeakTopic = isWeak(q.subTopic),
+                isStudyDone = q.id.isNotBlank() && studyDoneSet.contains(q.id)
+            )
+        }
+    }
+
     private fun snapshotAnswers() {
         _state.value.questions.forEach { q ->
             if (q.answerState !is AnswerState.Unanswered && q.answerState !is AnswerState.Skipped) {
@@ -1041,14 +1069,12 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } else emptyList()
-            val allSorted = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
-                .map { q ->
-                    q.copy(
-                        isBookmarked = bookmarks.contains(q.id),
-                        isWeakTopic  = isWeak(q.subTopic),
-                        isStudyDone  = isStudyDone(q.id)
-                    )
-                })
+            // ── গতি ফিক্স (2026-12-11): raw লিস্ট পেজ-টার্ন ক্যাশে রাখো — পরের
+            // পেজে goToPage() আর Room/derived/CDN ছোঁবে না ──
+            val mergedRaw = mergeDerived(baseQuestions, derivedQuestions)
+            pageTurnCacheKey = pageTurnKey(sheet, topicId, tag)
+            pageTurnCacheBase = mergedRaw
+            val allSorted = sortTopicQuestions(withTopicFlags(mergedRaw, bookmarks))
             val total = allSorted.size
             // QBank-এ পেজিনেশন নেই — সব প্রশ্ন একসাথে; Quiz/Study-তে আগের মতো ৫০টা করে
             val items = if (_state.value.mode == StudyMode.QBANK) allSorted else allSorted.take(PAGE_SIZE)
@@ -2035,8 +2061,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun sortTopicQuestions(items: List<QuestionItem>): List<QuestionItem> {
         val mode = _state.value.mode
+        // ── গতি: isMastered() প্রতিটা প্রশ্নে prefs থেকে ২টা বড় set (progress /
+        // wrong_q_ids) পড়ত — আর compareBy-র comparator প্রতি তুলনায় সেটা ডাকত,
+        // ফলে পুরো set বারবার কপি হতো। এখন set দুটো একবার snapshot নিয়ে
+        // isMastered-এর মতোই লজিকে sort করা হয় (ফলাফল একই) ──
+        val progressSet = prefs.getStringSet("progress", emptySet()) ?: emptySet()
+        val wrongSet = prefs.getStringSet("wrong_q_ids", emptySet()) ?: emptySet()
+        fun mastered(q: QuestionItem): Boolean {
+            if (q.id.isBlank()) return false
+            return progressSet.contains("${mode.name}:${q.id}") &&
+                !wrongSet.contains("${sheetNameFor(mode)}:${q.id}")
+        }
         if (mode != StudyMode.QUIZ) {
-            return items.sortedBy { isMastered(it.id, mode) || it.isStudyDone }
+            return items.sortedBy { mastered(it) || it.isStudyDone }
         }
         val groupRank = HashMap<String, Long>()
         for (q in items) if (q.groupId.isNotBlank()) {
@@ -2047,7 +2084,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             if (q.groupId.isNotBlank()) groupRank[q.groupId] ?: 0L
             else com.hanif.smartstudy.util.AddedOrder.questionRank(q.id)
         return items.sortedWith(
-            compareBy<QuestionItem> { isMastered(it.id, mode) || it.isStudyDone }
+            compareBy<QuestionItem> { mastered(it) || it.isStudyDone }
                 .thenByDescending { rank(it) }
                 .thenBy { it.subIndex }
         )
@@ -4315,18 +4352,22 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         // করে, তারপর পেজ কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন এখন সত্যিই
         // "নিচের পেজে" চলে যায় (আগের মতো নিজের পেজেই আটকে থাকে না)। ──
         val bookmarks  = _state.value.bookmarkedIds
-        val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
-        val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
-            quizTopicDerivedMcqs(topicId, tag, generateMissing = false)
-        } else emptyList()
-        val allSorted  = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
-            .map { q ->
-                q.copy(
-                    isBookmarked = bookmarks.contains(q.id),
-                    isWeakTopic  = isWeak(q.subTopic),
-                    isStudyDone  = isStudyDone(q.id)
-                )
-            })
+        // ── গতি ফিক্স (2026-12-11): একই টপিকের পেজ বদলে পুরো Room+derived
+        // পাইপলাইন (cacheNextTopicBatch-এর নেট-যাচাইসহ) আবার না চালিয়ে ক্যাশ করা
+        // raw লিস্ট থেকেই flag+sort করে পেজ কাটা হয় — ক্রম আগের মতোই থাকে ──
+        val cacheKey = pageTurnKey(sheet, topicId, tag)
+        val cachedRaw = if (pageTurnCacheKey == cacheKey) pageTurnCacheBase else null
+        val mergedRaw = cachedRaw ?: run {
+            val baseQuestions = repo.getRoomAllQuestionsByTopic(sheet, topicId, tag)
+            val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+                quizTopicDerivedMcqs(topicId, tag, generateMissing = false)
+            } else emptyList()
+            mergeDerived(baseQuestions, derivedQuestions).also {
+                pageTurnCacheKey = cacheKey
+                pageTurnCacheBase = it
+            }
+        }
+        val allSorted = sortTopicQuestions(withTopicFlags(mergedRaw, bookmarks))
 
         val total     = allSorted.size
         val questions = allSorted.drop(page * PAGE_SIZE).take(PAGE_SIZE)
@@ -4372,18 +4413,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
         // ── একই FIX — loadQuestionsFromRoomByTopic()-এর উপরের কমেন্ট দ্রষ্টব্য ──
         val bookmarks = _state.value.bookmarkedIds
-        val baseQuestions = repo.getRoomAllQuestions(sheet, subject, subTopic, tag)
-        val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
-            quizTextDerivedMcqs(subject, subTopic, tag)
-        } else emptyList()
-        val allSorted = sortTopicQuestions(mergeDerived(baseQuestions, derivedQuestions)
-            .map { q ->
-                q.copy(
-                    isBookmarked = bookmarks.contains(q.id),
-                    isWeakTopic  = isWeak(q.subTopic),
-                    isStudyDone  = isStudyDone(q.id)
-                )
-            })
+        val cacheKey = pageTurnKey(sheet, "$subject|$subTopic", tag)
+        val cachedRaw = if (pageTurnCacheKey == cacheKey) pageTurnCacheBase else null
+        val mergedRaw = cachedRaw ?: run {
+            val baseQuestions = repo.getRoomAllQuestions(sheet, subject, subTopic, tag)
+            val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+                quizTextDerivedMcqs(subject, subTopic, tag)
+            } else emptyList()
+            mergeDerived(baseQuestions, derivedQuestions).also {
+                pageTurnCacheKey = cacheKey
+                pageTurnCacheBase = it
+            }
+        }
+        val allSorted = sortTopicQuestions(withTopicFlags(mergedRaw, bookmarks))
 
         val total     = allSorted.size
         val questions = allSorted.drop(page * PAGE_SIZE).take(PAGE_SIZE)
