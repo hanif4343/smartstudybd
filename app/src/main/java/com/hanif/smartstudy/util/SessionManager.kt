@@ -88,6 +88,10 @@ class SessionManager(private val context: Context) {
     fun typingLevelForXp(xp: Int): Int = (xp / 500) + 1
 
     companion object {
+        /** অ্যাপ-চালুর একদম শুরুতে ডাকো — DataStore ক্যাশ ব্যাকগ্রাউন্ডে গরম হয়,
+         *  প্রথম getter-এ আর blocking disk-read লাগে না। */
+        fun warmCache(context: Context) = PrefsCache.ensureStarted(context)
+
         val KEY_USER_JSON        = stringPreferencesKey("ss_user")
         val KEY_DARK_MODE        = booleanPreferencesKey("dark_mode")
         val KEY_FONT_SIZE        = floatPreferencesKey("font_size")
@@ -506,10 +510,15 @@ class SessionManager(private val context: Context) {
 
     // ── Written উত্তর AI-অটো-চেক: ৪টা প্রোভাইডারের API key সেভ/লোড ────
 
-    fun getAiApiKeys(): com.hanif.smartstudy.data.model.AiApiKeys = runBlocking {
-        val prefs = cachedPrefs()
+    fun getAiApiKeys(): com.hanif.smartstudy.data.model.AiApiKeys = runBlocking { getAiApiKeysSuspend() }
+
+    /** suspend সংস্করণ — Main থ্রেডে runBlocking নয় (ব্যাখ্যা-কার্ডের LaunchedEffect
+     *  থেকে চাবি আছে কিনা যাচাইয়ের জন্য)। ক্যাশ গরম থাকলে মেমরি-রিড, নইলে একবার
+     *  suspend ডিস্ক-রিড। */
+    suspend fun getAiApiKeysSuspend(): com.hanif.smartstudy.data.model.AiApiKeys {
+        val prefs = PrefsCache.snapshot ?: context.dataStore.data.first()
         val default = com.hanif.smartstudy.data.model.AiApiKeys()
-        com.hanif.smartstudy.data.model.AiApiKeys(
+        return com.hanif.smartstudy.data.model.AiApiKeys(
             groq         = prefs[KEY_AI_GROQ_KEY] ?: "",
             mistral      = prefs[KEY_AI_MISTRAL_KEY] ?: "",
             cerebras     = prefs[KEY_AI_CEREBRAS_KEY] ?: "",

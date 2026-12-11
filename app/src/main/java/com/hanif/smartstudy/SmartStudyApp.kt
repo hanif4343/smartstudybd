@@ -25,6 +25,9 @@ class SmartStudyApp : Application() {
     private var startedActivityCount = 0
 
     override fun onCreate() {
+        // PERF: DataStore ক্যাশ আগেভাগে গরম করো — প্রথম SessionManager-getter
+        // যেন ডিস্ক-রিডে মেইন থ্রেড ব্লক না করে।
+        com.hanif.smartstudy.util.SessionManager.warmCache(this)
         super.onCreate()
 
         // ── Firebase Offline Persistence — প্রথমবার data load হলে device এ cache হবে।
@@ -59,9 +62,11 @@ class SmartStudyApp : Application() {
         // Phase 3: Periodic content sync + offline queue flush
         SyncWorker.schedulePeriodic(this)
 
-        // ── "সব ডাউনলোড" অটো-আপডেট: অ্যাপ খুললে একবার + ৬ ঘণ্টা পরপর —
-        // শুধু Wi-Fi-তে, শুধু বদলানো টপিক নামে (hash-check)। ──
-        com.hanif.smartstudy.worker.ContentDownloadWorker.enqueueAutoUpdate(this)
+        // ── PERF (অ্যাপ-হ্যাং ফিক্স): "সব ডাউনলোড" অটো-আপডেট আর অ্যাপ খুললে
+        // চলে না — প্রতিবার চালু হতেই পুরো কনটেন্ট ডাউনলোড + ৩৬ হাজার
+        // appearances rewrite শুরু হয়ে অ্যাপ আটকে যেত। এখন শুধু ৬ ঘণ্টা
+        // পরপর ব্যাকগ্রাউন্ড চেকটাই থাকে; নতুন কনটেন্ট এলে version-gate
+        // করা sync (syncQBankIfManifestNewer) সেটা সামলে নেয়। ──
         com.hanif.smartstudy.worker.ContentDownloadWorker.schedulePeriodicAutoUpdate(this)
 
         // FCM token collect করে Firebase RTDB এ save করো

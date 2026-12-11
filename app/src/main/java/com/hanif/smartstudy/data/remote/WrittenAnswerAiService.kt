@@ -4,6 +4,7 @@ import android.util.Log
 import com.hanif.smartstudy.data.model.AiApiKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -221,11 +222,16 @@ object WrittenAnswerAiService {
         }
 
         val isMath = isMathTopic(subjectTopic, question)
-        // ── 🔎 সার্চ-গ্রাউন্ডিং (মালিকের নির্দেশ): গণিত বাদে বাকি বিষয়ে আগে
+        // ── PERF (ব্যাখ্যা-হ্যাং ফিক্স): পুরো চেইন (গ্রাউন্ডিং + ৪ প্রোভাইডার)
+        // ২০ সেকেন্ডের ভেতরে বাঁধা — আগে সর্বোচ্চ ~১৩০ সেকেন্ড পর্যন্ত চলত।
+        // গ্রামার-ধরনের প্রশ্নে (Pronoun-এর "He"-এর মতো ছোট উত্তর) Wikipedia
+        // কিছুই যোগ করে না, তাই English টপিকেও গ্রাউন্ডিং বাদ (গণিতে আগেই বাদ)।
+        return@withContext withTimeoutOrNull(20_000) {
+        // ── 🔎 সার্চ-গ্রাউন্ডিং (মালিকের নির্দেশ): গণিত/English-গ্রামার বাদে বাকি বিষয়ে আগে
         // Wikipedia (বাংলা, না পেলে ইংরেজি) থেকে তথ্য এনে Groq-কে দেওয়া হয় —
         // AI নিজের স্মৃতি থেকে সাল/নাম বানাবে না, সার্চের তথ্য সাজিয়ে ব্যাখ্যা লিখবে।
         // Google Search API ফ্রি নয়, তাই ফ্রি Wikipedia API-ই সার্চের উৎস। ──
-        val grounding = if (isMath) null else runCatching {
+        val grounding = if (isMath || isEnglishTopic(subjectTopic)) null else runCatching {
             fetchSearchGrounding(question, correctAnswer)
         }.getOrNull()
         val trainedPrompt = EXPLANATION_TRAINING + "\n\n" + prompt +
@@ -248,19 +254,22 @@ object WrittenAnswerAiService {
             }
             return null
         }
-        if (keys.groq.isNotBlank()) attempt { p ->
+        // প্রথম সফল উত্তরেই থামা (fail-fast ক্রম: Groq → Mistral → Cerebras → Gemini)
+        var out: String? = null
+        if (keys.groq.isNotBlank()) out = attempt { p ->
             callOpenAiCompatibleTextFast("https://api.groq.com/openai/v1/chat/completions", keys.groq, keys.groqModel, p)
-        }?.let { return@withContext it }
-        if (keys.mistral.isNotBlank()) attempt { p ->
+        }
+        if (out == null && keys.mistral.isNotBlank()) out = attempt { p ->
             callOpenAiCompatibleTextFast("https://api.mistral.ai/v1/chat/completions", keys.mistral, keys.mistralModel, p)
-        }?.let { return@withContext it }
-        if (keys.cerebras.isNotBlank()) attempt { p ->
+        }
+        if (out == null && keys.cerebras.isNotBlank()) out = attempt { p ->
             callOpenAiCompatibleTextFast("https://api.cerebras.ai/v1/chat/completions", keys.cerebras, keys.cerebrasModel, p)
-        }?.let { return@withContext it }
-        if (keys.gemini.isNotBlank()) attempt { p ->
+        }
+        if (out == null && keys.gemini.isNotBlank()) out = attempt { p ->
             callGeminiTextFast(keys.gemini, keys.geminiModel, p)
-        }?.let { return@withContext it }
-        null
+        }
+        out
+        } // withTimeoutOrNull
     }
 
     /**
@@ -301,8 +310,9 @@ object WrittenAnswerAiService {
         val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
         if (lines.isEmpty() || lines.size > 16 || text.length > 2200) return false
         if (text.contains("PEMDAS", ignoreCase = true)) return false
-        // একই লাইন দুবার = পুনরাবৃত্তি
-        if (lines.size != lines.distinct().size) return false
+        // PERF (গার্ড শিথিল): গ্রামার ব্যাখ্যায় নিয়মের লাইন + উদাহরণের লাইন
+        // একই রকম হওয়া স্বাভাবিক — ডুপ্লিকেট লাইন থাকলেই বাতিল নয়; শুধু
+        // খালি/লম্বা/মাঝপথে কাটা উত্তরই বাতিল হবে।
         // মাঝপথে কাটা: শেষ লাইন অপারেটর/অসম্পূর্ণ চিহ্নে শেষ হলে বাতিল ("৫ - ০" ধরনের)
         val last = lines.last().trimEnd('*', ' ').removeSuffix("💡").trimEnd('*', ' ')
         if (last.isNotEmpty() && last.last() in "+-×÷=,:(") return false

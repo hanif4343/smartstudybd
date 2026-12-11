@@ -260,6 +260,11 @@ interface ReferenceDao {
     @Query("SELECT * FROM exam_appearances WHERE postId = :postId")
     suspend fun getAppearancesForPost(postId: String): List<ExamAppearanceEntity>
 
+    // ── PERF (পেপার-খোলা ধীর): পেপার খুলতে পুরো পদের সব appearance পড়ে
+    // আবার ভাগ করা হতো — এখন শুধু ওই (পদ+প্রতিষ্ঠান)-এর সারি আসে। ──
+    @Query("SELECT * FROM exam_appearances WHERE postId = :postId AND institutionId = :institutionId")
+    suspend fun getAppearancesForPaper(postId: String, institutionId: String): List<ExamAppearanceEntity>
+
     @Query("SELECT * FROM exam_appearances WHERE year != ''")
     suspend fun getAllAppearancesWithYear(): List<ExamAppearanceEntity>
 

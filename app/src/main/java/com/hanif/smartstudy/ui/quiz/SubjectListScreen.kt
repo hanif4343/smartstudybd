@@ -1053,7 +1053,9 @@ fun SubjectListScreen(
         com.hanif.smartstudy.util.QBankSortStore.init(sortCtx)
         mutableStateOf(com.hanif.smartstudy.util.QBankSortStore.get(sortScope))
     }
-    val displaySubjects = run {
+    // ── PERF: আগে প্রতি recomposition-এ পুরো তালিকা ফিল্টার+সর্ট হতো (টাইমার
+    // টিকেও) — এখন ইনপুট বদলালেই শুধু আবার হিসাব হয়। ──
+    val displaySubjects = remember(categorySubjects, qbankSearchQuery, sortChoice, qbankPinEnabled, selectedExamCategory, showQBankFilterBar, isAdmin, isReorderMode, qbankFilterMode) {
         var list = categorySubjects
         if (showQBankFilterBar && !(isAdmin && isReorderMode)) {
             if (qbankSearchQuery.isNotBlank() && selectedExamCategory == com.hanif.smartstudy.util.QBankCategory.GRADE) {
@@ -1082,7 +1084,7 @@ fun SubjectListScreen(
     val categoryHomeActive = showQBankFilterBar && !(isAdmin && isReorderMode) &&
         (qbankFilterMode == QBankFilterMode.DESIGNATION || qbankFilterMode == QBankFilterMode.POST)
     val categoryOpen = categoryHomeActive && com.hanif.smartstudy.util.QBankCategory.categoryOpen
-    val categoryPapers = if (categoryOpen) categorySubjects.flatMap { post ->
+    val categoryPapers = remember(categorySubjects, categoryOpen) { if (categoryOpen) categorySubjects.flatMap { post ->
         post.subTopics.filter { it.hasQuestions() && it.paperType >= 0 }.map { post to it }
     }.sortedWith(
         // সর্বশেষ যোগ করা প্রশ্নপত্র সবার উপরে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
@@ -1090,7 +1092,7 @@ fun SubjectListScreen(
             .thenByDescending {
                 com.hanif.smartstudy.util.YearFormat.latin(it.second.paperYear).takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
             }.thenBy { it.second.paperInst }.thenBy { it.first.name }
-    ) else emptyList()
+    ) else emptyList() }
     val catMcqPapers = categoryPapers.count { it.second.paperType == 0 }
     val catWrittenPapers = categoryPapers.count { it.second.paperType == 1 }
     val catDefaultPart = if (catMcqPapers > 0 || catWrittenPapers == 0) 0 else 1

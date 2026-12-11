@@ -63,6 +63,31 @@ object AiExplanationCache {
         ensureLoaded(context)[questionKey]
     }
 
+    // ── PERF (ব্যর্থতার নেগেটিভ ক্যাশ — শুধু মেমরিতে, ফাইলে নয়): AI ব্যর্থ হলে
+    // ১০ মিনিটের ভেতরে আবার একই প্রশ্নে চেইন চালানো নয় — কার্ড খুললেই আবার
+    // ~২০ সেকেন্ডের চেষ্টা হতো। Retry বাটন এই নেগেটিভ ক্যাশ মুছে দেয়।
+    private val failedAt = LinkedHashMap<String, Long>()
+    private const val FAILED_TTL_MS = 10 * 60 * 1000L
+
+    fun markFailed(questionKey: String) {
+        synchronized(failedAt) {
+            failedAt[questionKey] = System.currentTimeMillis()
+            if (failedAt.size > 200) failedAt.remove(failedAt.keys.firstOrNull())
+        }
+    }
+
+    fun isFailedRecently(questionKey: String): Boolean {
+        synchronized(failedAt) {
+            val t = failedAt[questionKey] ?: return false
+            if (System.currentTimeMillis() - t > FAILED_TTL_MS) { failedAt.remove(questionKey); return false }
+            return true
+        }
+    }
+
+    fun clearFailed(questionKey: String) {
+        synchronized(failedAt) { failedAt.remove(questionKey) }
+    }
+
     suspend fun save(context: Context, questionKey: String, explanation: String) {
         if (questionKey.isBlank() || explanation.isBlank()) return
         withContext(Dispatchers.IO) {

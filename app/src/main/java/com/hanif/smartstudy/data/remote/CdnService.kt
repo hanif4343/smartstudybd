@@ -76,6 +76,14 @@ object CdnService {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // ── PERF: manifest ছোট ফাইল (~KB) — ৩০ সেকেন্ডের বাল্ক ক্লায়েন্ট নয়,
+    // আলাদা দ্রুত ক্লায়েন্ট (connect ৫s / read ৮s); ব্যর্থ হলে তাড়াতাড়ি
+    // fail করে Room cache-এ যাওয়া যায়। ──
+    @PublishedApi internal val manifestClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+
     @PublishedApi internal val gson = CaseInsensitiveGson.instance
 
     fun isConfigured(): Boolean = WORKER_URL.isNotBlank() && APP_SECRET.isNotBlank()
@@ -134,7 +142,7 @@ object CdnService {
     suspend fun fetchManifest(): Manifest? = withContext(Dispatchers.IO) {
         if (!isConfigured()) { lastDiag = "CDN_NOT_CONFIGURED (WORKER_URL/APP_SECRET ফাঁকা)"; return@withContext null }
         try {
-            val resp = bulkClient.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
+            val resp = manifestClient.newCall(requestBuilder("/manifest.json").header("Cache-Control", "no-cache").get().build()).execute()
             val body = resp.body?.string() ?: ""
             resp.close()
             if (!resp.isSuccessful || body.isBlank()) {

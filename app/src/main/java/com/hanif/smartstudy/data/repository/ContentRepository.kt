@@ -167,7 +167,9 @@ class ContentRepository(private val context: Context) {
      *  ব্যর্থতার আসল কারণ (CdnService.lastDiag — HTTP কোড/exception
      *  message) সংরক্ষিত থাকে, QBank স্ক্রিনে দেখানো হয়। */
     private suspend fun fetchManifestWithRetry(): com.hanif.smartstudy.data.remote.CdnService.Manifest? {
-        repeat(3) { attempt ->
+        // PERF: manifest ছোট ফাইল — সর্বোচ্চ ১ বার retry, ৫০০ms বিরতি (আগে ৩ বার,
+        // ১ সেকেন্ড করে — ব্যর্থ নেটে ~৯০ সেকেন্ড পর্যন্ত আটকে থাকত)।
+        repeat(2) { attempt ->
             val manifest = com.hanif.smartstudy.data.remote.CdnService.fetchManifest()
             if (manifest != null && manifest.version > 0) {
                 _manifestCache = manifest
@@ -177,13 +179,13 @@ class ContentRepository(private val context: Context) {
             }
             val diag = com.hanif.smartstudy.data.remote.CdnService.lastDiag
             Log.w("Repo", "fetchManifestWithRetry: attempt ${attempt + 1}/3 failed [$diag]")
-            if (attempt == 2) {
+            if (attempt == 1) {
                 recordSyncError(
                     if (manifest != null) "manifest এসেছে কিন্তু version=${manifest.version} (অবৈধ)"
                     else "manifest আনা যায়নি: $diag"
                 )
             }
-            if (attempt < 2) delay(1_000L)
+            if (attempt < 1) delay(500L)
         }
         return null
     }
@@ -215,7 +217,10 @@ class ContentRepository(private val context: Context) {
         }
         qbankManifestSyncMutex.withLock {
             try {
-                val manifest = fetchManifestWithRetry() ?: run {
+                // PERF: সরাসরি fetch নয় — ৫-মিনিট ক্যাশ + single-flight সহ
+                // getCachedManifest() ব্যবহার, যাতে এক ট্যাব-ঢোকায় একাধিক কলার
+                // আলাদা আলাদা manifest fetch না করে।
+                val manifest = getCachedManifest() ?: run {
                     Log.w("Repo", "syncQBankIfManifestNewer: manifest আনা যায়নি — পুরনো ডেটা টাটকা ধরা হলো না, পরের ঢোকায় retry হবে")
                     return@withLock false
                 }
@@ -915,6 +920,7 @@ class ContentRepository(private val context: Context) {
     suspend fun getRoomInstitutions()                     = refDao.getAllInstitutions()
     suspend fun getRoomAppearancesForQuestion(questionId: String) = refDao.getAppearancesForQuestion(questionId)
     suspend fun getRoomAppearancesForPost(postId: String)          = refDao.getAppearancesForPost(postId)
+    suspend fun getRoomAppearancesForPaper(postId: String, institutionId: String) = refDao.getAppearancesForPaper(postId, institutionId)
     suspend fun getRoomAppearancesForInstitution(institutionId: String) = refDao.getAppearancesForInstitution(institutionId)
     // ── PERF (QBank তালিকা ধীর): একবারে সব appearance — পদ/প্রতিষ্ঠান ধরে মেমরিতে ভাগ করা হয় ──
     suspend fun getRoomAllAppearances() = refDao.getAllAppearances()
@@ -1028,6 +1034,9 @@ class ContentRepository(private val context: Context) {
      * এখন CDN-only, কোনো GAS fallback নেই। ব্যর্থ হলে Room-এর পুরনো টেবিল
      * অপরিবর্তিত থাকে + local notification।
      */
+    /** QBank তালিকার memo-কী-র জন্য সস্তা গণনা (পুরো টেবিল পড়া নয়)। */
+    suspend fun countExamAppearances(): Int = withContext(Dispatchers.IO) { refDao.countExamAppearances() }
+
     suspend fun syncExamAppearances(manifestVersion: Int? = null): Boolean = withContext(Dispatchers.IO) {
         if (!isOnline()) { recordSyncError("exam-appearances sync: ইন্টারনেট সংযোগ নেই (বা অফলাইন মোড চালু)"); return@withContext false }
         // FIX (QBank সংখ্যা পুরনো থাকা): manifest আনা না গেলে version=0 ধরে
@@ -1273,10 +1282,11 @@ class ContentRepository(private val context: Context) {
     ): DownloadAllResult = withContext(Dispatchers.IO) {
         if (!isOnline()) return@withContext DownloadAllResult(startedOk = false)
 
-        // সবার আগে reference (subjects/topics) ফ্রেশ করে নেওয়া — নাহলে নতুন যোগ হওয়া
-        // subject/topic Room-এ না থাকলে ডাউনলোড-লিস্টেই বাদ পড়ে যাবে
-        syncReferenceData(force = true)
-        syncExamAppearances()
+        // PERF: আগে এখানে জোর করে পুরো reference + ৩৬ হাজার appearances sync হতো
+        // (ডাউনলোড-অল চালালেই) — এখন শুধু manifest version সত্যিই নতুন হলে
+        // (বা Room খালি থাকলে) sync হয়, নইলে বাদ — ডেটা আগেই টাটকা থাকলে
+        // অযথা পুরো ফাইল নামানো হয় না।
+        syncQBankIfManifestNewer()
 
         val topics = refDao.getAllTopics()
         // 🆕 Unified: subject.sheet এখন কমা-লিস্ট ("Quiz,QBank,Study")। আগে পুরো স্ট্রিংটাই
@@ -1341,7 +1351,9 @@ class ContentRepository(private val context: Context) {
     suspend fun getRoomQuestionsByIds(sheet: String, ids: List<String>, tag: String): List<com.hanif.smartstudy.data.model.QuestionItem> =
         withContext(Dispatchers.IO) {
             if (ids.isEmpty()) return@withContext emptyList()
-            val entities = dao.getByFbKeysFiltered(sheet, ids, tag)
+            // ── PERF: হাজার-আইডির IN-কোয়েরি একবারে চালালে SQLite ভেরিয়েবল
+            // সীমায় আটকায় + ধীর হয় — ৪০০ করে ভাগ করে আনা হয়। ──
+            val entities = ids.chunked(400).flatMap { dao.getByFbKeysFiltered(sheet, it, tag) }
             entities.map { it.toQuestionItem() }
         }
 
@@ -1415,7 +1427,7 @@ class ContentRepository(private val context: Context) {
         withContext(Dispatchers.IO) {
             if (ids.isEmpty()) return@withContext
             val roomSheet = sheet.uppercase()
-            val existing  = dao.getExistingFbKeys(roomSheet, ids).toSet()
+            val existing  = ids.chunked(400).flatMap { dao.getExistingFbKeys(roomSheet, it) }.toSet()
             var missing   = ids.filterNot { existing.contains(it) }
             if (missing.isEmpty()) return@withContext
             // QBank: আগে CDN প্রশ্নপত্র ফাইল (দ্রুত) — না পেলে নিচে GAS fallback
@@ -1655,16 +1667,20 @@ class ContentRepository(private val context: Context) {
     // অনুযায়ী)। ব্যর্থ হলে null রিটার্ন করে, পুরনো cached manifest থাকলেও সেটা
     // stale হতে পারে বলে reuse না করে caller-কে জানানো হয় (caller Room cache
     // থেকে দেখাবে) ──
+    private val manifestFetchMutex = kotlinx.coroutines.sync.Mutex()
     private suspend fun getCachedManifest(): com.hanif.smartstudy.data.remote.CdnService.Manifest? {
         val now = System.currentTimeMillis()
         _manifestCache?.let { if (now - _manifestCachedAt < MANIFEST_TTL_MS) return it }
-        // FIX (QBank সংখ্যা পুরনো থাকা): fetch ব্যর্থ হলে মেয়াদ-পেরোনো cached
-        // manifest ফেরত দিয়ে সেটাকে টাটকা ধরা হয় না — null ফেরত যায়,
-        // _manifestCachedAt-ও বদলায় না বলে পরের কলে আবার retry হয়।
-        val fresh = fetchManifestWithRetry() ?: return null
-        _manifestCache = fresh
-        _manifestCachedAt = now
-        return fresh
+        // PERF (single-flight): একসাথে দুই কলার এলে দ্বিতীয়জন প্রথমজনের fetch-এর
+        // জন্য অপেক্ষা করে, তারপর ক্যাশ থেকেই নেয় — দুইবার নেট কল হয় না।
+        return manifestFetchMutex.withLock {
+            val now2 = System.currentTimeMillis()
+            _manifestCache?.let { if (now2 - _manifestCachedAt < MANIFEST_TTL_MS) return@withLock it }
+            val fresh = fetchManifestWithRetry() ?: return@withLock null
+            _manifestCache = fresh
+            _manifestCachedAt = now2
+            fresh
+        }
     }
 
     /** এই মুহূর্তে Topic-টা লোকালি ১০০% আছে কিনা (hasMore==false মানে আর ফেচ করার কিছু নেই) */
@@ -1989,7 +2005,11 @@ class ContentRepository(private val context: Context) {
 
     /** Home "নতুন প্রশ্নপত্র" — Exam_Appearances থেকে সাল অনুযায়ী নতুন QBank পত্র */
     suspend fun getHomeNewPapers(limit: Int = 2): List<HomeNewPaper> = try {
-        syncExamAppearances()
+        // PERF (অ্যাপ-হ্যাং ফিক্স): আগে এখানে প্রতিবার syncExamAppearances() চলত — পুরো
+        // ৩৬ হাজার সারির ফাইল ডাউনলোড + Room মুছে আবার লেখা, Home খোলা/ফেরা
+        // প্রতিবারই। এখন শুধু Room-এর টাটকা ডেটা থেকে বানানো হয়; sync শুধু
+        // manifest version সত্যিই নতুন হলে QBank-পথে (syncQBankIfManifestNewer)
+        // ব্যাকগ্রাউন্ডে হয় — Home-এর লোডিং আর তার উপর নির্ভর করে না।
         val posts = refDao.getAllPosts().associateBy({ it.postId }, { it.name })
         val institutions = refDao.getAllInstitutions().associateBy({ it.institutionId }, { it.name })
         val typeMap = getQBankTypeMap()

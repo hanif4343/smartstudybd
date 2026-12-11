@@ -152,11 +152,10 @@ fun MainScreen(
     val challengeState by challengeViewModel.state.collectAsState()
     val pendingInvites = challengeState.pendingInvites.size
 
-    // ViewModel init-এ mode set করো
+    // PERF: শুধু Quiz মোডই চালুতে init — QBank/Study মোড প্রথম ট্যাব-ঢোকায়
+    // lazy-init হবে (নইলে অ্যাপ খুলতেই তিনটা তালিকাই একসাথে বানানো হতো)।
     LaunchedEffect(Unit) {
         quizViewModel.setMode(StudyMode.QUIZ)
-        qbankViewModel.setMode(StudyMode.QBANK)
-        studyViewModel.setMode(StudyMode.STUDY)
     }
 
     // ── FIX (QBank সংখ্যা পুরনো থাকা): bottom tab-এ QBank-এ ঢুকলেই
@@ -165,7 +164,18 @@ fun MainScreen(
     // সংখ্যা ফোনে আসত না। version নতুন হলেই sync+rebuild হবে
     // (দেখো QuizViewModel.onQBankTabEntered)। ──
     LaunchedEffect(currentTab) {
-        if (currentTab == BottomTab.QBANK) qbankViewModel.onQBankTabEntered()
+        // PERF (lazy-init): QBank/Study প্রথমবার ট্যাবে ঢুকলেই mode set হয় —
+        // তার আগে ওই VM-এর তালিকা বানানো হয় না।
+        if (currentTab == BottomTab.QBANK) {
+            if (qbankViewModel.mode != StudyMode.QBANK) qbankViewModel.setMode(StudyMode.QBANK)
+            else qbankViewModel.onQBankTabEntered()
+        }
+        if (currentTab == BottomTab.STUDY && studyViewModel.mode != StudyMode.STUDY) {
+            studyViewModel.setMode(StudyMode.STUDY)
+        }
+        if (currentTab == BottomTab.QUIZ && quizViewModel.mode != StudyMode.QUIZ) {
+            quizViewModel.setMode(StudyMode.QUIZ)
+        }
     }
 
     // ── Private technique background sync — app খোলার সময় একবার (idempotent,

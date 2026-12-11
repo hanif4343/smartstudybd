@@ -287,6 +287,7 @@ fun MainMenuScreen(
     // ── Home থেকে সরিয়ে আনা widget গুলোর জন্য — একই HomeViewModel instance shared হয় (default key)
     val homeViewModel : HomeViewModel = viewModel()
     val homeState by homeViewModel.uiState.collectAsState()
+    val examCountdown by homeViewModel.examCountdown.collectAsState()
     var wrongItems by remember { mutableStateOf(quizViewModel?.getWrongQuestions() ?: emptyList<Pair<QuestionItem, Int>>()) }
     LaunchedEffect(homeState.isLoading) {
         if (!homeState.isLoading) {
@@ -356,18 +357,18 @@ fun MainMenuScreen(
 
             WeeklyStreakCard(streak = homeState.streakInfo)
 
-            val examExpired = homeState.examCountdown.isSet &&
-                homeState.examCountdown.days   == 0L &&
-                homeState.examCountdown.hours  == 0L &&
-                homeState.examCountdown.minutes == 0L &&
-                homeState.examCountdown.seconds == 0L
+            val examExpired = examCountdown.isSet &&
+                examCountdown.days   == 0L &&
+                examCountdown.hours  == 0L &&
+                examCountdown.minutes == 0L &&
+                examCountdown.seconds == 0L
             when {
-                homeState.examCountdown.isSet && !examExpired ->
+                examCountdown.isSet && !examExpired ->
                     ExamCountdownCard(
-                        countdown = homeState.examCountdown,
+                        countdown = examCountdown,
                         onClear   = { homeViewModel.clearExamDate() }
                     )
-                !homeState.examCountdown.isSet ->
+                !examCountdown.isSet ->
                     SetExamCard(onSet = { d, n ->
                         homeViewModel.setExamDate(d, n)
                         ExamNotificationHelper.scheduleExamEveReminder(context, d, n)

@@ -55,6 +55,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState
 
+    // PERF: পরীক্ষার কাউন্টডাউন আলাদা ছোট StateFlow — প্রতি সেকেন্ডে পুরো
+    // HomeUiState কপি করে সব Home/Menu কালেক্টরকে recompose করানো বন্ধ।
+    // শুধু কাউন্টডাউন-কার্ডটাই এই ফ্লো শোনে।
+    private val _examCountdown = MutableStateFlow(ExamCountdown())
+    val examCountdown: StateFlow<ExamCountdown> = _examCountdown
+
+    // প্রথম লোড হয়েছে কিনা + শেষ সফল লোডের সময় (resume-থ্রটলের জন্য)
+    private var everLoaded = false
+    private var lastLoadedAtMs = 0L
+
     // Countdown timer
     private var countdownJob: Job? = null
 
@@ -71,7 +81,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // এই ফাংশনে আসার আগেই। ──
     fun loadHomeData(forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            // PERF: প্রথম লোড ছাড়া স্পিনার দেখিয়ে পুরো Home খালি করা নয় —
+            // resume-এ ক্যাশড ডেটা দেখানো অবস্থাতেই ব্যাকগ্রাউন্ডে টাটকা হবে।
+            if (!everLoaded) _uiState.value = _uiState.value.copy(isLoading = true, error = null)
 
             // User session
             val user = session.getCurrentUser()
@@ -134,6 +146,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val quote        = MotivationalQuote.ofDay()
             val isOffline    = !repo.isOnline()
 
+            everLoaded = true
+            lastLoadedAtMs = System.currentTimeMillis()
+            _examCountdown.value = examCd
             _uiState.value = HomeUiState(
                 isLoading     = false,
                 error         = null,
@@ -301,7 +316,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ── Refresh ──
-    fun refresh() = loadHomeData(forceRefresh = true)
+    // PERF: HomeScreen ON_RESUME-এ প্রতিবার refresh() ডাকে (প্রথম composition-এও) —
+    // ২০ সেকেন্ডের ভেতরে আবার লোড হয়ে থাকলে বাদ, নইলে প্রত্যেক ফেরায় পুরো
+    // Home আবার লোড হয়ে আটকে যেত। হাতে টেনে রিফ্রেশ/forceFullResync-এ
+    // loadHomeData সরাসরি ডাকা হয়, সেখানে থ্রটল নেই।
+    fun refresh() {
+        if (everLoaded && System.currentTimeMillis() - lastLoadedAtMs < 20_000L) return
+        loadHomeData(forceRefresh = true)
+    }
 
     // ── Exam countdown live tick ──
     private fun startCountdown() {
@@ -309,7 +331,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         countdownJob = viewModelScope.launch {
             while (isActive) {
                 val cd = repo.getExamCountdown()
-                _uiState.value = _uiState.value.copy(examCountdown = cd)
+                // শুধু ছোট countdown ফ্লো আপডেট — পুরো HomeUiState কপি নয়।
+                _examCountdown.value = cd
                 if (!cd.isSet || (cd.days == 0L && cd.hours == 0L && cd.minutes == 0L && cd.seconds == 0L)) break
                 delay(1000)
             }

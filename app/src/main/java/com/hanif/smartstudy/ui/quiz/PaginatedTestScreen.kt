@@ -72,8 +72,13 @@ fun PaginatedTestScreen(
     val isOnSubmit = state.answerFeedback == "on_submit"
     val safeIdx = idx.coerceIn(0, (total - 1).coerceAtLeast(0))
     val q: QuestionItem? = questions.getOrNull(safeIdx)
-    val answeredCount = questions.count { it.answerState !is AnswerState.Unanswered } +
-        state.pendingMcqSelections.keys.count { id -> questions.any { it.id == id && it.answerState is AnswerState.Unanswered } }
+    // ── PERF: আগে প্রতি recomposition-এ (১-সেকেন্ডের টাইমার টিকেও) O(n·m)
+    // গোনা হতো — এখন প্রশ্ন/pending বদলালেই শুধু একবার গোনা হয়। ──
+    val answeredCount = remember(questions, state.pendingMcqSelections) {
+        val stateById = questions.associate { it.id to it.answerState }
+        stateById.values.count { it !is AnswerState.Unanswered } +
+            state.pendingMcqSelections.keys.count { id -> stateById[id] is AnswerState.Unanswered }
+    }
     val unansweredCount = (totalAll - answeredCount).coerceAtLeast(0)
 
     Scaffold(

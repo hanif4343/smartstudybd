@@ -356,6 +356,8 @@ fun QuestionCard(
     var aiExplanation by remember(item.id) { mutableStateOf<String?>(null) }
     var isLoadingAiExplanation by remember(item.id) { mutableStateOf(false) }
     var aiExplanationFailed by remember(item.id) { mutableStateOf(false) }
+    // AI key এই ফোনে বসানো নেই (চেইন চালালেই সাথে সাথে ব্যর্থ হতো) — আলাদা বার্তা
+    var aiNoKey by remember(item.id) { mutableStateOf(false) }
     // DB-তে ব্যাখ্যা থাকুক বা না থাকুক, AI শুধু "ব্যাখ্যা দেখুন" চাপলেই আসে —
     // aiRequested=true হয় শুধু বাটন চাপলে (DB-ব্যাখ্যা না থাকলে)।
     // retry চাপলে aiAttempt বাড়ে (LaunchedEffect আবার চলে)।
@@ -893,6 +895,18 @@ fun QuestionCard(
                 val allowed = aiRequested
                 if (allowed && item.isMcq() && item.answerState !is AnswerState.Unanswered &&
                     requestFn != null && aiExplanation == null && !isLoadingAiExplanation) {
+                    // ── PERF: চাবি না থাকলে AI চেইন একদম চালানো নয় — সাথে সাথে
+                    // ব্যর্থ হয়ে "পাওয়া যায়নি" দেখানোর বদলে "key বসানো নেই" দেখাবে।
+                    // আর ১০ মিনিটের ভেতরে ব্যর্থ হওয়া প্রশ্নে আবার চেইন নয়।
+                    val hasKey = runCatching {
+                        com.hanif.smartstudy.util.SessionManager(cardContext).getAiApiKeysSuspend().hasAnyKey()
+                    }.getOrDefault(false)
+                    if (!hasKey) { aiNoKey = true; aiExplanationFailed = true; return@LaunchedEffect }
+                    aiNoKey = false
+                    if (com.hanif.smartstudy.util.AiExplanationCache.isFailedRecently(item.sourceKey())) {
+                        aiExplanationFailed = true
+                        return@LaunchedEffect
+                    }
                     isLoadingAiExplanation = true
                     aiExplanationFailed = false
                     val subjectTopic = "${item.subject} - ${item.subTopic}".trim(' ', '-')
@@ -913,6 +927,7 @@ fun QuestionCard(
                     }.getOrNull()
                     if (result.isNullOrBlank()) {
                         aiExplanationFailed = true
+                        com.hanif.smartstudy.util.AiExplanationCache.markFailed(item.sourceKey())
                     } else {
                         aiExplanation = result
                         com.hanif.smartstudy.util.AiExplanationCache.save(
@@ -1257,12 +1272,12 @@ fun QuestionCard(
                         // থাকলে এই লাইনটা সেখানকার + বাটনের সাথেই এক লাইনে বসে) ──
                         if (!(showAnswerBox || openTechniqueSignal)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Explanation পাওয়া যায়নি",
+                                Text(if (aiNoKey) "AI key বসানো নেই — সেটিংসে AI key বসালে ব্যাখ্যা আসবে" else "Explanation পাওয়া যায়নি",
                                     fontSize = 11.sp, fontFamily = NotoSansBengali,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                                     modifier = Modifier.weight(1f))
                                 IconButton(
-                                    onClick = { aiExplanationFailed = false; aiAttempt += 1 },
+                                    onClick = { aiExplanationFailed = false; aiNoKey = false; com.hanif.smartstudy.util.AiExplanationCache.clearFailed(item.sourceKey()); aiAttempt += 1 },
                                     modifier = Modifier.size(26.dp)
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = "আবার চেষ্টা",
@@ -1305,11 +1320,11 @@ fun QuestionCard(
                     onSignalConsumed = onTechniqueSignalConsumed,
                     headerStart = if (aiExplanationFailed) ({
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Explanation পাওয়া যায়নি",
+                            Text(if (aiNoKey) "AI key বসানো নেই — সেটিংসে AI key বসালে ব্যাখ্যা আসবে" else "Explanation পাওয়া যায়নি",
                                 fontSize = 11.sp, fontFamily = NotoSansBengali,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
                             IconButton(
-                                onClick = { aiExplanationFailed = false; aiAttempt += 1 },
+                                onClick = { aiExplanationFailed = false; aiNoKey = false; com.hanif.smartstudy.util.AiExplanationCache.clearFailed(item.sourceKey()); aiAttempt += 1 },
                                 modifier = Modifier.size(26.dp)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = "আবার চেষ্টা",

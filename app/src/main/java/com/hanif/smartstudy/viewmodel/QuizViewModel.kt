@@ -348,6 +348,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val _state = MutableStateFlow(QuizUiState())
+    /** বর্তমান মোড (MainScreen-এর lazy-init-এর জন্য)। */
+    val mode: StudyMode get() = _state.value.mode
     val state: StateFlow<QuizUiState> = _state.asStateFlow()
 
     private val _pendingAchievement = MutableStateFlow<Achievement?>(null)
@@ -1029,12 +1031,18 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             val tag = com.hanif.smartstudy.util.AudienceFilter.audienceGroupOf(user)
                 .let { if (user?.isAdmin() == true && adminTag.isNotBlank()) adminTag else it }
 
-            // অনলাইন + অসম্পূর্ণ হলে নতুন ব্যাচ যোগ করার চেষ্টা — ব্যর্থ হলে (অফলাইন/নেটওয়ার্ক
-            // এরর) চুপচাপ ধরে নিয়ে Room-এ যা আছে তাই দেখানো হবে, ক্র্যাশ করবে না
-            try {
-                topicId.split(",").forEach { repo.cacheNextTopicBatch(sheet, it.trim()) }
-            } catch (e: Exception) {
-                Log.w("QuizVM", "cacheNextTopicBatch failed (offline?): ${e.message}")
+            // ── PERF (টপিক-খোলা ধীর — 2026-12-11): আগে নেটওয়ার্ক ব্যাচ
+            // (cacheNextTopicBatch — পুরো টপিক-ফাইল ডাউনলোড) শেষ হওয়ার
+            // পরেই Room পড়া হতো, আর sort Main থ্রেডে চলত। এখন উল্টো:
+            // ব্যাচ পেছনে (async) চলে, Room-এর ক্যাশ থেকে ১ম পাতা সাথে
+            // সাথে দেখায়, sort ব্যাকগ্রাউন্ডে (Dispatchers.Default) হয়।
+            // ব্যাচ শেষ হলে নতুন প্রশ্ন এলে তালিকা একবার টাটকা হয়। ──
+            val batchDeferred = async {
+                try {
+                    topicId.split(",").forEach { repo.cacheNextTopicBatch(sheet, it.trim()) }
+                } catch (e: Exception) {
+                    Log.w("QuizVM", "cacheNextTopicBatch failed (offline?): ${e.message}")
+                }
             }
 
             // ── FIX: নেটওয়ার্ক কল চলাকালীন ইউজার অন্য টপিকে চলে গেলে (myToken আর
@@ -1047,44 +1055,37 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             val bookmarks = _state.value.bookmarkedIds
-            // ── FIX ("এক পেজে ৫০ না, সব একসাথে আসছে" সমস্যা): আগে এখানে
-            // getRoomQuestionsForTopic() দিয়ে Room-এ ক্যাশ হওয়া টপিকের ALL প্রশ্ন
-            // একসাথে state.questions-এ বসানো হতো (পেজিনেশন ছাড়াই) — তাই ১ম পাতাতেই
-            // সব দেখা যেত, আর "পরবর্তী" চাপলে (goToPage) সম্পূর্ণ ভিন্ন subject/subTopic
-            // টেক্সট-ভিত্তিক query চলতো যেটা কিছুই খুঁজে পেত না (ফাঁকা স্ক্রিন)। এখন
-            // শুরুতেই শুধু প্রথম ৫০টা (PAGE_SIZE) topicId দিয়ে paginate করে আনা হয়,
-            // goToPage()-ও এখন একই topicId-ভিত্তিক পাথ ব্যবহার করে (দেখো
-            // loadQuestionsFromRoomByTopic) — দুটো ধাপ একই, সামঞ্জস্যপূর্ণ ডেটা-পাথ। ──
-            // ── FIX ("সঠিক উত্তর দেওয়া প্রশ্ন পরে আর নিচে যায় না, নতুন/ভুল প্রশ্ন সামনে
-            // আসে না" বাগ, root cause): এই ফাংশনটাই আসল এন্ট্রি পয়েন্ট — টপিকে ঢুকলে
-            // (নতুন করে ওপেন করলেও) সবসময় এখান দিয়েই লোড হয়, কিন্তু আগে এখানে সরাসরি
-            // getRoomPagedQuestionsByTopic() (SQL LIMIT/OFFSET, কোনো sort ছাড়াই) ব্যবহার
-            // হতো — isMastered() সর্ট এখানে কখনোই প্রয়োগ হতো না, যদিও goToPage()-এর
-            // loadQuestionsFromRoomByTopic()-এ ঠিকই হতো। তাই ১ম পাতা সবসময় DB-এর ডিফল্ট
-            // ক্রমেই আসত। এখন loadQuestionsFromRoomByTopic()-এর মতোই — পুরো টপিকের সব
-            // প্রশ্ন একসাথে এনে গ্লোবালি isMastered/isStudyDone দিয়ে sort করে, *তারপর*
-            // প্রথম পাতা কাটা হচ্ছে — তাই সঠিক-উত্তর-দেওয়া প্রশ্ন সত্যিই নিচে যাবে, আর
-            // নতুন/ভুল প্রশ্ন পরের বার টপিক খুললে সামনে আসবে। ──
-            val baseQuestions = topicId.split(",")
-                .flatMap { repo.getRoomAllQuestionsByTopic(sheet, it.trim(), tag) }
-                .distinctBy { it.id }
-            // ── Fix 8 (গতি): টপিক খোলার সময় ক্যাশের derived MCQ-ই দেখাও — AI জেনারেশনের জন্য
-            // আটকে রেখো না; বাকিগুলো ব্যাকগ্রাউন্ডে তৈরি হয়ে স্টোরে জমা হবে, পরের বার টপিক খুললে
-            // ক্যাশ থেকে সাথে সাথে আসবে ──
-            val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
-                quizTopicDerivedMcqs(topicId, tag, generateMissing = false).also {
-                    viewModelScope.launch {
-                        runCatching { quizTopicDerivedMcqs(topicId, tag, generateMissing = true) }
+            // Room থেকে পুরো টপিক + derived + গ্লোবাল sort (সঠিক-উত্তর-দেওয়া
+            // প্রশ্ন নিচে যাওয়ার নিয়ম অপরিবর্তিত — শুধু sort এখন ব্যাকগ্রাউন্ডে)।
+            suspend fun loadAndSort(): List<QuestionItem> {
+                val baseQuestions = topicId.split(",")
+                    .flatMap { repo.getRoomAllQuestionsByTopic(sheet, it.trim(), tag) }
+                    .distinctBy { it.id }
+                val derivedQuestions = if (_state.value.mode == StudyMode.QUIZ) {
+                    quizTopicDerivedMcqs(topicId, tag, generateMissing = false).also {
+                        viewModelScope.launch {
+                            runCatching { quizTopicDerivedMcqs(topicId, tag, generateMissing = true) }
+                        }
                     }
+                } else emptyList()
+                val mergedRaw = mergeDerived(baseQuestions, derivedQuestions)
+                return withContext(Dispatchers.Default) {
+                    sortTopicQuestions(withTopicFlags(mergedRaw, bookmarks))
                 }
-            } else emptyList()
+            }
+            var allSorted = loadAndSort()
+            // Room খালি হলে নেটওয়ার্ক ব্যাচের জন্য একবার অপেক্ষা করো (নতুন টপিক),
+            // তারপর আবার Room থেকে নাও — তাও খালি হলে তবেই এরর।
+            if (allSorted.isEmpty()) {
+                batchDeferred.await()
+                if (myToken != subTopicLoadToken) return@launch
+                allSorted = loadAndSort()
+            }
+            val total = allSorted.size
             // ── গতি ফিক্স (2026-12-11): raw লিস্ট পেজ-টার্ন ক্যাশে রাখো — পরের
             // পেজে goToPage() আর Room/derived/CDN ছোঁবে না ──
-            val mergedRaw = mergeDerived(baseQuestions, derivedQuestions)
             pageTurnCacheKey = pageTurnKey(sheet, topicId, tag)
-            pageTurnCacheBase = mergedRaw
-            val allSorted = sortTopicQuestions(withTopicFlags(mergedRaw, bookmarks))
-            val total = allSorted.size
+            pageTurnCacheBase = allSorted
             // QBank-এ পেজিনেশন নেই — সব প্রশ্ন একসাথে; Quiz/Study-তে আগের মতো ৫০টা করে
             val items = if (_state.value.mode == StudyMode.QBANK) allSorted else allSorted.take(PAGE_SIZE)
             quizAllItems = allSorted
@@ -1113,6 +1114,25 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     timerSec       = 0,
                     isLoading      = false
                 )
+            }
+            // ব্যাচ শেষ হলে নতুন প্রশ্ন এলে তালিকা একবার টাটকা করো (এখনো এই
+            // টপিকের ১ম পাতায় থাকলে দেখানো লিস্টও বদলাবে, নইলে শুধু ক্যাশ)।
+            viewModelScope.launch {
+                batchDeferred.await()
+                if (myToken != subTopicLoadToken) return@launch
+                if (_state.value.navPath.subTopic != topicName) return@launch
+                val fresh = loadAndSort()
+                if (fresh.size == total) return@launch
+                pageTurnCacheBase = fresh
+                quizAllItems = fresh
+                if (_state.value.currentPage == 0) {
+                    _state.update {
+                        it.copy(
+                            questions = if (_state.value.mode == StudyMode.QBANK) fresh else fresh.take(PAGE_SIZE),
+                            totalQuestions = fresh.size
+                        )
+                    }
+                }
             }
             startTimer(total)
         }
@@ -2666,7 +2686,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         question: String, correctAnswer: String, subjectTopic: String,
         options: List<String> = emptyList()
     ): String? {
-        val keys = session.getAiApiKeys()
+        val keys = session.getAiApiKeysSuspend()
         if (!keys.hasAnyKey() || question.isBlank()) return null
         return com.hanif.smartstudy.data.remote.WrittenAnswerAiService.explainQuestion(
             question      = question,
@@ -3175,7 +3195,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     } else rebuildQBankPosts()
                 }
                 QBankFilterMode.INSTITUTION -> rebuildQBankInstitutions()
-                QBankFilterMode.YEAR        -> rebuildQBankYears((repo.getContent() as? DataState.Success)?.data ?: AppContent())
+                QBankFilterMode.YEAR        -> rebuildQBankYears(AppContent()) // PERF: getContent() বাদ — param অব্যবহৃত, পুরো DB পড়া হতো
             }
         }
     }
@@ -3291,14 +3311,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // আগে GAS থেকে টার্গেটেড এনে ক্যাশ করে নাও, তারপর Room থেকে পড়ো ──
             repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, entry.linkedQuestionIds)
 
-            val items = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, entry.linkedQuestionIds, tag)
-                .map { q ->
-                    q.copy(
-                        isBookmarked = bookmarks.contains(q.id),
-                        isWeakTopic  = isWeak(q.subTopic),
-                        isStudyDone  = isStudyDone(q.id)
-                    )
-                }.sortedBy { isMastered(it.id, StudyMode.QBANK) || it.isStudyDone }
+            val items = loadPaperItems(entry.linkedQuestionIds, tag, bookmarks)
 
             _state.update {
                 it.copy(
@@ -3398,14 +3411,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, ids)
             if (myToken != qbankYearLoadToken) return@launch
 
-            val items = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, ids, tag)
-                .map { q ->
-                    q.copy(
-                        isBookmarked = bookmarks.contains(q.id),
-                        isWeakTopic  = isWeak(q.subTopic),
-                        isStudyDone  = isStudyDone(q.id)
-                    )
-                }.sortedBy { isMastered(it.id, StudyMode.QBANK) || it.isStudyDone }
+            val items = loadPaperItems(ids, tag, bookmarks)
 
             if (myToken != qbankYearLoadToken) return@launch
             _state.update {
@@ -3548,7 +3554,10 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      *  পদবী/পদ চিপ বদলালে তালিকা ইতিমধ্যেই state-এ থাকে — তখন সামনে থেকে আবার
      *  না বানিয়ে শুধু এই যাচাইটুকুই চলে। */
     private fun launchQBankSyncCheck(rebuild: suspend () -> Unit) {
-        viewModelScope.launch {
+        // PERF: এক ট্যাব-ঢোকায় দুই sync-check নয় — চলমান থাকলে বাদ
+        // (onQBankTabEntered-ও একই qbankTabSyncJob ব্যবহার করে)।
+        if (qbankTabSyncJob?.isActive == true) return
+        qbankTabSyncJob = viewModelScope.launch {
             if (repo.syncQBankIfManifestNewer()) rebuild()
             refreshQBankSyncStatus()
         }
@@ -3573,10 +3582,27 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * টাইপ-ম্যাপ, ব্যাকগ্রাউন্ড সাজানো)। দুই পথেই ক্রম/সাজানো/সিরিয়াল এক —
      * দেখতে একই তালিকা আসে, শুধু উৎস আলাদা।
      */
+    // ── PERF (QBank তালিকা memo): তালিকা শুধু তখনই আবার বানানো হয় যখন
+    // এর কোনো উপাদান বদলেছে (manifest version / appearances সংখ্যা /
+    // progress / ফিল্টার-মোড) — ট্যাবে ফিরে আসা, chip বদলানো, admin
+    // rename/delete-এ আর ৩৬ হাজার সারি আবার পড়া/সাজানো হয় না। ──
+    private var qbankPostsKey: String? = null
+    private suspend fun qbankPostsCacheKey(): String {
+        val progress = loadProgressMap()
+        return "${_state.value.qbankFilterMode}|${repo.qbankSyncStatus().localVersion}|" +
+            "${repo.countExamAppearances()}|${progress.size}|${progress.hashCode()}"
+    }
+
     private suspend fun buildQBankPosts() {
+        val key = qbankPostsCacheKey()
+        if (key == qbankPostsKey && _state.value.qbankPosts.isNotEmpty()) {
+            _state.update { it.copy(isLoading = false) }
+            return
+        }
         val index = repo.getPersistedQBankIndex()
         if (index != null) buildQBankPostsFromIndex(index)
         else buildQBankPostsFromRoom()
+        qbankPostsKey = key
     }
 
     /** ইনডেক্সের (পদ × প্রতিষ্ঠান × সাল × ধরন) সংখ্যা থেকে তালিকা — একটা
@@ -3758,24 +3784,58 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun resolvePaperQuestionIds(entry: SubTopicEntry): List<String> {
         if (entry.linkedQuestionIds.isNotEmpty()) return entry.linkedQuestionIds
-        var apps = try { repo.getRoomAppearancesForPost(entry.subjectId) } catch (e: Exception) { emptyList() }
+        // ── PERF (পেপার-খোলা ধীর): আগে পুরো পদের সব appearance পড়ে qbankPapers
+        // দিয়ে আবার ভাগ করা হতো — এখন শুধু ওই (পদ+প্রতিষ্ঠান)-এর সারি আসে,
+        // সাল+ধরন মেমরিতে ছাঁকা হয় (qbankPapers-এর majority-fallback নিয়ম একই)।
+        var apps = try { repo.getRoomAppearancesForPaper(entry.subjectId, entry.topicId) } catch (e: Exception) { emptyList() }
         if (apps.isEmpty()) {
             try { repo.syncQBankShardForPost(entry.subjectId) } catch (e: Exception) {
                 Log.w("QuizVM", "resolvePaperQuestionIds shard sync failed: ${e.message}")
             }
-            apps = try { repo.getRoomAppearancesForPost(entry.subjectId) } catch (e: Exception) { emptyList() }
+            apps = try { repo.getRoomAppearancesForPaper(entry.subjectId, entry.topicId) } catch (e: Exception) { emptyList() }
         }
         if (apps.isEmpty()) return emptyList()
         val typeMap = repo.getQBankTypeMap()
-        val progressMap = loadProgressMap()
-        val postName = _state.value.qbankPosts.find { it.subjectId == entry.subjectId }?.name ?: entry.subject
-        val papers = qbankPapers(
-            apps.filter { it.institutionId == entry.topicId },
-            entry.paperInst, postName, entry.topicId, entry.subjectId, typeMap, progressMap
-        )
-        return papers.firstOrNull { it.paperYear == entry.paperYear && it.paperType == entry.paperType }?.linkedQuestionIds
-            ?: papers.firstOrNull { it.name == entry.name && it.paperType == entry.paperType }?.linkedQuestionIds
-            ?: emptyList()
+        val yLatin = com.hanif.smartstudy.util.YearFormat.latin(entry.paperYear)
+        val yearIds = apps.filter { com.hanif.smartstudy.util.YearFormat.latin(it.year) == yLatin }
+            .map { it.questionId }.distinct()
+        if (yearIds.isEmpty()) return emptyList()
+        fun majority(ids: List<String>): Boolean? {
+            val t = ids.mapNotNull { typeMap[it] }
+            if (t.isEmpty()) return null
+            val w = t.count { it }
+            return w > t.size - w
+        }
+        val fallback = majority(yearIds) ?: majority(apps.map { it.questionId }.distinct()) ?: false
+        return if (entry.paperType == 1) yearIds.filter { typeMap[it] ?: fallback }
+        else yearIds.filter { !(typeMap[it] ?: fallback) }
+    }
+
+    /**
+     * ── PERF (পেপার-খোলা ধীর): আগে map+sort Main থ্রেডে চলত, আর isMastered/
+     * isStudyDone/isWeak প্রতিটা প্রশ্নে prefs থেকে পুরো set কপি করত।
+     * এখন set তিনটে একবার snapshot নিয়ে ম্যাপ+সর্ট ব্যাকগ্রাউন্ডে
+     * (Dispatchers.Default) হয় — ফলাফল একই, শুধু দ্রুত। ──
+     */
+    private suspend fun loadPaperItems(ids: List<String>, tag: String, bookmarks: Set<String>): List<QuestionItem> {
+        if (ids.isEmpty()) return emptyList()
+        val raw = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, ids, tag)
+        return withContext(Dispatchers.Default) {
+            val progressSet = prefs.getStringSet("progress", emptySet()) ?: emptySet()
+            val wrongSet = prefs.getStringSet("wrong_q_ids", emptySet()) ?: emptySet()
+            val doneSet = prefs.getStringSet("study_done_ids", emptySet()) ?: emptySet()
+            val weakTopics = loadWeakTopics().map { it.subTopic }.toSet()
+            raw.map { q ->
+                q.copy(
+                    isBookmarked = bookmarks.contains(q.id),
+                    isWeakTopic = weakTopics.contains(q.subTopic),
+                    isStudyDone = doneSet.contains(q.id)
+                )
+            }.sortedBy {
+                (it.id.isNotBlank() && progressSet.contains("QBANK:${it.id}") &&
+                    !wrongSet.contains("qbank:${it.id}")) || it.isStudyDone
+            }
+        }
     }
 
     /** পদ-মোডের depth0 → একটা পদ বাছাই — নেস্টেড ডেটা আগে থেকেই qbankPosts-এ আছে,
@@ -3794,6 +3854,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val papers = entry?.subTopics ?: emptyList()
         if (papers.isNotEmpty()) {
             viewModelScope.launch {
+                // PERF: ইনডেক্স-বিল্ড এন্ট্রির linkedQuestionIds খালি থাকে — তাই
+                // ট্যাপের সময় শার্ড sync-এর অপেক্ষা লাগত। তালিকা দেখানোর ফাঁকেই
+                // এই পদের শার্ড Room-এ এনে রাখো, ট্যাপে সাথে সাথে খুলবে।
+                entry?.subjectId?.let { postId ->
+                    try { repo.syncQBankShardForPost(postId) } catch (e: Exception) {
+                        Log.w("QuizVM", "shard prefetch failed: ${e.message}")
+                    }
+                }
                 papers.take(3).forEach { paper ->
                     try { repo.prefetchQBankPaper(paper.linkedQuestionIds) } catch (e: Exception) {
                         Log.w("QuizVM", "prefetchQBankPaper failed: ${e.message}")
@@ -3872,33 +3940,39 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             // করা হয় (Room-পথের এন্ট্রিতে ID আগেই থাকে, তখন কিছুই বদলায় না)। ──
             val ids = resolvePaperQuestionIds(entry)
 
-            // ── FIX ("০/০ প্রশ্ন" বাগ): Room-এ না-থাকা linkedQuestionId গুলো আগে
-            // GAS থেকে টার্গেটেড এনে ক্যাশ করে নাও, তারপর Room থেকে পড়ো ──
-            repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, ids)
-
-            val items = repo.getRoomQuestionsByIds(StudyMode.QBANK.name, ids, tag)
-                .map { q ->
-                    q.copy(
-                        isBookmarked = bookmarks.contains(q.id),
-                        isWeakTopic  = isWeak(q.subTopic),
-                        isStudyDone  = isStudyDone(q.id)
+            // ── PERF (পেপার-খোলা ধীর): আগে ensureRoomQuestionsByIds (নেটওয়ার্ক)
+            // শেষ হওয়ার পরেই Room পড়া হতো — এখন Room-এ যা আছে তা সাথে সাথে
+            // দেখায়, নেটওয়ার্ক-ensure পেছনে চলে, নতুন প্রশ্ন এলে একবার টাটকা হয়।
+            fun publish(list: List<QuestionItem>, first: Boolean) {
+                _state.update {
+                    if (first) it.copy(
+                        questions      = list,
+                        totalQuestions = list.size,
+                        currentPage    = 0,
+                        isQuizActive   = true,
+                        showResult     = false,
+                        result         = null,
+                        answeredCount  = 0,
+                        timerSec       = 0,
+                        isLoading      = false,
+                        error          = if (list.isEmpty()) "কোনো প্রশ্ন পাওয়া যায়নি" else null
+                    ) else it.copy(
+                        questions      = list,
+                        totalQuestions = list.size,
+                        isLoading      = false
                     )
-                }.sortedBy { isMastered(it.id, StudyMode.QBANK) || it.isStudyDone }
-
-            _state.update {
-                it.copy(
-                    questions      = items,
-                    totalQuestions = items.size,
-                    currentPage    = 0,
-                    isQuizActive   = true,
-                    showResult     = false,
-                    result         = null,
-                    answeredCount  = 0,
-                    timerSec       = 0,
-                    isLoading      = false
-                )
+                }
+                if (first) startTimer(list.size)
             }
-            startTimer(items.size)
+            var items = loadPaperItems(ids, tag, bookmarks)
+            if (items.isNotEmpty()) publish(items, first = true)
+
+            // ── FIX ("০/০ প্রশ্ন" বাগ): Room-এ না-থাকা linkedQuestionId গুলো
+            // GAS থেকে টার্গেটেড এনে ক্যাশ করে নাও, তারপর Room থেকে আবার পড়ো ──
+            repo.ensureRoomQuestionsByIds(StudyMode.QBANK.name, ids)
+            val fresh = loadPaperItems(ids, tag, bookmarks)
+            if (fresh.size != items.size || items.isEmpty()) publish(fresh, first = items.isEmpty())
+
         }
     }
 
@@ -4019,8 +4093,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     /** rebuildQBankYears(content) private, বাইরে থেকে রিফ্রেশ করতে এই পাবলিক wrapper */
     private fun rebuildQBankYearsPublic() {
         viewModelScope.launch {
-            val content = (repo.getContent() as? DataState.Success)?.data ?: AppContent()
-            rebuildQBankYears(content)
+            rebuildQBankYears(AppContent()) // PERF: getContent() বাদ — param অব্যবহৃত
         }
     }
 
