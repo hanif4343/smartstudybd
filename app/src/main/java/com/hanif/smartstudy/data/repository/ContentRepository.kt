@@ -18,9 +18,7 @@ import com.hanif.smartstudy.data.local.toStudyItem
 import com.hanif.smartstudy.data.model.AppContent
 import com.hanif.smartstudy.data.model.ExamCountdown
 import com.hanif.smartstudy.data.model.GoalProgress
-import com.hanif.smartstudy.data.model.HomeNewPaper
 import com.hanif.smartstudy.data.model.HomeOverview
-import com.hanif.smartstudy.data.model.HomeSubjectProgress
 import com.hanif.smartstudy.data.model.StreakDay
 import com.hanif.smartstudy.data.model.StreakInfo
 import com.hanif.smartstudy.data.model.StudyStats
@@ -1962,35 +1960,6 @@ class ContentRepository(private val context: Context) {
         } catch (e: Exception) { HomeOverview(todayModelTests = modelTestsToday, weekModelTests = modelTestsWeek) }
     }
 
-    // ── Home গ্রাফ: Quiz+QBank মিলিয়ে বিষয়ভিত্তিক আসল অগ্রগতি ──
-    suspend fun getHomeSubjectProgress(limit: Int = 5): List<HomeSubjectProgress> {
-        val user = session.getCurrentUser()
-        val userId = user?.phone ?: return emptyList()
-        return try {
-            val tagsById = refDao.getAllTags().associateBy({ it.tagId }, { it.name })
-            val adminTag = if (user.isAdmin()) session.getAdminAudienceTag() else ""
-            data class Acc(var attempted: Int = 0, var correct: Int = 0, var total: Int = 0)
-            val acc = linkedMapOf<String, Acc>()
-            for ((sheet, mode) in listOf("Quiz" to "QUIZ", "QBank" to "QBANK")) {
-                val subjects = refDao.getSubjectsBySheet(sheet)
-                    .filter { com.hanif.smartstudy.util.AudienceFilter.subjectVisibleForUser(it.tagId, tagsById, user, adminTag) }
-                if (subjects.isEmpty()) continue
-                val counts = getRoomSubjectQuestionCounts(sheet)
-                val stats = progressDao.statsForSubjects(userId, mode, subjects.map { it.subjectId })
-                    .associateBy { it.subjectId }
-                for (s in subjects) {
-                    val a = acc.getOrPut(s.name) { Acc() }
-                    val st = stats[s.subjectId]
-                    a.attempted += st?.attempted ?: 0
-                    a.correct += st?.correct ?: 0
-                    a.total += counts[s.subjectId] ?: 0
-                }
-            }
-            acc.map { (name, a) -> HomeSubjectProgress(name, a.attempted, a.correct, a.total) }
-                .sortedWith(compareByDescending<HomeSubjectProgress> { it.attempted }.thenByDescending { it.total })
-                .take(limit)
-        } catch (e: Exception) { emptyList() }
-    }
 
     /** Home কার্ডের ব্যাজ — bookmark করা প্রশ্নের আসল সংখ্যা */
     fun getSavedQuestionCount(): Int = try {
@@ -2003,46 +1972,6 @@ class ContentRepository(private val context: Context) {
         getWrongQuestionIds("QUIZ").size + getWrongQuestionIds("QBANK").size
     } catch (e: Exception) { 0 }
 
-    /** Home "নতুন প্রশ্নপত্র" — Exam_Appearances থেকে সাল অনুযায়ী নতুন QBank পত্র */
-    suspend fun getHomeNewPapers(limit: Int = 2): List<HomeNewPaper> = try {
-        // PERF (অ্যাপ-হ্যাং ফিক্স): আগে এখানে প্রতিবার syncExamAppearances() চলত — পুরো
-        // ৩৬ হাজার সারির ফাইল ডাউনলোড + Room মুছে আবার লেখা, Home খোলা/ফেরা
-        // প্রতিবারই। এখন শুধু Room-এর টাটকা ডেটা থেকে বানানো হয়; sync শুধু
-        // manifest version সত্যিই নতুন হলে QBank-পথে (syncQBankIfManifestNewer)
-        // ব্যাকগ্রাউন্ডে হয় — Home-এর লোডিং আর তার উপর নির্ভর করে না।
-        val posts = refDao.getAllPosts().associateBy({ it.postId }, { it.name })
-        val institutions = refDao.getAllInstitutions().associateBy({ it.institutionId }, { it.name })
-        val typeMap = getQBankTypeMap()
-        data class PaperKey(val institutionId: String, val postId: String, val yearLatin: String)
-        val grouped = refDao.getAllAppearancesWithYear().groupBy {
-            PaperKey(it.institutionId, it.postId, com.hanif.smartstudy.util.YearFormat.latin(it.year))
-        }
-        val papers = ArrayList<Pair<Long, HomeNewPaper>>()
-        for ((key, apps) in grouped) {
-            val institution = institutions[key.institutionId]?.takeIf { it.isNotBlank() } ?: continue
-            val post = posts[key.postId]?.takeIf { it.isNotBlank() } ?: continue
-            val ids = apps.map { it.questionId }.distinct()
-            if (ids.isEmpty()) continue
-            val known = ids.mapNotNull { typeMap[it] }
-            val fallbackWritten = known.isNotEmpty() && known.count { it } > known.size - known.count { it }
-            val writtenIds = ids.filter { typeMap[it] ?: fallbackWritten }
-            val mcqIds = ids.filter { !(typeMap[it] ?: fallbackWritten) }
-            val yearBn = com.hanif.smartstudy.util.YearFormat.toBn(key.yearLatin)
-            // সর্বশেষ যোগের ক্রম: এই পত্রের সবচেয়ে বড় EA নম্বর
-            val eaRank = apps.maxOfOrNull {
-                com.hanif.smartstudy.util.AddedOrder.appearanceRank(it.appearanceId)
-            } ?: 0L
-            if (mcqIds.isNotEmpty()) papers += eaRank to HomeNewPaper(institution, post, yearBn, mcqIds.size, false)
-            if (writtenIds.isNotEmpty()) papers += eaRank to HomeNewPaper(institution, post, yearBn, writtenIds.size, true)
-        }
-        // "নতুন প্রশ্নপত্র" = সর্বশেষ যোগ করা আগে (নতুন → পুরনো); সমান হলে নতুন সাল আগে
-        papers.sortedWith(
-            compareByDescending<Pair<Long, HomeNewPaper>> { it.first }
-                .thenByDescending { com.hanif.smartstudy.util.YearFormat.sortKey(it.second.yearBn) }
-                .thenBy { it.second.institution }
-                .thenBy { it.second.isWritten }
-        ).take(limit).map { it.second }
-    } catch (e: Exception) { emptyList() }
 
     /** একটা sheet-এ (Quiz/QBank) ইউজারের audience-এ দেখার যোগ্য সব বিষয়ের মোট প্রশ্ন */
     private suspend fun visibleQuestionTotal(sheet: String, user: com.hanif.smartstudy.data.model.User?): Int {

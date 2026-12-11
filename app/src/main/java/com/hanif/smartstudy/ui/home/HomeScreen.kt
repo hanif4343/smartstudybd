@@ -259,17 +259,6 @@ fun HomeScreen(
                 onTyping    = onOpenTyping,
                 onHistory   = { onOpenMenuPage("testhistory") }
             )
-            HomeNewPapers(
-                papers      = state.newPapers,
-                isLoading   = state.isLoading,
-                onOpenQBank = onOpenQBankTab
-            )
-            HomeWeakSubjects(
-                subjects   = state.subjectProgress,
-                isLoading  = state.isLoading,
-                onPractice = onOpenQuizTab,
-                onStats    = { onOpenMenuPage("stats") }
-            )
 
             AdBannerPlaceholder()
 
@@ -694,130 +683,7 @@ private fun HomePracticeSection(
     }
 }
 
-@Composable
-private fun HomeNewPapers(papers: List<HomeNewPaper>, isLoading: Boolean = false, onOpenQBank: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        HomeSectionTitle("নতুন প্রশ্নপত্র", action = "QBank", onAction = onOpenQBank)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp),
-            border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
-        ) {
-            Column {
-                if (papers.isEmpty()) {
-                    if (isLoading) {
-                        StraightLoading()
-                    } else Row(
-                        Modifier.fillMaxWidth().clickable { onOpenQBank() }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("নতুন প্রশ্নপত্র দেখতে QBank খুলুন", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
-                            modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF0F766E))
-                    }
-                } else {
-                    papers.forEachIndexed { index, paper ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpenQBank() }.padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (paper.isWritten) Color(0xFF7C3AED) else Color(0xFF0F766E)
-                            ) {
-                                Text(
-                                    if (paper.isWritten) "লিখিত" else "MCQ",
-                                    fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
-                                    fontFamily = NotoSansBengali,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "${paper.institution} - ${paper.yearBn}", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    paper.post, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = NotoSansBengali, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text("${bnNum(paper.questionCount)}টি", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0F766E), fontFamily = NotoSansBengali)
-                        }
-                        if (index < papers.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun HomeWeakSubjects(
-    subjects: List<HomeSubjectProgress>,
-    isLoading: Boolean = false,
-    onPractice: () -> Unit,
-    onStats: () -> Unit
-) {
-    val weak = subjects.filter {
-            it.attempted > 0 && it.name.isNotBlank() &&
-                it.name != "অজানা" && !it.name.equals("Unidentified", ignoreCase = true)
-        }
-        .sortedWith(compareBy<HomeSubjectProgress> { it.accuracyPct }.thenBy { it.progressPct }.thenByDescending { it.attempted })
-        .take(3)
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        HomeSectionTitle("দুর্বল বিষয়", action = "বিস্তারিত", onAction = onStats)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp),
-            border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (weak.isEmpty()) {
-                    if (isLoading) {
-                        StraightLoading()
-                    } else {
-                        Text("অনুশীলন শুরু করলে দুর্বল বিষয় এখানে দেখাবে", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali)
-                    }
-                } else {
-                    weak.forEach { s ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onPractice() },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                s.name, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp)
-                            )
-                            Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(99.dp)).background(Color(0xFFE5EFED))) {
-                                Box(
-                                    Modifier.fillMaxHeight().fillMaxWidth(s.accuracyPct.coerceIn(0, 100) / 100f)
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(Brush.horizontalGradient(listOf(Color(0xFF14B8A6), Color(0xFFF59E0B))))
-                                )
-                            }
-                            Text("${bnNum(s.accuracyPct)}%", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0F766E), modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 
 // ═══════════════════════════════════════════════════════════

@@ -26,11 +26,9 @@ data class HomeUiState(
     val studyStats      : StudyStats         = StudyStats(),
     val examCountdown   : ExamCountdown      = ExamCountdown(),
     val overview        : HomeOverview       = HomeOverview(),
-    val subjectProgress : List<HomeSubjectProgress> = emptyList(),
     val savedCount      : Int                = 0,
     val wrongCount      : Int                = 0,
     val recentActivity  : List<RecentActivityItem> = emptyList(),
-    val newPapers       : List<HomeNewPaper>       = emptyList(),
     val dailyQuote      : MotivationalQuote  = MotivationalQuote.ofDay(),
     val content         : AppContent         = AppContent(),
     val isOffline       : Boolean            = false,
@@ -121,10 +119,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val weekStart  = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
             val modelWeek  = history.count { it.isModelTest && it.timestamp >= weekStart }
             val overview   = repo.getHomeOverview(modelToday, modelWeek)
-            val subjectProgress = repo.getHomeSubjectProgress(limit = 50)
             val savedCount = repo.getSavedQuestionCount()
             val wrongCount = repo.getWrongQuestionCount()
-            val newPapers = repo.getHomeNewPapers(limit = 2)
             val recent     = history.take(3).map { h ->
                 val first = h.topics.firstOrNull().orEmpty()
                 val parts = first.split(" - ", limit = 2)
@@ -159,11 +155,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 studyStats    = studyStats,
                 examCountdown = examCd,
                 overview      = overview,
-                subjectProgress = subjectProgress,
                 savedCount    = savedCount,
                 wrongCount    = wrongCount,
                 recentActivity = recent,
-                newPapers     = newPapers,
                 dailyQuote    = quote,
                 isOffline     = isOffline,
                 // notifications পুরনো state থেকেই রাখা হলো — নইলে প্রতিবার
