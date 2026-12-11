@@ -7,6 +7,7 @@ import com.hanif.smartstudy.data.local.TeacherVideoStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,7 +41,20 @@ class StudyVideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedTopic = MutableStateFlow<String?>(null)
     val selectedTopic: StateFlow<String?> = _selectedTopic.asStateFlow()
 
-    init { refresh() }
+    init {
+        refresh()
+        // ── STORE-WATCH: ভিডিও সেভের ফর্ম (ShareVideoScreen) VM-এর বাইরে
+        // থেকে সরাসরি Store-এ লেখে — NavHost-এর বাইরের overlay বলে ওখান
+        // থেকে এই VM-এর instance ধরাও যায় না। তাই Store-এর তিনটে কী
+        // শুনে রাখা হলো: বাইরে থেকে যেই লিখুক, বদলালেই state refresh হবে —
+        // সেভের সাথে সাথে তালিকায় আসবে, অ্যাপ রিস্টার্ট লাগবে না। প্রথম
+        // এমিশন (বর্তমান মান) বাদ — init-এর refresh() ওটাই করে ফেলেছে।
+        // ট্যাবে ঢুকলে আবার পুরো লোড নয় (b9968-এর জয় বহাল) — শুধু বদল
+        // হলেই refresh, আর refresh() শুধু পড়ে, লেখে না বলে লুপ নেই। ──
+        viewModelScope.launch {
+            TeacherVideoStore.observeChanges(appCtx).drop(1).collect { refresh() }
+        }
+    }
 
     /** সব লোড একবারে + একটাই state update */
     fun refresh() {

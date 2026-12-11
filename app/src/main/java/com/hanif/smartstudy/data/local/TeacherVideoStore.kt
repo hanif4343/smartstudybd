@@ -6,7 +6,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.hanif.smartstudy.util.dataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.io.File
 
 /**
@@ -38,6 +41,20 @@ object TeacherVideoStore {
     private val gson = Gson()
     private val videoType = object : TypeToken<MutableList<Video>>() {}.type
     private val topicType = object : TypeToken<MutableList<CustomTopic>>() {}.type
+
+    /**
+     * শিক্ষকের ভিডিওর তিনটে কী বদলালে এমিট করে — StudyVideoViewModel এটা শুনে
+     * নিজে refresh() করে। দরকার: ভিডিও সেভের ফর্ম (ShareVideoScreen) VM-এর
+     * বাইরে থেকে সরাসরি Store-এ লেখে (MainActivity-র overlay, NavHost-এর
+     * বাইরে), তাই VM-এর state না শুনলে নতুন আইটেম অ্যাপ রিস্টার্ট ছাড়া
+     * আসত না। শুধু এই তিনটে কী দেখা হয় বলে অন্য প্রেফারেন্স বদলে
+     * এমিট হয় না; refresh() শুধু পড়ে, লেখে না — তাই লুপ নেই।
+     */
+    fun observeChanges(context: Context): Flow<Unit> =
+        context.dataStore.data
+            .map { Triple(it[KEY_VIDEOS], it[KEY_TOPICS], it[KEY_SUBJECTS]) }
+            .distinctUntilChanged()
+            .map { }
 
     suspend fun loadVideos(context: Context): List<Video> = try {
         val json = context.dataStore.data.first()[KEY_VIDEOS]
