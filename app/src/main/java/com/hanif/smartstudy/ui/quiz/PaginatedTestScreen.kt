@@ -55,7 +55,13 @@ fun PaginatedTestScreen(
     val total = questions.size
     // মোট প্রশ্ন (পেজ-করা লিস্টে লোড হওয়ার চেয়ে বেশি হতে পারে)
     val totalAll = if (state.totalQuestions > total) state.totalQuestions else total
-    val hasNextPage = state.totalQuestions > (state.currentPage + 1) * QuizViewModel.PAGE_SIZE && total > 0
+    // ── FIX (মালিকের রিপোর্ট 2026-12-12: QBank-এ শেষ প্রশ্নের পর সাবমিট বাটন নেই) ──
+    // QBank-এ সব প্রশ্ন একবারেই লোড হয় (goToPage() QBank মোডে no-op) — তাই "পরের
+    // পেজ" বলে কিছু নেই। কিন্তু পত্রের টেস্ট totalQuestions = সব প্রশ্নের সংখ্যা
+    // বসায় (যেমন ৬০–১০০); PAGE_SIZE=৫০-এর বেশি হলেই hasNextPage true হয়ে শেষ
+    // প্রশ্নেও "পরের →" দেখাত, আর চাপলে goToPage() কিছুই করত না — ✅ সাবমিট
+    // বাটন কখনোই আসত না। QBank মোডে hasNextPage সবসময় false।
+    val hasNextPage = mode != StudyMode.QBANK && state.totalQuestions > (state.currentPage + 1) * QuizViewModel.PAGE_SIZE && total > 0
     val hasPrevPage = state.currentPage > 0
     // আগের পেজে ফিরলে সেই পেজের শেষ প্রশ্ন থেকে শুরু হবে
     var goToLastOfPage by remember { mutableStateOf(false) }

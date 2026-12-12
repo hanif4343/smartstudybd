@@ -21,6 +21,12 @@ object AdManager {
 
     private const val TAG = "AdManager"
 
+    // ── মালিকের নির্দেশ 2026-12-12: অ্যাপে কোনো অ্যাড নয় ──
+    // সব AdMob unit ID Google test ID (আয় শূন্য), অ্যাপ শুধু নিজের পড়ার জন্য —
+    // তাই সব অ্যাড বন্ধ। একটাই সুইচ: true করলেই আগের মতো অ্যাড ফিরবে (কোনো ID
+    // বা কোড মোছা হয়নি, manifest-ও ছোঁয়া হয়নি)।
+    const val ADS_ENABLED = false
+
     // ── Google Official Test IDs ─────────────────────────────
     // এগুলো Google এর নিজের test ad unit — কখনো block হয় না
     const val BANNER_TEST_ID       = "ca-app-pub-3940256099942544/6300978111"
@@ -70,6 +76,11 @@ object AdManager {
         onLoaded : (InterstitialAd) -> Unit,
         onFailed : () -> Unit = {}
     ) {
+        if (!ADS_ENABLED) {
+            Log.d(TAG, "Ads disabled — interstitial skipped")
+            onFailed()
+            return
+        }
         if (isAdFreeUser(context)) {
             Log.d(TAG, "Admin user — interstitial skipped")
             onFailed()
@@ -98,6 +109,11 @@ object AdManager {
         onLoaded : (RewardedAd) -> Unit,
         onFailed : () -> Unit = {}
     ) {
+        if (!ADS_ENABLED) {
+            Log.d(TAG, "Ads disabled — rewarded skipped")
+            onFailed()
+            return
+        }
         if (isAdFreeUser(context)) {
             Log.d(TAG, "Admin user — rewarded skipped")
             onFailed()
@@ -126,8 +142,8 @@ object AdManager {
         ad         : InterstitialAd?,
         onDismissed: () -> Unit = {}
     ) {
-        // Admin হলে লোড হয়ে থাকলেও দেখানো হবে না
-        if (ad == null || isAdFreeUser(activity)) { onDismissed(); return }
+        // Admin হলে লোড হয়ে থাকলেও দেখানো হবে না; অ্যাড বন্ধ থাকলেও না
+        if (!ADS_ENABLED || ad == null || isAdFreeUser(activity)) { onDismissed(); return }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() { onDismissed() }
             override fun onAdFailedToShowFullScreenContent(err: AdError) {
@@ -145,7 +161,7 @@ object AdManager {
         onRewarded : (Int) -> Unit,   // Int = reward amount
         onDismissed: () -> Unit = {}
     ) {
-        if (ad == null || isAdFreeUser(activity)) { onDismissed(); return }
+        if (!ADS_ENABLED || ad == null || isAdFreeUser(activity)) { onDismissed(); return }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() { onDismissed() }
             override fun onAdFailedToShowFullScreenContent(err: AdError) {

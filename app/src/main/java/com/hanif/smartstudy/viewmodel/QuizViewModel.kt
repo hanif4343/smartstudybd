@@ -373,6 +373,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeStreak()      { _pendingStreak.value = 0 }
 
     private var timerJob: Job? = null
+    // ── Re-entrancy guard (Fix 3, 2026-12-12): submitQuiz() On Submission-এর
+    // জমানো উত্তর apply করার সময় answerMcq() → maybeAutoSubmitOnLastAnswer()
+    // আবার submitQuiz() ডাকতে পারে — এই ফ্ল্যাগ থাকলে ভেতরের ডাকটা আটকায়,
+    // নইলে হিস্ট্রি/XP ডাবল হতো। শুধু maybeAutoSubmitOnLastAnswer() পড়ে। ──
+    private var submittingQuiz = false
 
     // ── NAV-FIX (টেস্ট টাইমার): আগে প্রতি সেকেন্ডে পুরো QuizUiState বদলাতো,
     // তাই CoreScreen/PaginatedTestScreen পুরো আবার আঁকা হতো। এখন টিক শুধু এই
@@ -1650,6 +1655,10 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun navigateBack() {
+        // ── মালিকের নির্দেশ 2026-12-12 (Fix 3): টেস্ট চলাকালীন ব্যাক চাপলে
+        // উত্তর থাকলে সাবমিট হবে — সব ব্যাক-পথ (সিস্টেম ব্যাক, হেডারের ব্যাক)
+        // এই একটাই ফাংশন দিয়ে যায়। ──
+        if (submitOnBackIfNeeded()) return
         val path = _state.value.navPath
         timerJob?.cancel()
         // ── FIX ("প্রশ্ন লোড হওয়ার সময় Back চাপলে নেভিগেশন ফ্রিজ হয়ে যায় — না সামনে
@@ -2997,6 +3006,35 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      * পত্রের নাম + পাওয়া নম্বর সহ। পরে সাবমিট হলে একই এন্ট্রি আপডেট হয়
      * (upsertEntry + জমানো id), ডুপ্লিকেট হয় না। ──
      */
+    /**
+     * ── মালিকের নির্দেশ 2026-12-12: টেস্টের মাঝে ব্যাক চাপলে সাবমিট ধরা হবে ──
+     * অন্তত একটা উত্তর থাকলে submitQuiz() চালায় (দেওয়া উত্তরগুলো নিয়ে স্কোর,
+     * বাকিগুলো স্কিপ; রেজাল্ট দেখায়; হিস্ট্রি submitQuiz()-এর নিজের পথেই যায় —
+     * পত্রের টেস্টে আগের "এখন পর্যন্ত" এন্ট্রি থাকলে সেটাই আপডেট হয়, ডুপ্লিকেট
+     * নয়)। true ফিরলে ব্যাক-নেভিগেশন আর এগোবে না (রেজাল্ট স্ক্রিনেই থাকে)।
+     * false ফিরলে (টেস্ট চলছে না / রেজাল্ট দেখা আছে / একটাও উত্তর নেই) ব্যাক
+     * আগের মতোই চলে। navigateBack() থেকেই ডাকা হয় বলে সিস্টেম ব্যাক, হেডারের
+     * ব্যাক — সব পথেই এক নিয়ম। ট্যাব বদল/রোটেশনে navigateBack() ডাকা হয় না,
+     * তাই সেখানে ভুল করে সাবমিট হয় না (সেখানে আগের মতো শুধু পত্রের হিস্ট্রি
+     * এন্ট্রি লেখা হয়)।
+     */
+    fun submitOnBackIfNeeded(): Boolean {
+        val st = _state.value
+        if (!st.isQuizActive || st.showResult) return false
+        if (!hasAnyAnswer()) return false
+        submitQuiz()
+        return true
+    }
+
+    /** দেওয়া উত্তর আছে কি না — MCQ (সব পেজ মিলিয়ে + On Submission-এ জমানো
+     *  উত্তর) বা লিখিত খসড়া। শূন্য উত্তর থাকলে ব্যাক-সাবমিট নয়, সাধারণ ব্যাক। */
+    private fun hasAnyAnswer(): Boolean {
+        val st = _state.value
+        val full = applyPendingInMemory(resolveFullQuestions(), st.pendingMcqSelections)
+        if (full.any { it.answerState !is AnswerState.Unanswered }) return true
+        return st.writtenDrafts.any { it.value.isNotBlank() }
+    }
+
     fun recordUnsubmittedPaperResult() {
         val qmt = _state.value.activeQBankMt
         val st = _state.value
@@ -3032,9 +3070,13 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun maybeAutoSubmitOnLastAnswer(answeredLocalIdx: Int) {
         val st = _state.value
-        if (!st.isQuizActive || st.showResult) return
+        if (!st.isQuizActive || st.showResult || submittingQuiz) return
         if (answeredLocalIdx != st.questions.size - 1) return
-        if (st.totalQuestions > (st.currentPage + 1) * PAGE_SIZE) return
+        // ── FIX (মালিকের রিপোর্ট 2026-12-12): QBank-এ সব প্রশ্ন একবারেই লোড হয় —
+        // "পরের পেজ" নেই, তাই totalQuestions > PAGE_SIZE হলেও অটো-সাবমিট আটকানো
+        // যাবে না। আগের শর্তে ৫০-এর বেশি প্রশ্নের পত্রের টেস্টে শেষ প্রশ্নের উত্তর
+        // দিলেও অটো-সাবমিট হতো না। ──
+        if (st.mode != StudyMode.QBANK && st.totalQuestions > (st.currentPage + 1) * PAGE_SIZE) return
         // বর্তমান পেজের উত্তর answerStore-এ জমা করো (নইলে পেজ করা টেস্টে শেষ
         // প্রশ্নটা হিসাবে "উত্তর-ছাড়া" দেখাত) — তারপর পুরো টেস্ট মিলিয়ে গোনো।
         snapshotAnswers()
@@ -3044,6 +3086,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
 
     fun submitQuiz() {
+        submittingQuiz = true
         timerJob?.cancel()
         _timerSecFlow.value = 0
 
@@ -3079,6 +3122,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val result = buildResultFromQuestions(resolveFullQuestions())
         val xp = result.xpEarned
         _state.update { it.copy(result = result, showResult = true, isQuizActive = false, timerSec = 0) }
+        submittingQuiz = false
 
         // ── "এখন টেস্ট দাও" (Mock Test) রেজাল্ট হিস্ট্রিতে জমা রাখো ──
         if (_state.value.navPath.subject == "Mock Test" && result.total > 0) {
