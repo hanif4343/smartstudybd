@@ -369,7 +369,7 @@ private fun StudyTopicCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    "🎬 $videoCountটি ভিডিও", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    "🎬 ${videoCount}টি ভিডিও", fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     fontFamily = NotoSansBengali, color = color
                 )
             }
