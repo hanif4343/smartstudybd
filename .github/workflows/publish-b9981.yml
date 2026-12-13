@@ -1,0 +1,42 @@
+name: Publish v1.3-b9981 from build 9981 artifact
+
+on:
+  push:
+    branches: [publish-v1.3-b9981]
+    paths: [".github/workflows/publish-b9981.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build 9981 artifact
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          run_id: 49166931056
+          name: SmartStudy-Debug-9981
+          path: artifact
+      - name: Prepare APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          find artifact -type f -print
+          APK="$(find artifact -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" SmartStudy-v1.3-b9981.apk
+          ls -lh SmartStudy-v1.3-b9981.apk
+      - name: Create prerelease v1.3-b9981
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3-b9981
+          name: Smart Study v1.3 (build 9981)
+          prerelease: true
+          body: |
+            Prerelease APK from build 9981.
+            Source commit: 8f7f7f9 (branch fix/qbank-index-shards)
+            Artifact: SmartStudy-Debug-9981 (run 49166931056)
+          files: SmartStudy-v1.3-b9981.apk
+          fail_on_unmatched_files: true
