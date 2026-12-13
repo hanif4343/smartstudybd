@@ -45,7 +45,7 @@ enum class BottomTab(val icon: String, val label: String) {
     STUDY(     "📖", "Study"),
     HISTORY(   "🕘", "History"),
     CHALLENGE( "⚔️", "চ্যালেঞ্জ"),
-    MENU(      "👤", "Menu")
+    MENU(      "☰", "Menu")
 }
 
 @Composable
@@ -158,6 +158,10 @@ fun MainScreen(
     // lazy-init হবে (নইলে অ্যাপ খুলতেই তিনটা তালিকাই একসাথে বানানো হতো)।
     LaunchedEffect(Unit) {
         quizViewModel.setMode(StudyMode.QUIZ)
+        // PERF: অ্যাপ খোলার ৩ সেকেন্ড পর (Home দেখানো শেষ হলে) QBank তালিকা
+        // ব্যাকগ্রাউন্ডে তৈরি রাখা — প্রথমবার QBank ট্যাবে গেলে অপেক্ষা নয়।
+        kotlinx.coroutines.delay(3000)
+        if (qbankViewModel.mode != StudyMode.QBANK) qbankViewModel.setMode(StudyMode.QBANK)
     }
 
     // ── FIX (QBank সংখ্যা পুরনো থাকা): bottom tab-এ QBank-এ ঢুকলেই
@@ -462,12 +466,12 @@ fun MainScreen(
     Scaffold(
         bottomBar = {
             NavigationBar {
-                // ব্যবহারকারীর নির্দেশ অনুযায়ী bottom nav-এ শুধু Home / Quiz / QBank / History।
-                // Study ও Menu ট্যাব enum-এ রয়ে গেছে — Home-এর মেনু/কার্ড থেকে সেখানে যাওয়া যায়।
-                val visibleTabs = listOf(BottomTab.HOME, BottomTab.QUIZ, BottomTab.QBANK, BottomTab.STUDY, BottomTab.HISTORY)
+                // মালিকের নির্দেশ (2026-12-14): History nav বদলে Menu nav —
+                // History এখন Menu-র ভেতরে। Bottom nav: Home/Quiz/QBank/Study/Menu
+                val visibleTabs = listOf(BottomTab.HOME, BottomTab.QUIZ, BottomTab.QBANK, BottomTab.STUDY, BottomTab.MENU)
                 visibleTabs.forEach { tab ->
                     NavigationBarItem(
-                        selected = currentTab == tab,
+                        selected = currentTab == tab || (tab == BottomTab.MENU && currentTab == BottomTab.HISTORY),
                         onClick  = {
                             if (tab in focusNudgeTabs && focusState.isEffectivelyActive()) {
                                 pendingFocusNudgeTab = tab
@@ -488,6 +492,10 @@ fun MainScreen(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.fillMaxSize()) {
                 OfflineBanner(visible = !isOnline)
+            // PERF: ট্যাব বদলালে আগের ট্যাবের scroll/state হারায় না —
+            // ফিরে এলে আগের জায়গা থেকেই শুরু, নতুন করে সাজানোর খরচ কম
+            val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            tabStateHolder.SaveableStateProvider(currentTab.name) {
             when (currentTab) {
                 BottomTab.HOME  -> HomeScreen(
                     isAdmin        = menuState.isAdmin,
@@ -645,6 +653,7 @@ fun MainScreen(
                     onBackToHome = { menuInitialPage = null; currentTab = BottomTab.HOME }
                 )
             }
+            } // SaveableStateProvider
             } // Box
         } // Column
     }

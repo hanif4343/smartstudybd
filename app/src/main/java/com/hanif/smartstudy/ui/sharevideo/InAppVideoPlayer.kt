@@ -3,6 +3,9 @@ package com.hanif.smartstudy.ui.sharevideo
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.content.Context
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -10,6 +13,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -59,9 +63,36 @@ private fun isFacebook(url: String): Boolean =
  *  User-Agent-এ Facebook share লিংকে redirect দেয় না, ফলে embed href-এ
  *  share লিংক গেলে Public Reel-এও "Video unavailable" দেখায়।
  *  facebookexternalhit UA-তে একই লিংক 302 দিয়ে /reel/<id>/ ঠিকানায় যায়। */
-private suspend fun resolveCanonical(url: String): String = withContext(Dispatchers.IO) {
+// Canonical URL ক্যাশ — share/fb.watch লিংক প্রতিবার নেটওয়ার্কে resolve করতে
+// গিয়ে ভিডিও লোড ধীর হতো। ID স্থায়ী, তাই একবার বের হলে সেভ করে রাখা হয়
+// (memory + SharedPreferences), পরের বার সাথে সাথে পাওয়া যায়।
+private val canonicalMemCache = mutableMapOf<String, String>()
+
+private fun canonicalPrefs(context: Context?) =
+    context?.applicationContext?.getSharedPreferences("fb_canonical_cache", Context.MODE_PRIVATE)
+
+private suspend fun resolveCanonical(url: String, context: Context? = null): String = withContext(Dispatchers.IO) {
     val direct = normalizeFb(url)
     if (direct.contains("/reel/") || direct.contains("watch/?v=")) return@withContext direct
+    synchronized(canonicalMemCache) { canonicalMemCache[url] }?.let { return@withContext it }
+    canonicalPrefs(context)?.getString(url, null)?.let {
+        synchronized(canonicalMemCache) { canonicalMemCache[url] = it }
+        return@withContext it
+    }
+    val resolved = resolveCanonicalNetwork(url, direct)
+    if (resolved.contains("watch/?v=")) {
+        synchronized(canonicalMemCache) { canonicalMemCache[url] = resolved }
+        canonicalPrefs(context)?.edit()?.putString(url, resolved)?.apply()
+    }
+    resolved
+}
+
+/** পরের ভিডিও আগেই তৈরি রাখা — swipe করলে canonical resolve-এর অপেক্ষা নয়। */
+suspend fun prewarmVideoUrl(url: String, context: Context) {
+    if (isFacebook(url)) runCatching { resolveCanonical(url, context) }
+}
+
+private suspend fun resolveCanonicalNetwork(url: String, direct: String): String = withContext(Dispatchers.IO) {
     val uas = listOf(
         "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
         "TelegramBot (like TwitterBot)"
@@ -107,19 +138,18 @@ private fun normalizeFb(u: String): String {
     return s.substringBefore("?").substringBefore("#")
 }
 
-/** Embed HTML — plugins/video.php সরাসরি main frame-এ লোড করলে Facebook 403 দেয়,
- *  তাই অফিসিয়াল পদ্ধতিতে iframe-এর ভেতরে বসাতে হয়। */
-private suspend fun embedHtmlFor(url: String): String? {
-    val src: String = when {
-        youtubeId(url) != null ->
-            "https://www.youtube-nocookie.com/embed/${youtubeId(url)}?rel=0&playsinline=1&autoplay=1"
-        isFacebook(url) -> {
-            val href = URLEncoder.encode(resolveCanonical(url), "UTF-8")
-            "https://www.facebook.com/plugins/video.php?height=960&href=$href&show_text=false&width=540&t=0&autoplay=true"
-        }
-        else -> return null
-    }
-    return """
+/** Embed HTML।
+ *  Facebook: JS SDK পদ্ধতি (fb-video + data-autoplay) — plugins/video.php
+ *  iframe-এ Facebook মোবাইলে autoplay দেয় না ("Not applied on mobile"),
+ *  তাই আগের autoplay=true প্যারামিটারে ভিডিও চলত না, প্লে বাটন দেখাত।
+ *  SDK-তে xfbml.ready থেকে player instance পাওয়া যায়: play() + unmute()
+ *  ডাকা যায়, startedPlaying ইভেন্টে চলছে কিনা জানা যায়। SDK কোনো কারণে
+ *  না এলে ৬ সেকেন্ড পর পুরনো iframe embed-এ ফিরে যায় (fallback)।
+ *  YouTube: youtube-nocookie embed, autoplay=1। */
+private suspend fun embedHtmlFor(url: String, context: Context? = null): String? {
+    youtubeId(url)?.let { id ->
+        val src = "https://www.youtube-nocookie.com/embed/$id?rel=0&playsinline=1&autoplay=1"
+        return """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body{margin:0;padding:0;background:#000;height:100%}
@@ -127,19 +157,71 @@ private suspend fun embedHtmlFor(url: String): String? {
         <body><iframe src="$src" allowfullscreen="true"
           allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen"
           scrolling="no" frameborder="0"></iframe></body></html>
+        """.trimIndent()
+    }
+    if (!isFacebook(url)) return null
+    val href = resolveCanonical(url, context)
+    val hrefEnc = URLEncoder.encode(href, "UTF-8")
+    return """
+        <!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+        .fb-video,.fb-video iframe{width:100%!important;height:100%!important}
+        iframe{border:none;width:100%;height:100%;display:block}</style></head>
+        <body>
+        <div id="fb-root"></div>
+        <div class="fb-video" data-href="$href" data-width="auto" data-height="auto"
+             data-show-text="false" data-autoplay="true" data-allowfullscreen="true"></div>
+        <script>
+        window.__ssPlaying=false; window.__ssReady=false; window.__ssPlayer=null;
+        window.fbAsyncInit=function(){
+          FB.init({xfbml:true, version:'v19.0'});
+          FB.Event.subscribe('xfbml.ready',function(msg){
+            if(msg.type==='video'){
+              window.__ssReady=true; window.__ssPlayer=msg.instance;
+              msg.instance.subscribe('startedPlaying',function(){
+                window.__ssPlaying=true;
+                try{msg.instance.unmute();}catch(e){}
+              });
+              msg.instance.subscribe('paused',function(){window.__ssPlaying=false;});
+              try{msg.instance.play();}catch(e){}
+            }
+          });
+        };
+        window.__ssPlay=function(){
+          if(window.__ssPlayer){try{window.__ssPlayer.play();window.__ssPlayer.unmute();}catch(e){}}
+        };
+        window.__ssPause=function(){
+          if(window.__ssPlayer){try{window.__ssPlayer.pause();}catch(e){}}
+        };
+        setTimeout(function(){
+          if(!window.__ssReady){
+            document.body.innerHTML='<iframe src="https://www.facebook.com/plugins/video.php?height=960&href=$hrefEnc&show_text=false&width=540&t=0&autoplay=true" allowfullscreen="true" allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen" scrolling="no" frameborder="0"></iframe>';
+          }
+        },6000);
+        </script>
+        <script async defer crossorigin="anonymous"
+          src="https://connect.facebook.net/en_US/sdk.js"></script>
+        </body></html>
     """.trimIndent()
 }
 
 /** Embed WebView — প্লেয়ার ও Share ফর্মের প্রিভিউ দুটোতেই ব্যবহার হয়।
- *  onWebViewReady দিয়ে বাইরে থেকে ভিউটা ধরা যায় (PixelCopy কভার ধরার জন্য)। */
+ *  onWebViewReady দিয়ে বাইরে থেকে ভিউটা ধরা যায় (PixelCopy কভার ধরার জন্য)।
+ *  active=false হলে (pager-এর পাশের পেজ, preload) ভিডিও pause থাকে;
+ *  active হলেই play। Facebook-এ SDK play() কাজ না করলে শেষ উপায় হিসেবে
+ *  একবার মাঝখানে synthetic tap (প্লে বাটনে) — চলছে জানা গেলে tap হয় না,
+ *  তাই চলমান ভিডিও pause হয়ে যাওয়ার ঝুঁকি নেই। */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun VideoEmbedView(
     url: String,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     onWebViewReady: (WebView) -> Unit = {},
     onFailed: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var embedHtml by remember(url) { mutableStateOf<String?>(null) }
     var resolving by remember(url) { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -147,9 +229,41 @@ fun VideoEmbedView(
         onDispose { webViewRef?.destroy(); webViewRef = null }
     }
     LaunchedEffect(url) {
-        embedHtml = embedHtmlFor(url)
+        embedHtml = embedHtmlFor(url, context)
         resolving = false
         if (embedHtml == null) onFailed()
+    }
+    // active বদলালে play/pause + autoplay watchdog (শুধু Facebook)
+    LaunchedEffect(active, embedHtml) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (embedHtml == null) return@LaunchedEffect
+        if (!active) {
+            wv.evaluateJavascript("window.__ssPause&&window.__ssPause()", null)
+            return@LaunchedEffect
+        }
+        if (!isFacebook(url)) return@LaunchedEffect
+        var tapped = false
+        // ২০ সেকেন্ড পর্যন্ত দেখো: SDK play() বারবার চেষ্টা, ৫ সেকেন্ডে না চললে
+        // একবার center tap (fallback iframe-এর প্লে বাটন), চললেই থামো।
+        for (i in 0 until 20) {
+            kotlinx.coroutines.delay(1000)
+            if (webViewRef !== wv) break
+            var playing = false
+            val latch = java.util.concurrent.CountDownLatch(1)
+            wv.evaluateJavascript(
+                "(function(){if(window.__ssPlaying)return 'playing';" +
+                "if(window.__ssPlay)window.__ssPlay();return 'waiting';})()"
+            ) { result -> playing = result?.contains("playing") == true; latch.countDown() }
+            withContext(Dispatchers.IO) { latch.await(900, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (playing) break
+            if (!tapped && i >= 4 && wv.width > 0 && wv.height > 0) {
+                tapped = true
+                val x = wv.width / 2f; val y = wv.height / 2f
+                val down = SystemClock.uptimeMillis()
+                wv.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+                wv.dispatchTouchEvent(MotionEvent.obtain(down, down + 80, MotionEvent.ACTION_UP, x, y, 0))
+            }
+        }
     }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         when {
@@ -168,6 +282,9 @@ fun VideoEmbedView(
                         )
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        // player JS/CSS/poster HTTP cache-এ থাকবে — পরের বার দ্রুত
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
@@ -228,18 +345,6 @@ fun InAppVideoPlayer(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // ── ভিডিও পুরো স্ক্রিন ──
         when {
-            !active -> Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text("▶", color = Color.White, fontSize = 52.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    title.ifBlank { "শিক্ষকের ভিডিও" }, color = Color.White,
-                    fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 3
-                )
-            }
             failed -> Column(
                 Modifier.fillMaxSize().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,6 +369,7 @@ fun InAppVideoPlayer(
             else -> VideoEmbedView(
                 url = url,
                 modifier = Modifier.fillMaxSize(),
+                active = active,
                 onWebViewReady = { wv ->
                     webViewRef = wv
                     val client = object : WebChromeClient() {
@@ -281,7 +387,7 @@ fun InAppVideoPlayer(
         }
 
         // ── উপরে ভাসমান বার (gradient-সহ, status bar-এর নিচে) ──
-        Row(
+        if (active) Row(
             Modifier.fillMaxWidth().align(Alignment.TopCenter)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
                 .statusBarsPadding()

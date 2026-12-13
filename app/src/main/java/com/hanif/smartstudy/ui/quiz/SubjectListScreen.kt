@@ -3354,15 +3354,22 @@ private fun TopicGridCard(
         return
     }
     val accent = quizTopicPalette[(serialNo - 1).coerceAtLeast(0).mod(quizTopicPalette.size)]
+    // FIX (2026-12-14): কার্ড ভাঙা দেখাত — স্বচ্ছ হালকা রঙে ছায়া/ফ্রেম আলাদা
+    // দেখাত, নাম ১/২ লাইন হলে পাশাপাশি কার্ডের উচ্চতা মিলত না, progress বার
+    // একদম নিচের কিনারায় কেটে যেত। এখন: নির্দিষ্ট উচ্চতা, solid সাদা কার্ড,
+    // নামের জায়গা নির্দিষ্ট, সব ভেতরে padding-সহ।
     Card(
-        modifier  = modifier.fillMaxWidth().heightIn(min = 104.dp)
+        modifier  = modifier.fillMaxWidth().height(152.dp)
             .then(if (!reorderEnabled) Modifier.clickable { onClick() } else Modifier),
         shape     = RoundedCornerShape(18.dp),
-        colors    = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.08f)),
-        elevation = CardDefaults.cardElevation(2.dp),
+        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(1.dp),
         border    = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxSize().background(accent.copy(alpha = 0.07f)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
@@ -3382,7 +3389,9 @@ private fun TopicGridCard(
             }
             Text(st.name, fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 18.sp)
+                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 18.sp,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.height(36.dp))
             if (status != null && status != StudyTopicStatus.NOT_STARTED) {
                 Text("${status.emoji} ${status.label}", fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     color = status.color, fontFamily = NotoSansBengali, maxLines = 1,

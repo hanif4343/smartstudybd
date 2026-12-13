@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -105,6 +106,8 @@ fun StudyVideoScreen(
     var newSubject by remember { mutableStateOf("") }
     var newTopic by remember { mutableStateOf("") }
     var playingIndex by remember { mutableStateOf<Int?>(null) }
+    // কার্ডে ✕ নেই (মালিকের নির্দেশ) — মুছতে কার্ড long-press, তারপর নিশ্চিতকরণ
+    var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
     val subjects = state.subjects
     val topics = selectedSubject?.let { state.topicsBySubject[it] } ?: emptyList()
@@ -118,13 +121,25 @@ fun StudyVideoScreen(
         val pagerState = rememberPagerState(
             initialPage = startIndex.coerceIn(0, videos.lastIndex)
         ) { videos.size }
-        VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+        // পরের/আগের ভিডিও আগেই preload (pause অবস্থায়) — swipe করলেই চলবে,
+        // লোডের অপেক্ষা নয়। canonical URL-ও ব্যাকগ্রাউন্ডে তৈরি রাখা হয়।
+        val pagerContext = LocalContext.current
+        LaunchedEffect(pagerState.settledPage, videos) {
+            val i = pagerState.settledPage
+            listOf(i + 1, i - 1, i + 2).forEach { j ->
+                videos.getOrNull(j)?.let { prewarmVideoUrl(it.url, pagerContext) }
+            }
+        }
+        VerticalPager(
+            state = pagerState, modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1
+        ) { page ->
             val v = videos[page]
+            // Study থেকে দেখার সময় cover setting আসবে না — কভার শুধু
+            // Share/সেভ স্ক্রিনে বসানো যায় (মালিকের নির্দেশ 2026-12-14)
             InAppVideoPlayer(
                 title = v.title.ifBlank { v.topicName }, url = v.url,
                 onClose = { playingIndex = null; vm.refresh() },
-                coverId = v.id,
-                onCoverCaptured = { path -> vm.updateVideoCover(v.id, path) },
                 active = page == pagerState.settledPage,
                 pageLabel = if (videos.size > 1) "${page + 1} / ${videos.size}  ⬆" else null
             )
@@ -133,6 +148,22 @@ fun StudyVideoScreen(
     }
 
     BackHandler(enabled = selectedTopic != null || selectedSubject != null) { vm.back() }
+
+    pendingDelete?.let { (label, action) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("মুছে ফেলবেন?", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) },
+            text = { Text("\"$label\" মুছে ফেলা হবে।", fontFamily = NotoSansBengali) },
+            confirmButton = {
+                TextButton(onClick = { action(); pendingDelete = null }) {
+                    Text("মুছুন", color = Color(0xFFDC2626), fontFamily = NotoSansBengali)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("না", fontFamily = NotoSansBengali) }
+            }
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         // ── গ্র্যাডিয়েন্ট হেডার ──
@@ -213,7 +244,7 @@ fun StudyVideoScreen(
                                     StudyTopicCard(
                                         topic = topic, videoCount = count, color = color,
                                         onClick = { vm.selectTopic(topic) },
-                                        onDelete = { vm.deleteTopic(selectedSubject!!, topic) }
+                                        onDelete = { pendingDelete = topic to { vm.deleteTopic(selectedSubject!!, topic) } }
                                     )
                                 }
                             }
@@ -251,7 +282,7 @@ fun StudyVideoScreen(
                                         subject = subject,
                                         subtitle = "$topicCount টপিক · $videoCount ভিডিও",
                                         onClick = { vm.selectSubject(subject) },
-                                        onDelete = { vm.deleteSubject(subject) }
+                                        onDelete = { pendingDelete = subject to { vm.deleteSubject(subject) } }
                                     )
                                 }
                             }
@@ -294,6 +325,7 @@ private fun StudyEmptyCard(text: String) {
 }
 
 /** বিষয়ের রঙিন কার্ড — Quiz-এর subject কার্ডের ধাঁচে আইকন-বৃত্ত + নাম + সংখ্যা। */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StudySubjectCard(
     subject: String, subtitle: String,
@@ -304,14 +336,10 @@ private fun StudySubjectCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.10f)),
         border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().height(118.dp).clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().height(118.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onDelete)
     ) {
         Box(Modifier.fillMaxSize()) {
-            Text(
-                "✕", fontSize = 12.sp, color = color, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape)
-                    .clickable { onDelete() }.padding(horizontal = 8.dp, vertical = 5.dp)
-            )
             Column(
                 Modifier.fillMaxSize().padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -339,6 +367,7 @@ private fun StudySubjectCard(
 }
 
 /** টপিকের রঙিন কার্ড — বামে রঙিন পট্টি, 🎯 আইকন, ভিডিও সংখ্যার ব্যাজ। */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StudyTopicCard(
     topic: String, videoCount: Int, color: Color,
@@ -349,7 +378,8 @@ private fun StudyTopicCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.30f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth().height(96.dp).clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().height(96.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onDelete)
     ) {
         Row(Modifier.fillMaxSize()) {
             Box(
@@ -373,12 +403,6 @@ private fun StudyTopicCard(
                     fontFamily = NotoSansBengali, color = color
                 )
             }
-            Text(
-                "✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(CircleShape).clickable { onDelete() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
         }
     }
 }

@@ -78,6 +78,7 @@ fun MenuScreen(
             "profile"     -> MenuNav.PROFILE
             "studybuddy"  -> MenuNav.STUDY_BUDDY
             "testhistory" -> MenuNav.TEST_HISTORY
+            "history"     -> MenuNav.HISTORY
             "routine"     -> MenuNav.ROUTINE
             "wrongreview" -> MenuNav.WRONG_REVIEW
             "settings"    -> MenuNav.SETTINGS
@@ -141,6 +142,11 @@ fun MenuScreen(
                 onBack        = { screen = MenuNav.MAIN },
                 quizViewModel = quizViewModel
             )
+            // History — আগে bottom nav-এ ছিল, এখন Menu-র ভেতরে (2026-12-14)
+            MenuNav.HISTORY -> com.hanif.smartstudy.ui.history.HistoryScreen(
+                quizViewModel  = quizViewModel,
+                onOpenMenuPage = { page -> screen = if (page == "history") MenuNav.HISTORY else MenuNav.MAIN }
+            )
         }
     }
 
@@ -164,7 +170,7 @@ fun MenuScreen(
     }
 }
 
-enum class MenuNav { MAIN, PROFILE, STATS, SETTINGS, BOOKMARKS, LEADERBOARD, ADMIN, PRIVACY, STUDY_BUDDY, TEST_HISTORY, ROUTINE, WRONG_REVIEW }
+enum class MenuNav { MAIN, PROFILE, STATS, SETTINGS, BOOKMARKS, LEADERBOARD, ADMIN, PRIVACY, STUDY_BUDDY, TEST_HISTORY, ROUTINE, WRONG_REVIEW, HISTORY }
 
 // ─────────────────────────────────────────────────────────────
 //  Routine / Wrong Review — Home থেকে সরাসরি open হওয়ার জন্য dedicated screen
@@ -301,7 +307,7 @@ fun MainMenuScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("👤 আমার প্রোফাইল", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold) }
+                title = { Text("☰ Menu", fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold) }
             )
         }
     ) { padding ->
@@ -379,6 +385,7 @@ fun MainMenuScreen(
 
             // ── Menu items ──
             MenuGroup("📊 তথ্য") {
+                MenuRow("🕘 History",      "টেস্টের ইতিহাস ও সব কার্যক্রম", Icons.Default.History, tint = Color(0xFF4F46E5)) { onNavigate(MenuNav.HISTORY) }
                 MenuRow("📈 পরিসংখ্যান",   "সঠিক/ভুল, XP ইতিহাস",  Icons.Default.BarChart)     { onNavigate(MenuNav.STATS) }
                 MenuRow("⭐ সংরক্ষিত",      "bookmark করা প্রশ্ন",   Icons.Default.Bookmark)     { onNavigate(MenuNav.BOOKMARKS) }
                 MenuRow("🏆 লিডারবোর্ড",   "শীর্ষ শিক্ষার্থীরা",   Icons.Default.Leaderboard)  { onNavigate(MenuNav.LEADERBOARD) }
@@ -435,12 +442,16 @@ fun UserProfileCard(
     val user = state.user
     Card(
         onClick   = onClick,
-        shape     = RoundedCornerShape(16.dp),
-        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+        shape     = RoundedCornerShape(20.dp),
+        colors    = CardDefaults.cardColors(containerColor = Color.Transparent),
         modifier  = Modifier.fillMaxWidth()
     ) {
         Row(
-            Modifier.padding(16.dp),
+            Modifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color(0xFF4F46E5), Color(0xFF0891B2))
+                )
+            ).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Avatar
@@ -448,7 +459,7 @@ fun UserProfileCard(
                 Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onPrimary.copy(0.2f)),
+                    .background(Color.White.copy(0.2f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!user?.picture.isNullOrBlank()) {
@@ -463,7 +474,7 @@ fun UserProfileCard(
                         (user?.name?.firstOrNull()?.toString() ?: "?").uppercase(),
                         fontSize   = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        color      = MaterialTheme.colorScheme.onPrimary
+                        color      = Color.White
                     )
                 }
             }
@@ -473,26 +484,26 @@ fun UserProfileCard(
                     user?.displayName() ?: "ব্যবহারকারী",
                     fontSize   = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color      = MaterialTheme.colorScheme.onPrimary,
+                    color      = Color.White,
                     fontFamily = NotoSansBengali
                 )
                 Text(
                     user?.phone ?: "",
                     fontSize   = 12.sp,
-                    color      = MaterialTheme.colorScheme.onPrimary.copy(0.75f),
+                    color      = Color.White.copy(0.75f),
                     fontFamily = NotoSansBengali
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "XP: ${user?.xp ?: 0}  •  ${user?.userType ?: "Student"}",
                     fontSize   = 11.sp,
-                    color      = MaterialTheme.colorScheme.onPrimary.copy(0.65f),
+                    color      = Color.White.copy(0.65f),
                     fontFamily = NotoSansBengali
                 )
             }
             Icon(
                 Icons.Default.Edit, null,
-                tint = MaterialTheme.colorScheme.onPrimary.copy(0.7f),
+                tint = Color.White.copy(0.7f),
                 modifier = Modifier.size(20.dp)
             )
         }

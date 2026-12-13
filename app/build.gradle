@@ -73,7 +73,11 @@ android {
 
     buildTypes {
         debug {
-            debuggable true
+            // PERF (2026-12-14): ফোনে চলা APK-টা এই debug build-ই (test branch)।
+            // debuggable=true থাকলে Android runtime অনেক ধীর চলে (nav বদলাতে
+            // ২-৩ সেকেন্ডের বড় কারণ)। ফোনে debug করার দরকার নেই বলে false —
+            // signing একই, install/update আগের মতোই চলবে।
+            debuggable false
             signingConfig signingConfigs.release
         }
         release {
