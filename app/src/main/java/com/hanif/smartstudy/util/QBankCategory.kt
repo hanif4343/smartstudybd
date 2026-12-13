@@ -54,6 +54,10 @@ object QBankCategory {
 
     private val NAMED = listOf("বিসিএস", "প্রাথমিক", "নিবন্ধন", "ব্যাংক")
 
+    // PERF: Regex একবারই compile — আগে norm()-এর প্রতি ডাকে নতুন Regex
+    // তৈরি হতো, QBank ক্যাটাগরি ম্যাচিংয়ে দশ-হাজারো compile main thread-এ
+    private val INVISIBLE_REGEX = Regex("[\u200B-\u200D\uFEFF]")
+
     /** বাংলা বানানের রূপভেদ এক করা: য়-এর দুই রূপ (য় / য+়), সহকারি/সহকারী, অদৃশ্য অক্ষর */
     private fun norm(name: String): String = name.trim().lowercase()
         // য়/ড়/ঢ়-এর precomposed রূপকে decomposed রূপে এনে কোডের লিটারালের সাথে মেলাও
@@ -62,7 +66,7 @@ object QBankCategory {
         .replace("\u09DC", "\u09A1\u09BC")
         .replace("\u09DD", "\u09A2\u09BC")
         .replace("সহকারি", "সহকারী")
-        .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+        .replace(INVISIBLE_REGEX, "")
 
     fun nameMatches(name: String, category: String): Boolean {
         val nm = norm(name)

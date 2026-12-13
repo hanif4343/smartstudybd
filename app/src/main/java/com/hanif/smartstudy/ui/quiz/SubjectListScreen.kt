@@ -1037,8 +1037,19 @@ fun SubjectListScreen(
     val qbankGridStyle = com.hanif.smartstudy.util.QBankViewStyle.isGrid(selectedExamCategory)   // লিস্ট/গ্রিড — এই ক্যাটাগরির নিজস্ব পছন্দ
     // ── ক্যাটাগরি-ফিল্টার ক্রম-সাজানোর সময়ও প্রযোজ্য (শুধু সিলেক্টেড ক্যাটাগরির কার্ড দেখা যায়);
     // ▲▼ ও সিরিয়াল-ম্যানেজার নিচে গ্লোবাল লিস্টের সাথে ম্যাপ করা হয়, তাই অন্য ক্যাটাগরির ক্রম নষ্ট হয় না ──
-    val categorySubjects = if (showQBankFilterBar)
-        subjects.filter { examCategoryMatches(it, selectedExamCategory) } else subjects
+    // PERF: প্রতি recomposition-এ ক্যাটাগরি ম্যাচিং নয় — ইনপুট বদলালেই হিসাব
+    val categorySubjects = remember(subjects, selectedExamCategory, showQBankFilterBar) {
+        if (showQBankFilterBar)
+            subjects.filter { examCategoryMatches(it, selectedExamCategory) } else subjects
+    }
+    // PERF: ৮ ক্যাটাগরির কার্ডের সংখ্যা একবারে হিসাব (আগে প্রতি কার্ডে
+    // পুরো subjects ফিল্টার হতো প্রতি recomposition-এ)
+    val categoryCounts = remember(subjects) {
+        com.hanif.smartstudy.util.QBankCategory.ALL.associateWith { cat ->
+            val posts = subjects.filter { examCategoryMatches(it, cat) }
+            posts.sumOf { qbankPaperCount(it, 0) } to posts.sumOf { qbankPaperCount(it, 1) }
+        }
+    }
     // ── সাজানো (sort): প্রতিটা ক্যাটাগরির পছন্দ আলাদা ও স্থায়ী (QBankSortStore)। ১৬-২০ গ্রেডে
     // পদবী/প্রতিষ্ঠান/সাল মোডেরও আলাদা পছন্দ। অ্যাডমিন ক্রম-ঠিক-করার মোডে সবসময় আসল ক্রম ──
     val sortCtx = androidx.compose.ui.platform.LocalContext.current
@@ -1246,11 +1257,11 @@ fun SubjectListScreen(
                 ) {
                     rowCats.forEach { cat ->
                         Box(Modifier.weight(1f)) {
-                            val catPosts = subjects.filter { examCategoryMatches(it, cat) }
+                            val catCounts = categoryCounts[cat] ?: (0 to 0)
                             QBankCategoryCard(
                                 category = cat,
-                                mcqPapers = catPosts.sumOf { qbankPaperCount(it, 0) },
-                                writtenPapers = catPosts.sumOf { qbankPaperCount(it, 1) },
+                                mcqPapers = catCounts.first,
+                                writtenPapers = catCounts.second,
                                 onClick = {
                                     com.hanif.smartstudy.util.QBankCategory.selected = cat
                                     com.hanif.smartstudy.util.QBankTypeScope.part = null
