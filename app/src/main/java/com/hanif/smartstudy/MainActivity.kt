@@ -235,7 +235,13 @@ class MainActivity : ComponentActivity() {
                         pendingSharedText.value?.let { shared ->
                             com.hanif.smartstudy.ui.sharevideo.ShareVideoScreen(
                                 sharedText = shared,
-                                onDone = { pendingSharedText.value = null }
+                                onDone = { pendingSharedText.value = null },
+                                // সেভ শেষ — যেখান থেকে Share এসেছিল (Facebook) সেখানেই ফেরত;
+                                // অ্যাপ বন্ধ না করে task পেছনে পাঠানো হয়
+                                onSaved = {
+                                    pendingSharedText.value = null
+                                    moveTaskToBack(true)
+                                }
                             )
                         }
 

@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,7 +99,7 @@ private fun clampOffset(
     return Offset(off.x.coerceIn(-maxX, maxX), off.y.coerceIn(-maxY, maxY))
 }
 
-/** ক্রপ এডিটর — ফুল-স্ক্রিন।
+/** ক্রপ এডিটর — পপআপে (ভিডিও/সেভ স্ক্রিনের উপরেই ভাসে, আলাদা স্ক্রিনে যেতে হয় না)।
  *  tempPath: captureCoverFrameTemp দিয়ে ধরা ছবি।
  *  নিশ্চিত হলে বাছা অংশটুকু কেটে আসল কভার ফাইলে সেভ করে onConfirm(আসল পথ) ডাকে;
  *  বাতিল হলে temp মুছে onCancel ডাকে — আগের কভার যেমন ছিল তেমন থাকে। */
@@ -132,7 +134,16 @@ fun CoverCropEditor(
         onCancel()
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Dialog(
+        onDismissRequest = { cancel() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Black,
+        shadowElevation = 12.dp,
+        modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.84f)
+    ) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -259,4 +270,5 @@ fun CoverCropEditor(
             }
         }
     }
+}
 }

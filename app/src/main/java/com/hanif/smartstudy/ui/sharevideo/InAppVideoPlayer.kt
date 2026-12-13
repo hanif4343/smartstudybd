@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -111,10 +112,10 @@ private fun normalizeFb(u: String): String {
 private suspend fun embedHtmlFor(url: String): String? {
     val src: String = when {
         youtubeId(url) != null ->
-            "https://www.youtube-nocookie.com/embed/${youtubeId(url)}?rel=0&playsinline=1"
+            "https://www.youtube-nocookie.com/embed/${youtubeId(url)}?rel=0&playsinline=1&autoplay=1"
         isFacebook(url) -> {
             val href = URLEncoder.encode(resolveCanonical(url), "UTF-8")
-            "https://www.facebook.com/plugins/video.php?height=960&href=$href&show_text=false&width=540&t=0"
+            "https://www.facebook.com/plugins/video.php?height=960&href=$href&show_text=false&width=540&t=0&autoplay=true"
         }
         else -> return null
     }
@@ -190,13 +191,23 @@ fun VideoEmbedView(
     }
 }
 
+/**
+ * ফুলস্ক্রিন প্লেয়ার — ঢুকলেই অটো-প্লে (embed-এ autoplay প্যারামিটার +
+ * mediaPlaybackRequiresUserGesture=false)। টপ বার ও কভার বাটন ভিডিওর
+ * উপরেই ভাসে (overlay), ভিডিও পুরো স্ক্রিন জুড়ে।
+ * active=false হলে (Reels pager-এ পাশের পেজ) WebView বসে না — শুধু
+ * প্লেসহোল্ডার; এতে একসাথে দুটো ভিডিওর শব্দ বাজে না, swipe থামলেই
+ * সেই পেজ active হয়ে অটো-প্লে শুরু করে।
+ */
 @Composable
 fun InAppVideoPlayer(
     title: String,
     url: String,
     onClose: () -> Unit,
     coverId: String? = null,
-    onCoverCaptured: ((String) -> Unit)? = null
+    onCoverCaptured: ((String) -> Unit)? = null,
+    active: Boolean = true,
+    pageLabel: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -207,7 +218,7 @@ fun InAppVideoPlayer(
     var capturing by remember { mutableStateOf(false) }
     var cropTempPath by remember { mutableStateOf<String?>(null) }
 
-    BackHandler {
+    BackHandler(enabled = active) {
         if (cropTempPath != null) {
             cropTempPath?.let { runCatching { File(it).delete() } }
             cropTempPath = null
@@ -215,111 +226,131 @@ fun InAppVideoPlayer(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Column(Modifier.fillMaxSize()) {
-            // উপরে শুধু ফিরুন, নাম, কোণায় ছোট Facebook বাটন
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // ── ভিডিও পুরো স্ক্রিন ──
+        when {
+            !active -> Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                TextButton(onClick = onClose) { Text("← ফিরুন", color = Color.White) }
+                Text("▶", color = Color.White, fontSize = 52.sp)
+                Spacer(Modifier.height(12.dp))
                 Text(
                     title.ifBlank { "শিক্ষকের ভিডিও" }, color = Color.White,
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
-                    modifier = Modifier.weight(1f)
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 3
                 )
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape)
-                        .background(Color(0xFF1877F2)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        },
-                        contentPadding = PaddingValues(0.dp)
-                    ) { Text("f", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-                }
             }
-
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                if (failed) {
-                    Column(
-                        Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            "এই ভিডিওটি অ্যাপের ভেতরে চালানো যাচ্ছে না।",
-                            color = Color.White, fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "ভিডিওটি Public না হলে Facebook embed-এ চালাতে দেয় না।",
-                            color = Color.LightGray, fontSize = 13.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Button(onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }) { Text("Facebook-এ খুলুন") }
+            failed -> Column(
+                Modifier.fillMaxSize().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    "এই ভিডিওটি অ্যাপের ভেতরে চালানো যাচ্ছে না।",
+                    color = Color.White, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "ভিডিওটি Public না হলে Facebook embed-এ চালাতে দেয় না।",
+                    color = Color.LightGray, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     }
-                } else {
-                    // ফুলস্ক্রিন custom view সামলাতে WebChromeClient বসানো হয় factory-তে নয়,
-                    // তাই embed ভিউয়ের উপরেই client জুড়ে দেওয়া হয় ready হলে
-                    VideoEmbedView(
-                        url = url,
-                        modifier = Modifier.fillMaxSize(),
-                        onWebViewReady = { wv ->
-                            webViewRef = wv
-                            val client = object : WebChromeClient() {
-                                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                    fullscreenView = view
-                                    (view?.parent as? ViewGroup)?.removeView(view)
-                                }
-                                override fun onHideCustomView() { fullscreenView = null }
-                            }
-                            chromeClient = client
-                            wv.webChromeClient = client
-                        },
-                        onFailed = { failed = true }
-                    )
-                }
+                }) { Text("Facebook-এ খুলুন") }
             }
+            else -> VideoEmbedView(
+                url = url,
+                modifier = Modifier.fillMaxSize(),
+                onWebViewReady = { wv ->
+                    webViewRef = wv
+                    val client = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            fullscreenView = view
+                            (view?.parent as? ViewGroup)?.removeView(view)
+                        }
+                        override fun onHideCustomView() { fullscreenView = null }
+                    }
+                    chromeClient = client
+                    wv.webChromeClient = client
+                },
+                onFailed = { failed = true }
+            )
+        }
 
-            // নিচে শুধু কভার ধরার বাটন (থাকলে)
-            if (onCoverCaptured != null && coverId != null && !failed) {
-                Button(
-                    enabled = !capturing,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+        // ── উপরে ভাসমান বার (gradient-সহ, status bar-এর নিচে) ──
+        Row(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onClose) { Text("← ফিরুন", color = Color.White) }
+            Text(
+                title.ifBlank { "শিক্ষকের ভিডিও" }, color = Color.White,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            if (pageLabel != null) {
+                Text(
+                    pageLabel, color = Color.White, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF1877F2)),
+                contentAlignment = Alignment.Center
+            ) {
+                TextButton(
                     onClick = {
-                        val activity = context.findActivity()
-                        val wv = webViewRef
-                        if (activity == null || wv == null) return@Button
-                        capturing = true
-                        scope.launch {
-                            val path = captureCoverFrameTemp(activity, wv, coverId)
-                            capturing = false
-                            if (path != null) {
-                                cropTempPath = path
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "ফ্রেম ধরা যায়নি — ভিডিও pause করে আবার চেষ্টা করুন",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
+                    contentPadding = PaddingValues(0.dp)
+                ) { Text("f", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+            }
+        }
+
+        // ── নিচে ভাসমান কভার বাটন (থাকলে) ──
+        if (active && onCoverCaptured != null && coverId != null && !failed) {
+            Button(
+                enabled = !capturing,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                onClick = {
+                    val activity = context.findActivity()
+                    val wv = webViewRef
+                    if (activity == null || wv == null) return@Button
+                    capturing = true
+                    scope.launch {
+                        val path = captureCoverFrameTemp(activity, wv, coverId)
+                        capturing = false
+                        if (path != null) {
+                            cropTempPath = path
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "ফ্রেম ধরা যায়নি — ভিডিও pause করে আবার চেষ্টা করুন",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
-                ) {
-                    Text(
-                        if (capturing) "ধরা হচ্ছে…" else "📸 এই ফ্রেমটা কভার করো",
-                        color = Color.White, fontWeight = FontWeight.Bold
-                    )
                 }
+            ) {
+                Text(
+                    if (capturing) "ধরা হচ্ছে…" else "📸 এই ফ্রেমটা কভার করো",
+                    color = Color.White, fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -339,7 +370,7 @@ fun InAppVideoPlayer(
             )
         }
 
-        // ক্রপ এডিটর — ফ্রেম ধরার পর সরাসরি সেভ না করে এখানে ঠিক করা হয়
+        // কভার সিলেক্ট — পপআপে (আলাদা স্ক্রিনে নয়)
         if (cropTempPath != null && coverId != null && onCoverCaptured != null) {
             val temp = cropTempPath!!
             CoverCropEditor(

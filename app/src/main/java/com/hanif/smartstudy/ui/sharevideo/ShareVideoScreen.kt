@@ -9,6 +9,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -79,18 +83,28 @@ private fun NewBadge() {
     ) { Text("নতুন", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
 }
 
+private val studyPalette = listOf(
+    Color(0xFF2563EB), Color(0xFF059669), Color(0xFF7C3AED), Color(0xFFD97706),
+    Color(0xFF0891B2), Color(0xFFDB2777), Color(0xFF4F46E5), Color(0xFF16A34A)
+)
+
+/**
+ * Study সেকশন — Quiz/QBank-এর মতো রঙিন স্মার্ট ডিজাইন:
+ * গ্র্যাডিয়েন্ট হেডার, বিষয় ৩-কলাম রঙিন কার্ড-গ্রিড, টপিক ২-কলাম কার্ড।
+ * ভিডিওতে ঢুকলে ফুলস্ক্রিন অটো-প্লে; একই টপিকের পরের ভিডিওতে যেতে
+ * Reels-এর মতো swipe up (VerticalPager) — নিচ থেকে পরেরটা আসে।
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun StudyVideoScreen(
     vm: StudyVideoViewModel = viewModel()
 ) {
-    // ── NAV-FIX: ভিডিও/বিষয়/টপিক এখন VM-এ একবার লোড হয় (একটাই state update) —
-    // ট্যাবে ঢুকলেই আবার DataStore+Gson নয়; বেছে-নেওয়া বিষয়/টপিকও ট্যাব বদলে টিকে থাকে ──
     val state by vm.state.collectAsState()
     val selectedSubject by vm.selectedSubject.collectAsState()
     val selectedTopic by vm.selectedTopic.collectAsState()
     var newSubject by remember { mutableStateOf("") }
     var newTopic by remember { mutableStateOf("") }
-    var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+    var playingIndex by remember { mutableStateOf<Int?>(null) }
 
     val subjects = state.subjects
     val topics = selectedSubject?.let { state.topicsBySubject[it] } ?: emptyList()
@@ -98,55 +112,119 @@ fun StudyVideoScreen(
         state.allVideos.filter { it.subjectName == selectedSubject && it.topicName == selectedTopic }
     else emptyList()
 
-    playing?.let { v ->
-        InAppVideoPlayer(
-            title = v.title.ifBlank { v.topicName }, url = v.url,
-            onClose = { playing = null; vm.refresh() },
-            coverId = v.id,
-            onCoverCaptured = { path -> vm.updateVideoCover(v.id, path) }
-        )
+    // ── Reels-ধাঁচের ফুলস্ক্রিন প্লেয়ার: swipe up = পরের ভিডিও ──
+    val startIndex = playingIndex
+    if (startIndex != null && videos.isNotEmpty()) {
+        val pagerState = rememberPagerState(
+            initialPage = startIndex.coerceIn(0, videos.lastIndex)
+        ) { videos.size }
+        VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val v = videos[page]
+            InAppVideoPlayer(
+                title = v.title.ifBlank { v.topicName }, url = v.url,
+                onClose = { playingIndex = null; vm.refresh() },
+                coverId = v.id,
+                onCoverCaptured = { path -> vm.updateVideoCover(v.id, path) },
+                active = page == pagerState.settledPage,
+                pageLabel = if (videos.size > 1) "${page + 1} / ${videos.size}  ⬆" else null
+            )
+        }
         return
     }
 
     BackHandler(enabled = selectedTopic != null || selectedSubject != null) { vm.back() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(
-            when {
-                selectedTopic != null -> "🎬 $selectedSubject › $selectedTopic"
-                selectedSubject != null -> "📖 $selectedSubject"
-                else -> "📖 Study — শিক্ষকের ভিডিও"
-            },
-            fontSize = 20.sp, fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(14.dp))
-
-        when {
-            selectedTopic != null -> {
-                if (videos.isEmpty()) Text("এই টপিকে এখনো ভিডিও নেই।")
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(videos) { v -> VideoCard(v, onPlay = { playing = v }, onDelete = {
-                        vm.deleteVideo(v.id)
-                    }) }
-                }
-            }
-            selectedSubject != null -> {
-                if (topics.isEmpty()) Text("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
-                LazyColumn(Modifier.weight(1f)) {
-                    items(topics) { topic ->
-                        ListItem(
-                            headlineContent = { Text(topic) },
-                            trailingContent = {
-                                TextButton(onClick = {
-                                    vm.deleteTopic(selectedSubject!!, topic)
-                                }) { Text("মুছুন") }
+    Column(Modifier.fillMaxSize()) {
+        // ── গ্র্যাডিয়েন্ট হেডার ──
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF0891B2))))
+                .padding(18.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedSubject != null) {
+                        Text(
+                            "←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .clickable { vm.back() }
+                                .padding(horizontal = 11.dp, vertical = 4.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                selectedTopic != null -> "🎬 $selectedTopic"
+                                selectedSubject != null -> "📖 $selectedSubject"
+                                else -> "📖 Study — শিক্ষকের ভিডিও"
                             },
-                            modifier = Modifier.clickable { vm.selectTopic(topic) }
+                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                            fontFamily = NotoSansBengali, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            when {
+                                selectedTopic != null ->
+                                    "$selectedSubject · ${videos.size}টি ভিডিও · ভিডিওতে ঢুকে swipe up করলেই পরেরটা"
+                                selectedSubject != null -> "${topics.size}টি টপিক বাছুন"
+                                else -> "${subjects.size}টি বিষয় · ${state.allVideos.size}টি ভিডিও সেভ করা আছে"
+                            },
+                            color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                            fontFamily = NotoSansBengali, maxLines = 2
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+        }
+
+        when {
+            selectedTopic != null -> {
+                if (videos.isEmpty()) StudyEmptyCard("এই টপিকে এখনো ভিডিও নেই।\nFacebook থেকে ভিডিও Share করে এখানে সেভ করুন।")
+                LazyColumn(
+                    Modifier.weight(1f).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(videos.withIndex().toList()) { (idx, v) ->
+                        VideoCard(v, onPlay = { playingIndex = idx }, onDelete = { vm.deleteVideo(v.id) })
+                    }
+                }
+            }
+            selectedSubject != null -> {
+                if (topics.isEmpty()) StudyEmptyCard("এই বিষয়ে এখনো টপিক নেই — নিচে যোগ করুন।")
+                LazyColumn(
+                    Modifier.weight(1f).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(topics.chunked(2)) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { topic ->
+                                val count = state.allVideos.count {
+                                    it.subjectName == selectedSubject && it.topicName == topic
+                                }
+                                val color = studyPalette[
+                                    (topics.indexOf(topic)).mod(studyPalette.size)
+                                ]
+                                Box(Modifier.weight(1f)) {
+                                    StudyTopicCard(
+                                        topic = topic, videoCount = count, color = color,
+                                        onClick = { vm.selectTopic(topic) },
+                                        onDelete = { vm.deleteTopic(selectedSubject!!, topic) }
+                                    )
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(newTopic, { newTopic = it }, label = { Text("নতুন টপিক") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f), singleLine = true)
@@ -157,22 +235,34 @@ fun StudyVideoScreen(
                 }
             }
             else -> {
-                if (subjects.isEmpty()) Text("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।")
-                LazyColumn(Modifier.weight(1f)) {
-                    items(subjects) { subject ->
-                        ListItem(
-                            headlineContent = { Text(subject, fontWeight = FontWeight.Bold) },
-                            trailingContent = {
-                                TextButton(onClick = {
-                                    vm.deleteSubject(subject)
-                                }) { Text("মুছুন") }
-                            },
-                            modifier = Modifier.clickable { vm.selectSubject(subject) }
-                        )
+                if (subjects.isEmpty()) StudyEmptyCard("এখনো কোনো বিষয় নেই — নিচে প্রথম বিষয় যোগ করুন।\nঅথবা Facebook থেকে ভিডিও Share করুন।")
+                LazyColumn(
+                    Modifier.weight(1f).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(subjects.chunked(3)) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { subject ->
+                                val topicCount = state.topicsBySubject[subject]?.size ?: 0
+                                val videoCount = state.allVideos.count { it.subjectName == subject }
+                                Box(Modifier.weight(1f)) {
+                                    StudySubjectCard(
+                                        subject = subject,
+                                        subtitle = "$topicCount টপিক · $videoCount ভিডিও",
+                                        onClick = { vm.selectSubject(subject) },
+                                        onDelete = { vm.deleteSubject(subject) }
+                                    )
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(newSubject, { newSubject = it }, label = { Text("নতুন বিষয়") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f), singleLine = true)
@@ -182,6 +272,113 @@ fun StudyVideoScreen(
                     }, modifier = Modifier.padding(top = 8.dp)) { Text("যোগ করুন") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StudyEmptyCard(text: String) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text, fontSize = 14.sp, fontFamily = NotoSansBengali,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(18.dp)
+        )
+    }
+}
+
+/** বিষয়ের রঙিন কার্ড — Quiz-এর subject কার্ডের ধাঁচে আইকন-বৃত্ত + নাম + সংখ্যা। */
+@Composable
+private fun StudySubjectCard(
+    subject: String, subtitle: String,
+    onClick: () -> Unit, onDelete: () -> Unit
+) {
+    val (icon, color) = subjectStyle(subject)
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.10f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().height(118.dp).clickable { onClick() }
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Text(
+                "✕", fontSize = 12.sp, color = color, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape)
+                    .clickable { onDelete() }.padding(horizontal = 8.dp, vertical = 5.dp)
+            )
+            Column(
+                Modifier.fillMaxSize().padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.65f)))),
+                    contentAlignment = Alignment.Center
+                ) { Text(icon, fontSize = 21.sp) }
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    subject, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                    fontFamily = NotoSansBengali, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    subtitle, fontSize = 10.sp, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** টপিকের রঙিন কার্ড — বামে রঙিন পট্টি, 🎯 আইকন, ভিডিও সংখ্যার ব্যাজ। */
+@Composable
+private fun StudyTopicCard(
+    topic: String, videoCount: Int, color: Color,
+    onClick: () -> Unit, onDelete: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.30f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth().height(96.dp).clickable { onClick() }
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.width(6.dp).fillMaxHeight()
+                    .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.55f))))
+            )
+            Column(
+                Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text("🎯", fontSize = 17.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    topic, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                    fontFamily = NotoSansBengali, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "🎬 $videoCountটি ভিডিও", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = NotoSansBengali, color = color
+                )
+            }
+            Text(
+                "✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).clickable { onDelete() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
         }
     }
 }
@@ -304,50 +501,142 @@ private fun PrettyDropdown(
 }
 
 
-/** চিপ-গ্রিড পিকার — লম্বা লিস্টের বদলে এক নজরে সব, কম স্ক্রল। */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * ৩-কলাম গ্রিড পিকার — বিষয়/টপিক রঙিন কার্ডে, এক নজরে সব।
+ * Share ফর্মে ধাপে ধাপে: প্রথমে শুধু বিষয়, বিষয় বাছলে শুধু সেই
+ * বিষয় + তার নিচে তার টপিক (সব একসাথে নয়)।
+ */
 @Composable
-private fun ChipPicker(
-    label: String, items: List<String>, selected: String?,
-    createLabel: String, emptyText: String, maxHeightDp: Int = 240,
+private fun GridPicker3(
+    label: String, items: List<String>,
+    createLabel: String, emptyText: String,
     onPick: (String) -> Unit, onCreate: () -> Unit
 ) {
-    Card(shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                if (selected != null) Text("✓ $selected", fontSize = 12.sp,
-                    color = Color(0xFF16A34A), fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                fontFamily = NotoSansBengali)
             Spacer(Modifier.height(10.dp))
             if (items.isEmpty()) {
-                Text(emptyText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(emptyText, fontSize = 13.sp, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Box(Modifier.heightIn(max = maxHeightDp.dp).verticalScroll(rememberScrollState())) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items.forEach { item ->
-                            val isSel = item == selected
+                items.chunked(3).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { item ->
                             val (icon, color) = subjectStyle(item)
-                            Box(
-                                Modifier.clip(RoundedCornerShape(50))
-                                    .background(if (isSel) color else MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, if (isSel) color else color.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                    .clickable { onPick(item) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text("$icon $item", fontSize = 13.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface)
+                            Box(Modifier.weight(1f)) {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = color.copy(alpha = 0.12f)
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp, color.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().height(72.dp)
+                                        .clickable { onPick(item) }
+                                ) {
+                                    Column(
+                                        Modifier.fillMaxSize().padding(6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(icon, fontSize = 19.sp)
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            item, fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NotoSansBengali,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
                             }
                         }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onCreate) { Text(createLabel, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onCreate) {
+                Text(createLabel, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+            }
+        }
+    }
+}
+
+/** বাছাই করা বিষয় — শুধু এটাই দেখা যায়, পাশে "বদলান"। */
+@Composable
+private fun SelectedSubjectCard(subject: String, onChange: () -> Unit) {
+    val (icon, color) = subjectStyle(subject)
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = color),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(icon, fontSize = 24.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("বিষয়", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f),
+                    fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold)
+                Text(subject, fontSize = 18.sp, color = Color.White,
+                    fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                "বদলান", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color,
+                fontFamily = NotoSansBengali,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                    .clickable { onChange() }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+/** বাছাই করা টপিক — শুধু এটাই দেখা যায়, পাশে "বদলান"। */
+@Composable
+private fun SelectedTopicCard(topic: String, onChange: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF059669)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("🎯", fontSize = 24.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("টপিক", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f),
+                    fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold)
+                Text(topic, fontSize = 18.sp, color = Color.White,
+                    fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                "বদলান", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                color = Color(0xFF047857), fontFamily = NotoSansBengali,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                    .clickable { onChange() }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            )
         }
     }
 }
@@ -358,7 +647,7 @@ private fun ChipPicker(
  *  নাম ঐচ্ছিক (ছবিই পরিচয়)। বিষয়/টপিক সার্ভারের তালিকা থেকে ড্রপডাউনে। */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
+fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit = onDone) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val url = remember(sharedText) {
@@ -419,7 +708,8 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
         !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize()) {
+        // status bar-এর সাথে লেগে/ঢাকা নয় — proper top inset + একটু বাড়তি জায়গা
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 6.dp)) {
             // Sticky হেডার — স্ক্রল করলেও সেভ বাটনের লাইন উপরে আটকে থাকবে
             Row(
                 Modifier.fillMaxWidth()
@@ -447,7 +737,8 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                                 coverPath = coverPath
                             ))
                             saving = false
-                            onDone()
+                            Toast.makeText(context, "ভিডিও সেভ হয়েছে ✅", Toast.LENGTH_SHORT).show()
+                            onSaved()
                         }
                     }
                 ) { Text(if (saving) "সেভ হচ্ছে…" else "সেভ করুন", color = Color.White, fontWeight = FontWeight.Bold) }
@@ -555,50 +846,76 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
 
-            if (!creatingSubject) {
-                ChipPicker(
-                    label = "📚 বিষয় বাছুন", items = subjects, selected = selectedSubject,
-                    createLabel = "+ নতুন বিষয় তৈরি করুন",
-                    emptyText = "বিষয়ের তালিকা আসছে…",
-                    onPick = { selectedSubject = it; selectedTopic = null; creatingTopic = false },
-                    onCreate = { creatingSubject = true }
-                )
-            } else {
-                Text("নতুন বিষয়", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = newSubject, onValueChange = { newSubject = it },
-                    label = { Text("নতুন বিষয়ের নাম") }, shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                if (subjects.isNotEmpty()) TextButton(onClick = { creatingSubject = false }) {
-                    Text("তালিকা থেকে বাছুন")
+            // ── ধাপ ১: প্রথমে শুধু বিষয়ের তালিকা (৩-কলাম গ্রিড) ──
+            // ── ধাপ ২: বিষয় বাছলে শুধু সেই বিষয় + নিচে তার টপিক (৩-কলাম) ──
+            // ── ধাপ ৩: টপিক বাছলে শুধু বাছাই করা বিষয় ও টপিক ──
+            when {
+                creatingSubject -> {
+                    Text("নতুন বিষয়", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        fontFamily = NotoSansBengali)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = newSubject, onValueChange = { newSubject = it },
+                        label = { Text("নতুন বিষয়ের নাম") }, shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
+                    if (subjects.isNotEmpty()) TextButton(onClick = { creatingSubject = false }) {
+                        Text("তালিকা থেকে বাছুন")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("টপিক", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        fontFamily = NotoSansBengali)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = newTopic, onValueChange = { newTopic = it },
+                        label = { Text("টপিকের নাম") }, shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
                 }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            if (creatingSubject || creatingTopic) {
-                Text("টপিক", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = newTopic, onValueChange = { newTopic = it },
-                    label = { Text(if (creatingSubject) "টপিকের নাম" else "নতুন টপিকের নাম") },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                if (!creatingSubject) TextButton(onClick = { creatingTopic = false }) {
-                    Text("তালিকা থেকে বাছুন")
+                selectedSubject == null -> {
+                    GridPicker3(
+                        label = "📚 ১. বিষয় বাছুন", items = subjects,
+                        createLabel = "+ নতুন বিষয় তৈরি করুন",
+                        emptyText = "বিষয়ের তালিকা আসছে…",
+                        onPick = { selectedSubject = it; selectedTopic = null; creatingTopic = false },
+                        onCreate = { creatingSubject = true }
+                    )
                 }
-            } else {
-                ChipPicker(
-                    label = "🎯 টপিক বাছুন",
-                    items = selectedSubject?.let { topicsBySubject[it].orEmpty() } ?: emptyList(),
-                    selected = selectedTopic,
-                    createLabel = "+ নতুন টপিক তৈরি করুন",
-                    emptyText = if (selectedSubject == null) "আগে উপরে বিষয় বাছুন" else "এই বিষয়ে টপিক নেই — নতুন তৈরি করুন",
-                    onPick = { selectedTopic = it },
-                    onCreate = { creatingTopic = true }
-                )
+                else -> {
+                    SelectedSubjectCard(selectedSubject!!) {
+                        selectedSubject = null; selectedTopic = null; creatingTopic = false
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    when {
+                        creatingTopic -> {
+                            Text("নতুন টপিক", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                fontFamily = NotoSansBengali)
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = newTopic, onValueChange = { newTopic = it },
+                                label = { Text("নতুন টপিকের নাম") },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(), singleLine = true
+                            )
+                            TextButton(onClick = { creatingTopic = false }) {
+                                Text("তালিকা থেকে বাছুন")
+                            }
+                        }
+                        selectedTopic == null -> {
+                            GridPicker3(
+                                label = "🎯 ২. টপিক বাছুন",
+                                items = topicsBySubject[selectedSubject].orEmpty(),
+                                createLabel = "+ নতুন টপিক তৈরি করুন",
+                                emptyText = "এই বিষয়ে টপিক নেই — নতুন তৈরি করুন",
+                                onPick = { selectedTopic = it },
+                                onCreate = { creatingTopic = true }
+                            )
+                        }
+                        else -> {
+                            SelectedTopicCard(selectedTopic!!) { selectedTopic = null }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(20.dp))
             if (!canSave) Text(

@@ -3284,6 +3284,37 @@ fun SubTopicListScreen(
     }
 }
 
+/** Quiz টপিকের রঙ — সিরিয়াল অনুযায়ী ঘুরে ঘুরে, যাতে পাশাপাশি কার্ড আলাদা রঙের হয়। */
+private val quizTopicPalette = listOf(
+    Color(0xFF2563EB), Color(0xFF059669), Color(0xFF7C3AED), Color(0xFFD97706),
+    Color(0xFF0891B2), Color(0xFFDB2777), Color(0xFF4F46E5), Color(0xFF16A34A)
+)
+
+private fun quizTopicIcon(name: String): String = when {
+    name.contains("সন্ধি") || name.contains("সমাস") || name.contains("কারক") ||
+        name.contains("ব্যাকরণ") || name.contains("শব্দ") -> "📝"
+    name.contains("সাহিত্য") || name.contains("কবি") || name.contains("লেখক") ||
+        name.contains("উপন্যাস") || name.contains("নাটক") -> "📚"
+    name.contains("grammar", true) || name.contains("tense", true) ||
+        name.contains("verb", true) || name.contains("preposition", true) ||
+        name.contains("sentence", true) -> "🔤"
+    name.contains("vocabulary", true) || name.contains("synonym", true) ||
+        name.contains("antonym", true) || name.contains("spelling", true) -> "🗂️"
+    name.contains("শতকরা") || name.contains("লাভ") || name.contains("সুদ") ||
+        name.contains("অনুপাত") -> "🧮"
+    name.contains("জ্যামিতি") || name.contains("ত্রিভুজ") || name.contains("বৃত্ত") ||
+        name.contains("ক্ষেত্রফল") -> "📐"
+    name.contains("বীজগণিত") || name.contains("সমীকরণ") || name.contains("মান নির্ণয়") -> "➗"
+    name.contains("সংখ্যা") || name.contains("ভগ্নাংশ") || name.contains("গসাগু") ||
+        name.contains("লসাগু") -> "🔢"
+    name.contains("বাংলাদেশ") -> "🇧🇩"
+    name.contains("আন্তর্জাতিক") || name.contains("বিশ্ব") -> "🌍"
+    name.contains("কম্পিউটার") || name.contains("computer", true) ||
+        name.contains("ict", true) -> "💻"
+    name.contains("বিজ্ঞান") -> "🔬"
+    else -> "🎯"
+}
+
 @Composable
 private fun TopicGridCard(
     st : SubTopicEntry,
@@ -3301,32 +3332,57 @@ private fun TopicGridCard(
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     if (st.isModelTest) {
         Card(
-            modifier  = modifier.fillMaxWidth().heightIn(min = 92.dp).clickable { onClick() },
-            shape     = RoundedCornerShape(14.dp),
-            colors    = CardDefaults.cardColors(containerColor = Color(0xFF059669).copy(alpha = 0.10f)),
-            elevation = CardDefaults.cardElevation(1.dp)
+            modifier  = modifier.fillMaxWidth().heightIn(min = 104.dp).clickable { onClick() },
+            shape     = RoundedCornerShape(18.dp),
+            colors    = CardDefaults.cardColors(containerColor = Color.Transparent),
+            elevation = CardDefaults.cardElevation(2.dp)
         ) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("🏆", fontSize = 18.sp)
-                Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold, color = Color(0xFF059669), fontFamily = NotoSansBengali, maxLines = 2)
-                Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 10.sp, color = mutedColor, fontFamily = NotoSansBengali)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 104.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF059669), Color(0xFF0D9488))))
+                    .padding(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("🏆", fontSize = 22.sp)
+                    Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold, color = Color.White, fontFamily = NotoSansBengali, maxLines = 2)
+                    Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.85f), fontFamily = NotoSansBengali)
+                }
             }
         }
         return
     }
+    val accent = quizTopicPalette[(serialNo - 1).coerceAtLeast(0).mod(quizTopicPalette.size)]
     Card(
-        modifier  = modifier.fillMaxWidth().heightIn(min = 92.dp)
+        modifier  = modifier.fillMaxWidth().heightIn(min = 104.dp)
             .then(if (!reorderEnabled) Modifier.clickable { onClick() } else Modifier),
-        shape     = RoundedCornerShape(14.dp),
-        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp),
-        border    = BorderStroke(1.dp, Indigo600.copy(alpha = 0.14f))
+        shape     = RoundedCornerShape(18.dp),
+        colors    = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.08f)),
+        elevation = CardDefaults.cardElevation(2.dp),
+        border    = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 15.sp)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.62f)))),
+                    contentAlignment = Alignment.Center
+                ) { Text(quizTopicIcon(st.name), fontSize = 18.sp) }
+                Spacer(Modifier.weight(1f))
+                if (serialNo > 0) {
+                    Text(
+                        bnDigits(serialNo), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                        color = accent, fontFamily = NotoSansBengali,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(st.name, fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 18.sp)
             if (status != null && status != StudyTopicStatus.NOT_STARTED) {
                 Text("${status.emoji} ${status.label}", fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     color = status.color, fontFamily = NotoSansBengali, maxLines = 1,
@@ -3334,15 +3390,23 @@ private fun TopicGridCard(
                         .background(status.color.copy(alpha = 0.12f))
                         .padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Text("${st.totalQ} প্রশ্ন · ${st.progressPct}% সম্পন্ন", fontSize = 10.sp,
-                color = mutedColor, fontFamily = NotoSansBengali, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "${bnDigits(st.totalQ)} প্রশ্ন", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    color = Color.White, fontFamily = NotoSansBengali,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                Text("${bnDigits(st.progressPct)}% সম্পন্ন", fontSize = 10.sp,
+                    color = mutedColor, fontFamily = NotoSansBengali, maxLines = 1)
+            }
             Box(
-                Modifier.fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                Modifier.fillMaxWidth().height(5.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(accent.copy(alpha = 0.15f))
             ) {
                 Box(
-                    Modifier.fillMaxWidth(st.progressPct / 100f).fillMaxHeight()
-                        .background(Color(0xFF22C55E))
+                    Modifier.fillMaxWidth((st.progressPct / 100f).coerceIn(0f, 1f)).fillMaxHeight()
+                        .background(Brush.horizontalGradient(listOf(accent, Color(0xFF22C55E))))
                 )
             }
             if (reviewPct != null) {
