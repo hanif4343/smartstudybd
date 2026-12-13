@@ -4,6 +4,9 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -299,11 +303,60 @@ private fun PrettyDropdown(
     }
 }
 
+
+/** চিপ-গ্রিড পিকার — লম্বা লিস্টের বদলে এক নজরে সব, কম স্ক্রল। */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChipPicker(
+    label: String, items: List<String>, selected: String?,
+    createLabel: String, emptyText: String, maxHeightDp: Int = 240,
+    onPick: (String) -> Unit, onCreate: () -> Unit
+) {
+    Card(shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                if (selected != null) Text("✓ $selected", fontSize = 12.sp,
+                    color = Color(0xFF16A34A), fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Spacer(Modifier.height(10.dp))
+            if (items.isEmpty()) {
+                Text(emptyText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Box(Modifier.heightIn(max = maxHeightDp.dp).verticalScroll(rememberScrollState())) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items.forEach { item ->
+                            val isSel = item == selected
+                            val (icon, color) = subjectStyle(item)
+                            Box(
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .background(if (isSel) color else MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, if (isSel) color else color.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .clickable { onPick(item) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text("$icon $item", fontSize = 13.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onCreate) { Text(createLabel, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
 /** Facebook থেকে Share করে আসা ভিডিও Study-তে সেভ করার স্ক্রিন।
  *  উপরে ভিডিও প্রিভিউ চলে — অংক স্পষ্ট জায়গায় pause করে
  *  "এই ফ্রেমটা কভার করো" ট্যাপ করলেই সেই ফ্রেম কার্ডের কভার।
  *  নাম ঐচ্ছিক (ছবিই পরিচয়)। বিষয়/টপিক সার্ভারের তালিকা থেকে ড্রপডাউনে। */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
     val context = LocalContext.current
@@ -366,8 +419,14 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
         !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize()) {
+            // Sticky হেডার — স্ক্রল করলেও সেভ বাটনের লাইন উপরে আটকে থাকবে
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDone) { Text("বাতিল") }
@@ -393,7 +452,11 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                     }
                 ) { Text(if (saving) "সেভ হচ্ছে…" else "সেভ করুন", color = Color.White, fontWeight = FontWeight.Bold) }
             }
-            Spacer(Modifier.height(14.dp))
+            HorizontalDivider()
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .imePadding().padding(16.dp)
+            ) {
 
             // ভিডিও প্রিভিউ — অংক স্পষ্ট জায়গায় pause করে ফ্রেম ধরুন
             Card(
@@ -401,7 +464,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(20.dp))) {
+                Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp))) {
                     VideoEmbedView(
                         url = url,
                         modifier = Modifier.fillMaxSize(),
@@ -471,12 +534,15 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
 
+            val titleBring = remember { BringIntoViewRequester() }
             OutlinedTextField(
                 value = title, onValueChange = { title = it },
                 label = { Text("ভিডিওর নাম (ঐচ্ছিক)") },
                 placeholder = { Text("খালি রাখলেও চলবে — ছবিই পরিচয়") },
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(), singleLine = true
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(titleBring)
+                    .onFocusChanged { if (it.isFocused) scope.launch { titleBring.bringIntoView() } },
+                singleLine = true
             )
             Spacer(Modifier.height(16.dp))
 
@@ -490,10 +556,10 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
             }
 
             if (!creatingSubject) {
-                PrettyDropdown(
-                    label = "বিষয় বাছুন", value = selectedSubject,
-                    placeholder = "বিষয় নির্বাচন করুন",
-                    items = subjects, createLabel = "+ নতুন বিষয় তৈরি করুন",
+                ChipPicker(
+                    label = "📚 বিষয় বাছুন", items = subjects, selected = selectedSubject,
+                    createLabel = "+ নতুন বিষয় তৈরি করুন",
+                    emptyText = "বিষয়ের তালিকা আসছে…",
                     onPick = { selectedSubject = it; selectedTopic = null; creatingTopic = false },
                     onCreate = { creatingSubject = true }
                 )
@@ -524,11 +590,12 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                     Text("তালিকা থেকে বাছুন")
                 }
             } else {
-                PrettyDropdown(
-                    label = "টপিক বাছুন", value = selectedTopic,
-                    placeholder = if (selectedSubject == null) "আগে বিষয় বাছুন" else "টপিক নির্বাচন করুন",
+                ChipPicker(
+                    label = "🎯 টপিক বাছুন",
                     items = selectedSubject?.let { topicsBySubject[it].orEmpty() } ?: emptyList(),
+                    selected = selectedTopic,
                     createLabel = "+ নতুন টপিক তৈরি করুন",
+                    emptyText = if (selectedSubject == null) "আগে উপরে বিষয় বাছুন" else "এই বিষয়ে টপিক নেই — নতুন তৈরি করুন",
                     onPick = { selectedTopic = it },
                     onCreate = { creatingTopic = true }
                 )
@@ -538,6 +605,8 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit) {
                 "বিষয় ও টপিক বাছলেই সেভ চালু হবে।",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(24.dp))
+            }
         }
     }
 
