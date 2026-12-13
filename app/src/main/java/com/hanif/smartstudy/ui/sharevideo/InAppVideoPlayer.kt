@@ -69,7 +69,7 @@ private fun isFacebook(url: String): Boolean =
 private val canonicalMemCache = mutableMapOf<String, String>()
 
 private fun canonicalPrefs(context: Context?) =
-    context?.applicationContext?.getSharedPreferences("fb_canonical_cache", Context.MODE_PRIVATE)
+    context?.applicationContext?.getSharedPreferences("fb_canonical_cache_v2", Context.MODE_PRIVATE)
 
 private suspend fun resolveCanonical(url: String, context: Context? = null): String = withContext(Dispatchers.IO) {
     val direct = normalizeFb(url)
@@ -99,28 +99,45 @@ private suspend fun resolveCanonicalNetwork(url: String, direct: String): String
     )
     for (ua in uas) {
         try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
-            conn.setRequestProperty("User-Agent", ua)
-            conn.setRequestProperty("Accept-Language", "en-US")
-            val fromFinal = normalizeFb(conn.url.toString())
-            if (fromFinal.contains("/reel/") || fromFinal.contains("watch/?v=")) {
-                conn.disconnect(); return@withContext fromFinal
+            var current = url
+            var conn: HttpURLConnection? = null
+            // Redirect নিজে অনুসরণ: conn.url পড়লেই নেটওয়ার্ক হয় না, তাই
+            // আগের কোডে share লিংকই থেকে যেত আর embed-এ "Video unavailable"
+            // আসত। Location header ধরে ধরে আসল /reel/<id> পর্যন্ত যাওয়া হয়।
+            for (hop in 0 until 6) {
+                val c = URL(current).openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 8000
+                c.readTimeout = 8000
+                c.setRequestProperty("User-Agent", ua)
+                c.setRequestProperty("Accept-Language", "en-US")
+                val code = c.responseCode
+                val loc = c.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    current = URL(URL(current), loc).toString()
+                    c.disconnect()
+                    val n = normalizeFb(current)
+                    if (n.contains("watch/?v=")) return@withContext n
+                    continue
+                }
+                conn = c
+                break
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+            val conn2 = conn ?: continue
+            val fromFinal = normalizeFb(current)
+            if (fromFinal.contains("watch/?v=")) {
+                conn2.disconnect(); return@withContext fromFinal
+            }
+            val body = conn2.inputStream.bufferedReader().use { it.readText() }
+            conn2.disconnect()
             val og = Regex("""property="og:url" content="([^"]+)"""").find(body)?.groupValues?.get(1)
                 ?: Regex("""rel="canonical" href="([^"]+)"""").find(body)?.groupValues?.get(1)
             if (og != null) {
                 val n = normalizeFb(og.replace("&amp;", "&"))
                 if (n.contains("/reel/") || n.contains("watch/?v=")) return@withContext n
             }
-            Regex("""/reel/(\d+)""").find(body)?.let {
-                // normalizeFb দিয়ে যাবে, যাতে রিল → watch/?v= ম্যাপিং এখানেও লাগে
-                return@withContext normalizeFb("https://www.facebook.com/reel/${it.groupValues[1]}/")
-            }
+            // পেজের প্রথম /reel/ ধরা হয় না — ওটা অন্য সুপারিশ করা রিল হতে পারে,
+            // ভুল ID cache-এ আটকে গেলে Public ভিডিওতেও unavailable দেখায়।
         } catch (e: Exception) { /* পরের UA চেষ্টা */ }
     }
     direct
@@ -152,26 +169,38 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null): String?
         return """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body{margin:0;padding:0;background:#000;height:100%}
+        <style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+        #wrap{height:100%;display:flex;align-items:center;justify-content:center}
+        #box{width:min(100vw,56.25vh);height:min(100vh,177.78vw)}
         iframe{border:none;width:100%;height:100%;display:block}</style></head>
-        <body><iframe src="$src" allowfullscreen="true"
+        <body><div id="wrap"><div id="box"><iframe src="$src" allowfullscreen="true"
           allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen"
-          scrolling="no" frameborder="0"></iframe></body></html>
+          scrolling="no" frameborder="0"></iframe></div></div></body></html>
         """.trimIndent()
     }
     if (!isFacebook(url)) return null
     val href = resolveCanonical(url, context)
     val hrefEnc = URLEncoder.encode(href, "UTF-8")
+    // বিকল্প রূপ: watch/?v= কাজ না করলে /reel/<id>/ দিয়ে আবার চেষ্টা
+    val vidId = Regex("""[?&]v=(\d+)""").find(href)?.groupValues?.get(1)
+    val altHref = if (vidId != null) "https://www.facebook.com/reel/$vidId/" else href
+    val altEnc = URLEncoder.encode(altHref, "UTF-8")
     return """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+        /* FB Reels-এর মতো: portrait বাক্স মাঝখানে; ভিডিও portrait না হলে
+           বাক্সের মাঝখানে বসবে, টেনে লম্বা হবে না */
+        #wrap{height:100%;display:flex;align-items:center;justify-content:center;background:#000}
+        #box{width:min(100vw,56.25vh);height:min(100vh,177.78vw);position:relative}
         .fb-video,.fb-video iframe{width:100%!important;height:100%!important}
         iframe{border:none;width:100%;height:100%;display:block}</style></head>
         <body>
         <div id="fb-root"></div>
-        <div class="fb-video" data-href="$href" data-width="auto" data-height="auto"
+        <div id="wrap"><div id="box">
+        <div class="fb-video" data-href="$href" data-width="540" data-height="960"
              data-show-text="false" data-autoplay="true" data-allowfullscreen="true"></div>
+        </div></div>
         <script>
         window.__ssPlaying=false; window.__ssReady=false; window.__ssPlayer=null;
         window.fbAsyncInit=function(){
@@ -194,11 +223,12 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null): String?
         window.__ssPause=function(){
           if(window.__ssPlayer){try{window.__ssPlayer.pause();}catch(e){}}
         };
-        setTimeout(function(){
-          if(!window.__ssReady){
-            document.body.innerHTML='<iframe src="https://www.facebook.com/plugins/video.php?height=960&href=$hrefEnc&show_text=false&width=540&t=0&autoplay=true" allowfullscreen="true" allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen" scrolling="no" frameborder="0"></iframe>';
-          }
-        },6000);
+        function iframeFallback(h){
+          document.getElementById('box').innerHTML='<iframe src="https://www.facebook.com/plugins/video.php?height=960&href='+h+'&show_text=false&width=540&t=0&autoplay=true" allowfullscreen="true" allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen" scrolling="no" frameborder="0"></iframe>';
+        }
+        setTimeout(function(){ if(!window.__ssReady) iframeFallback('$hrefEnc'); },6000);
+        // SDK তৈরি হলেও ভিডিও না চললে (unavailable) বিকল্প /reel/ রূপে চেষ্টা
+        setTimeout(function(){ if(!window.__ssPlaying) iframeFallback('$altEnc'); },9000);
         </script>
         <script async defer crossorigin="anonymous"
           src="https://connect.facebook.net/en_US/sdk.js"></script>
@@ -242,7 +272,7 @@ fun VideoEmbedView(
             return@LaunchedEffect
         }
         if (!isFacebook(url)) return@LaunchedEffect
-        var tapped = false
+        var tapCount = 0
         // ২০ সেকেন্ড পর্যন্ত দেখো: SDK play() বারবার চেষ্টা, ৫ সেকেন্ডে না চললে
         // একবার center tap (fallback iframe-এর প্লে বাটন), চললেই থামো।
         for (i in 0 until 20) {
@@ -256,8 +286,8 @@ fun VideoEmbedView(
             ) { result -> playing = result?.contains("playing") == true; latch.countDown() }
             withContext(Dispatchers.IO) { latch.await(900, java.util.concurrent.TimeUnit.MILLISECONDS) }
             if (playing) break
-            if (!tapped && i >= 4 && wv.width > 0 && wv.height > 0) {
-                tapped = true
+            if (tapCount < 2 && (i == 4 || i == 12) && wv.width > 0 && wv.height > 0) {
+                tapCount++
                 val x = wv.width / 2f; val y = wv.height / 2f
                 val down = SystemClock.uptimeMillis()
                 wv.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
