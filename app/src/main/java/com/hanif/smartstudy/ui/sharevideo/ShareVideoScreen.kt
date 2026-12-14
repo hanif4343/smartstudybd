@@ -124,8 +124,8 @@ fun StudyVideoScreen(
         // পরের/আগের ভিডিও আগেই preload (pause অবস্থায়) — swipe করলেই চলবে,
         // লোডের অপেক্ষা নয়। canonical URL-ও ব্যাকগ্রাউন্ডে তৈরি রাখা হয়।
         val pagerContext = LocalContext.current
-        LaunchedEffect(pagerState.settledPage, videos) {
-            val i = pagerState.settledPage
+        LaunchedEffect(pagerState.currentPage, videos) {
+            val i = pagerState.currentPage
             listOf(i + 1, i - 1, i + 2).forEach { j ->
                 videos.getOrNull(j)?.let { prewarmVideoUrl(it.url, pagerContext) }
             }
@@ -137,10 +137,19 @@ fun StudyVideoScreen(
             val v = videos[page]
             // Study থেকে দেখার সময় cover setting আসবে না — কভার শুধু
             // Share/সেভ স্ক্রিনে বসানো যায় (মালিকের নির্দেশ 2026-12-14)
+            val pagerCtx = LocalContext.current
+            val isAdmin = remember {
+                runCatching {
+                    com.hanif.smartstudy.util.SessionManager(pagerCtx)
+                        .getCurrentUser()?.isAdmin() == true
+                }.getOrDefault(false)
+            }
             InAppVideoPlayer(
                 title = v.title.ifBlank { v.topicName }, url = v.url,
                 onClose = { playingIndex = null; vm.refresh() },
-                active = page == pagerState.settledPage,
+                isAdmin = isAdmin,
+                onDeleteVideo = { vm.deleteVideo(v.id); playingIndex = null; vm.refresh() },
+                active = page == pagerState.currentPage,
                 pageLabel = if (videos.size > 1) "${page + 1} / ${videos.size}  ⬆" else null
             )
         }
@@ -220,7 +229,7 @@ fun StudyVideoScreen(
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
                     items(videos.withIndex().toList()) { (idx, v) ->
-                        VideoCard(v, onPlay = { playingIndex = idx }, onDelete = { vm.deleteVideo(v.id) })
+                        VideoCard(v, onPlay = { playingIndex = idx })
                     }
                 }
             }
@@ -411,8 +420,7 @@ private fun StudyTopicCard(
 @Composable
 private fun VideoCard(
     v: TeacherVideoStore.Video,
-    onPlay: () -> Unit,
-    onDelete: () -> Unit
+    onPlay: () -> Unit
 ) {
     var thumbnail by remember(v.url) { mutableStateOf<String?>(null) }
     LaunchedEffect(v.url) { if (v.coverPath.isBlank()) thumbnail = fetchThumbnail(v.url) }
@@ -454,7 +462,6 @@ private fun VideoCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
                     )
                 }
-                TextButton(onClick = onDelete) { Text("মুছুন") }
             }
         }
     }

@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -163,9 +165,9 @@ private fun normalizeFb(u: String): String {
  *  ডাকা যায়, startedPlaying ইভেন্টে চলছে কিনা জানা যায়। SDK কোনো কারণে
  *  না এলে ৬ সেকেন্ড পর পুরনো iframe embed-এ ফিরে যায় (fallback)।
  *  YouTube: youtube-nocookie embed, autoplay=1। */
-private suspend fun embedHtmlFor(url: String, context: Context? = null): String? {
+private suspend fun embedHtmlFor(url: String, context: Context? = null, startActive: Boolean = true): String? {
     youtubeId(url)?.let { id ->
-        val src = "https://www.youtube-nocookie.com/embed/$id?rel=0&playsinline=1&autoplay=1"
+        // YouTube IFrame API — play/pause/seek/unmute বাইরে থেকে (double-tap ±১০সে)
         return """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -173,62 +175,51 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null): String?
         #wrap{height:100%;display:flex;align-items:center;justify-content:center}
         #box{width:min(100vw,56.25vh);height:min(100vh,177.78vw)}
         iframe{border:none;width:100%;height:100%;display:block}</style></head>
-        <body><div id="wrap"><div id="box"><iframe src="$src" allowfullscreen="true"
-          allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen"
-          scrolling="no" frameborder="0"></iframe></div></div></body></html>
-        """.trimIndent()
-    }
-    if (!isFacebook(url)) return null
-    val href = resolveCanonical(url, context)
-    val hrefEnc = URLEncoder.encode(href, "UTF-8")
-    // বিকল্প রূপ: watch/?v= কাজ না করলে /reel/<id>/ দিয়ে আবার চেষ্টা
-    val vidId = Regex("""[?&]v=(\d+)""").find(href)?.groupValues?.get(1)
-    val altHref = if (vidId != null) "https://www.facebook.com/reel/$vidId/" else href
-    val altEnc = URLEncoder.encode(altHref, "UTF-8")
-    return """
-        <!DOCTYPE html><html><head>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
-        /* FB Reels-এর মতো: portrait বাক্স মাঝখানে; ভিডিও portrait না হলে
-           বাক্সের মাঝখানে বসবে, টেনে লম্বা হবে না */
-        #wrap{height:100%;display:flex;align-items:center;justify-content:center;background:#000}
-        #box{width:min(100vw,56.25vh);height:min(100vh,177.78vw);position:relative}
-        .fb-video,.fb-video iframe{width:100%!important;height:100%!important}
-        iframe{border:none;width:100%;height:100%;display:block}</style></head>
-        <body>
-        <div id="fb-root"></div>
-        <div id="wrap"><div id="box">
-        <div class="fb-video" data-href="$href" data-width="540" data-height="960"
-             data-show-text="false" data-autoplay="true" data-allowfullscreen="true"></div>
-        </div></div>
+        <body><div id="wrap"><div id="box"><div id="player"></div></div></div>
         <script>
         window.__ssPlaying=false; window.__ssReady=false; window.__ssPlayer=null;
+        window.__ssEverPlayed=false; window.__ssFallback=false;
+        if(typeof window.__ssWantPlay==='undefined')window.__ssWantPlay=$startActive;
         window.fbAsyncInit=function(){
           FB.init({xfbml:true, version:'v19.0'});
           FB.Event.subscribe('xfbml.ready',function(msg){
             if(msg.type==='video'){
               window.__ssReady=true; window.__ssPlayer=msg.instance;
               msg.instance.subscribe('startedPlaying',function(){
-                window.__ssPlaying=true;
+                window.__ssPlaying=true; window.__ssEverPlayed=true;
+                // শব্দ ডিফল্ট ON — কোনো ভিডিও mute থাকবে না
                 try{msg.instance.unmute();}catch(e){}
+                setTimeout(function(){try{msg.instance.unmute();}catch(e){}},600);
               });
               msg.instance.subscribe('paused',function(){window.__ssPlaying=false;});
-              try{msg.instance.play();}catch(e){}
+              // শেষ হলে Related reels/suggestions নয় — Reels-এর মতো আবার শুরু
+              msg.instance.subscribe('finishedPlaying',function(){
+                window.__ssPlaying=false;
+                if(window.__ssWantPlay){try{msg.instance.seek(0);msg.instance.unmute();msg.instance.play();}catch(e){}}
+              });
+              if(window.__ssWantPlay){try{msg.instance.unmute();msg.instance.play();}catch(e){}}
+              else{try{msg.instance.pause();}catch(e){}}
             }
           });
         };
-        window.__ssPlay=function(){
-          if(window.__ssPlayer){try{window.__ssPlayer.play();window.__ssPlayer.unmute();}catch(e){}}
-        };
-        window.__ssPause=function(){
-          if(window.__ssPlayer){try{window.__ssPlayer.pause();}catch(e){}}
-        };
+        window.__ssPlay=function(){window.__ssWantPlay=true;
+          if(window.__ssPlayer){try{window.__ssPlayer.unmute();window.__ssPlayer.play();}catch(e){}}};
+        window.__ssPause=function(){window.__ssWantPlay=false;
+          if(window.__ssPlayer){try{window.__ssPlayer.pause();}catch(e){}}};
+        window.__ssSeek=function(d){if(window.__ssPlayer){
+          try{var pos=window.__ssPlayer.getCurrentPosition()||0;
+          var dur=window.__ssPlayer.getDuration()||0;
+          var t=Math.max(0,dur>0?Math.min(dur-1,pos+d):pos+d);
+          window.__ssPlayer.seek(t);window.__ssPlay();return t;}catch(e){}}return -1;};
+        window.__ssState=function(){if(!window.__ssPlaying)return 'waiting';
+          try{return window.__ssPlayer.isMuted()?'playing-muted':'playing';}catch(e){return 'playing';}};
         function iframeFallback(h){
+          if(window.__ssFallback)return; window.__ssFallback=true;
           document.getElementById('box').innerHTML='<iframe src="https://www.facebook.com/plugins/video.php?height=960&href='+h+'&show_text=false&width=540&t=0&autoplay=true" allowfullscreen="true" allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen" scrolling="no" frameborder="0"></iframe>';
         }
-        setTimeout(function(){ if(!window.__ssReady) iframeFallback('$hrefEnc'); },6000);
-        // SDK তৈরি হলেও ভিডিও না চললে (unavailable) বিকল্প /reel/ রূপে চেষ্টা
-        setTimeout(function(){ if(!window.__ssPlaying) iframeFallback('$altEnc'); },9000);
+        // fallback শুধু active পেজে — preload পেজে শব্দ বাজবে না
+        setTimeout(function(){ if(!window.__ssReady&&window.__ssWantPlay) iframeFallback('$hrefEnc'); },6000);
+        setTimeout(function(){ if(!window.__ssEverPlayed&&window.__ssWantPlay&&!window.__ssFallback) iframeFallback('$altEnc'); },9000);
         </script>
         <script async defer crossorigin="anonymous"
           src="https://connect.facebook.net/en_US/sdk.js"></script>
@@ -249,6 +240,7 @@ fun VideoEmbedView(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     onWebViewReady: (WebView) -> Unit = {},
+    onPlayingChange: (Boolean) -> Unit = {},
     onFailed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -259,40 +251,49 @@ fun VideoEmbedView(
         onDispose { webViewRef?.destroy(); webViewRef = null }
     }
     LaunchedEffect(url) {
-        embedHtml = embedHtmlFor(url, context)
+        embedHtml = embedHtmlFor(url, context, startActive = active)
         resolving = false
         if (embedHtml == null) onFailed()
     }
-    // active বদলালে play/pause + autoplay watchdog (শুধু Facebook)
+    // active বদলালে সাথে সাথে play/pause (swipe-এর মাঝেই, settled হওয়ার
+    // অপেক্ষা নয় — আগেরটা pause, পরেরটা ভিডিও+শব্দ একসাথে শুরু)।
     LaunchedEffect(active, embedHtml) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (embedHtml == null) return@LaunchedEffect
         if (!active) {
-            wv.evaluateJavascript("window.__ssPause&&window.__ssPause()", null)
+            wv.evaluateJavascript("window.__ssWantPlay=false;window.__ssPause&&window.__ssPause()", null)
             return@LaunchedEffect
         }
-        if (!isFacebook(url)) return@LaunchedEffect
+        // দেরি না করে এখনই play + unmute
+        wv.evaluateJavascript("window.__ssWantPlay=true;window.__ssPlay&&window.__ssPlay()", null)
         var tapCount = 0
-        // ২০ সেকেন্ড পর্যন্ত দেখো: SDK play() বারবার চেষ্টা, ৫ সেকেন্ডে না চললে
-        // একবার center tap (fallback iframe-এর প্লে বাটন), চললেই থামো।
-        for (i in 0 until 20) {
-            kotlinx.coroutines.delay(1000)
+        // ~২৪ সেকেন্ড পর্যন্ত ৪০০ms পরপর: চলছে কিনা + mute থাকলে unmute।
+        // Facebook SDK play() কাজ না করলে শেষ উপায় center tap (fallback
+        // iframe-এর প্লে বাটন) — চলছে জানা গেলে tap হয় না।
+        for (i in 0 until 60) {
             if (webViewRef !== wv) break
-            var playing = false
+            var state = "waiting"
             val latch = java.util.concurrent.CountDownLatch(1)
             wv.evaluateJavascript(
-                "(function(){if(window.__ssPlaying)return 'playing';" +
+                "(function(){if(window.__ssState)return window.__ssState();" +
                 "if(window.__ssPlay)window.__ssPlay();return 'waiting';})()"
-            ) { result -> playing = result?.contains("playing") == true; latch.countDown() }
-            withContext(Dispatchers.IO) { latch.await(900, java.util.concurrent.TimeUnit.MILLISECONDS) }
-            if (playing) break
-            if (tapCount < 2 && (i == 4 || i == 12) && wv.width > 0 && wv.height > 0) {
+            ) { result -> state = result?.trim('"') ?: "waiting"; latch.countDown() }
+            withContext(Dispatchers.IO) { latch.await(350, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (state == "playing" || state == "playing-muted") {
+                if (state == "playing-muted") {
+                    wv.evaluateJavascript("window.__ssPlay&&window.__ssPlay()", null)
+                }
+                onPlayingChange(true)
+                if (state == "playing") break
+            }
+            if (isFacebook(url) && tapCount < 2 && (i == 10 || i == 25) && wv.width > 0 && wv.height > 0) {
                 tapCount++
                 val x = wv.width / 2f; val y = wv.height / 2f
                 val down = SystemClock.uptimeMillis()
                 wv.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
                 wv.dispatchTouchEvent(MotionEvent.obtain(down, down + 80, MotionEvent.ACTION_UP, x, y, 0))
             }
+            kotlinx.coroutines.delay(400)
         }
     }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
@@ -354,7 +355,9 @@ fun InAppVideoPlayer(
     coverId: String? = null,
     onCoverCaptured: ((String) -> Unit)? = null,
     active: Boolean = true,
-    pageLabel: String? = null
+    pageLabel: String? = null,
+    isAdmin: Boolean = false,
+    onDeleteVideo: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -364,6 +367,15 @@ fun InAppVideoPlayer(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var cropTempPath by remember { mutableStateOf<String?>(null) }
+    // প্রথমবার চলার আগে loading পর্দা — pause বাটন সামনে দেখা যাবে না
+    var hasPlayed by remember(url) { mutableStateOf(false) }
+    var showTopBar by remember { mutableStateOf(true) }
+    var seekHint by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var showAdminMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(seekHint) {
+        if (seekHint != null) { kotlinx.coroutines.delay(750); seekHint = null }
+    }
 
     BackHandler(enabled = active) {
         if (cropTempPath != null) {
@@ -412,12 +424,54 @@ fun InAppVideoPlayer(
                     chromeClient = client
                     wv.webChromeClient = client
                 },
+                onPlayingChange = { if (it) hasPlayed = true },
                 onFailed = { failed = true }
             )
         }
 
+        // ── gesture পর্দা: press-এ pause/suggestions নয় (tap Facebook-এ
+        // পৌঁছায় না), দুই পাশে double-tap = ১০ সেকেন্ড পেছনে/সামনে।
+        // নিচের FB control bar (seek/mute) খোলা থাকে। ──
+        if (!failed) Box(
+            Modifier.fillMaxSize().padding(bottom = 76.dp)
+                .pointerInput(url) {
+                    detectTapGestures(
+                        onTap = { showTopBar = !showTopBar },
+                        onDoubleTap = { offset ->
+                            val delta = if (offset.x < size.width / 2f) -10 else 10
+                            webViewRef?.evaluateJavascript(
+                                "window.__ssSeek&&window.__ssSeek($delta)", null
+                            )
+                            seekHint = (if (delta < 0) "⏪ ১০ সেকেন্ড" else "১০ সেকেন্ড ⏩") to
+                                SystemClock.uptimeMillis()
+                        }
+                    )
+                }
+        )
+        // seek ইঙ্গিত
+        seekHint?.let { (label, _) ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                )
+            }
+        }
+        // ── loading পর্দা (প্রথম play পর্যন্ত) ──
+        if (!failed && !hasPlayed) Column(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            CircularProgressIndicator(color = Color.White)
+            Spacer(Modifier.height(10.dp))
+            Text("ভিডিও লোড হচ্ছে…", color = Color.White, fontSize = 14.sp)
+        }
+
         // ── উপরে ভাসমান বার (gradient-সহ, status bar-এর নিচে) ──
-        if (active) Row(
+        if (active && showTopBar) Row(
             Modifier.fillMaxWidth().align(Alignment.TopCenter)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
                 .statusBarsPadding()
@@ -453,6 +507,55 @@ fun InAppVideoPlayer(
                     contentPadding = PaddingValues(0.dp)
                 ) { Text("f", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
             }
+            if (isAdmin && onDeleteVideo != null) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = { showAdminMenu = true },
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("⋮", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                }
+            }
+        }
+
+        // ── admin ⋮ মেনু (উপরের লাইনে, সাধারণ ব্যবহারকারী দেখবে না) ──
+        if (active && showTopBar && isAdmin && onDeleteVideo != null) {
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 52.dp, end = 8.dp)) {
+                DropdownMenu(expanded = showAdminMenu, onDismissRequest = { showAdminMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("🗑 ভিডিও মুছুন (Admin)") },
+                        onClick = { showAdminMenu = false; confirmDelete = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Facebook-এ খুলুন") },
+                        onClick = {
+                            showAdminMenu = false
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        if (confirmDelete && onDeleteVideo != null) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("ভিডিও মুছে ফেলবেন?") },
+                text = { Text("\"$title\" মুছে ফেলা হবে।") },
+                confirmButton = {
+                    TextButton(onClick = { confirmDelete = false; onDeleteVideo() }) {
+                        Text("মুছুন", color = Color(0xFFDC2626))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDelete = false }) { Text("না") }
+                }
+            )
         }
 
         // ── নিচে ভাসমান কভার বাটন (থাকলে) ──
