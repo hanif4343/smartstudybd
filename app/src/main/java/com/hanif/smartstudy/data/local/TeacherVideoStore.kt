@@ -185,7 +185,7 @@ object TeacherVideoStore {
     /** মিলের জন্য লেখা স্বাভাবিক করা: ছোট হাতের, বিরামচিহ্ন/শূন্যস্থান-দাগ বাদ, ফাঁক একটা। */
     fun normalizeForMatch(text: String): String =
         text.lowercase()
-            .replace(Regex("[_\u2014\u2013\-]{2,}"), " ")
+            .replace(Regex("[_\u2014\u2013-]{2,}"), " ")
             .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
