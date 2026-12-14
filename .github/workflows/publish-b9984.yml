@@ -1,0 +1,46 @@
+name: Publish v1.3-b9984 from build 9984 artifact
+
+on:
+  push:
+    branches:
+      - publish-v1.3-b9984
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build 9984 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-9984
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 49180937442
+
+      - name: Prepare APK
+        run: |
+          ls -la artifact
+          APK=$(find artifact -name '*.apk' | head -n 1)
+          test -n "$APK"
+          cp "$APK" SmartStudy-v1.3-b9984.apk
+          ls -lh SmartStudy-v1.3-b9984.apk
+
+      - name: Create prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3-b9984
+          target_commitish: main
+          name: Smart Study v1.3 (build 9984)
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: SmartStudy-v1.3-b9984.apk
+          body: |
+            Prerelease APK from build 9984.
+
+            Source commit: 90868a6 (branch fix/qbank-index-shards)
+            Artifact: SmartStudy-Debug-9984 (run 49180937442)
