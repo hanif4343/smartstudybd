@@ -258,18 +258,18 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(top = 12.dp)
                         .clickable { onSearchClick() },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = androidx.compose.foundation.BorderStroke(
-                        1.5.dp, PrimaryIndigo.copy(alpha = 0.35f)),
-                    shadowElevation = 3.dp
+                        1.dp, PrimaryIndigo.copy(alpha = 0.30f)),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(40.dp).clip(CircleShape)
+                            Modifier.size(38.dp).clip(CircleShape)
                                 .background(PrimaryIndigo),
                             contentAlignment = Alignment.Center
                         ) {
@@ -278,15 +278,17 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
+                            // ছোট placeholder-ধাঁচের লেখা — কোথায় খোঁজা হয় তা
+                            // নিচের ছোট লাইনে, বাক্সে লম্বা লেখা নয়
                             Text(
-                                "🔍 প্রশ্ন, উত্তর, অপশন, বিষয়, টপিক, প্রশ্নপত্র খুঁজুন…",
-                                fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                "প্রশ্ন খুঁজুন…",
+                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 fontFamily = NotoSansBengali,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "Quiz · QBank · Study — সব একসাথে",
+                                "প্রশ্ন, উত্তর, বিষয়, টপিক, প্রশ্নপত্র — Quiz · QBank · Study",
                                 fontSize = 11.sp, fontFamily = NotoSansBengali,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -1,6 +1,7 @@
 package com.hanif.smartstudy.ui.search
 
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -27,6 +30,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
@@ -67,7 +71,7 @@ private data class SearchHit(
 // পুরো phrase + প্রতিটা শব্দ (সর্বোচ্চ ৩টা) আলাদা করে খুঁজে merge করা হয়;
 // য়/য ও ড়/ঢ় রূপভেদও খোঁজা হয়; ফলাফল প্রাসঙ্গিকতা অনুযায়ী সাজানো
 // (প্রশ্নে মিল > বিষয়/টপিক/প্রশ্নপত্র > উত্তর > অপশন > ব্যাখ্যা)।
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GlobalSearchScreen(
     onBack       : () -> Unit,
@@ -164,21 +168,32 @@ fun GlobalSearchScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         topBar = {
             TopAppBar(
                 title = {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it },
-                        placeholder = { Text("প্রশ্ন, উত্তর, অপশন, বিষয়, টপিক, প্রশ্নপত্র খুঁজুন…",
-                            fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        // ছোট placeholder — কোথায় কোথায় খোঁজা হয় তা ফাঁকা স্ক্রিনের
+                        // hint chips-এ দেখানো হয়, বাক্সের ভিতরে লম্বা লেখা নয়
+                        placeholder = { Text("প্রশ্ন খুঁজুন…",
+                            fontFamily = NotoSansBengali, fontSize = 15.sp, maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusReq),
-                        shape = RoundedCornerShape(12.dp),
+                        textStyle = LocalTextStyle.current.copy(
+                            fontFamily = NotoSansBengali, fontSize = 15.sp),
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null,
+                                tint = Indigo600, modifier = Modifier.size(21.dp))
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(end = 4.dp).focusRequester(focusReq),
+                        shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor   = Indigo600,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            focusedContainerColor   = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor   = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            cursorColor = Indigo600
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
@@ -190,7 +205,7 @@ fun GlobalSearchScreen(
                     )
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             )
         }
     ) { padding ->
@@ -198,7 +213,7 @@ fun GlobalSearchScreen(
             if (activeQuery.trim().length >= 2) {
                 // Filter chips — সংখ্যাসহ
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val modes = listOf(
@@ -212,28 +227,46 @@ fun GlobalSearchScreen(
                     items(modes) { (label, count) ->
                         FilterChip(
                             selected = selectedMode == label, onClick = { selectedMode = label },
-                            label = { Text("$label ($count)", fontFamily = NotoSansBengali, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Indigo600, selectedLabelColor = Color.White)
+                            shape = RoundedCornerShape(50),
+                            label = { Text("$label · $count", fontFamily = NotoSansBengali,
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = Indigo600,
+                                selectedLabelColor = Color.White)
                         )
                     }
                 }
 
-                if (isSearching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Indigo600)
+                if (isSearching) LinearProgressIndicator(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = Indigo600,
+                    trackColor = Indigo600.copy(alpha = 0.15f))
 
-                Text("${filtered.size}টি ফলাফল", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = NotoSansBengali, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                Text("${filtered.size}টি ফলাফল", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFamily = NotoSansBengali,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp))
 
                 LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (filtered.isEmpty() && !isSearching) {
                         item {
-                            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("🔍", fontSize = 36.sp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("\"$activeQuery\" পাওয়া যায়নি", fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                                contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SearchEmptyIcon()
+                                    Text("\"$activeQuery\" পাওয়া যায়নি", fontFamily = NotoSansBengali,
+                                        fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+                                    Text("অন্য শব্দ দিয়ে বা বানান বদলে আবার চেষ্টা করুন",
+                                        fontFamily = NotoSansBengali, fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center)
                                 }
                             }
                         }
@@ -244,16 +277,48 @@ fun GlobalSearchScreen(
                     }
                 }
             } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("🔍", fontSize = 48.sp)
-                        Text("কমপক্ষে ২টি অক্ষর লিখুন", fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("প্রশ্ন, উত্তর, অপশন, ব্যাখ্যা, বিষয়, টপিক, প্রশ্নপত্র দিয়ে খুঁজতে পারবেন",
-                            fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp)
+                Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SearchEmptyIcon()
+                        Text("কমপক্ষে ২টি অক্ষর লিখুন", fontFamily = NotoSansBengali,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("নিচের যেকোনো কিছু দিয়ে খুঁজতে পারবেন",
+                            fontFamily = NotoSansBengali, fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center)
+                        // কোথায় কোথায় খোঁজা হয় — placeholder-এর লম্বা লেখার বদলে ছোট chips
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("প্রশ্ন", "উত্তর", "অপশন", "ব্যাখ্যা", "বিষয়", "টপিক", "প্রশ্নপত্র")
+                                .forEach { hint ->
+                                    Text(hint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                        fontFamily = NotoSansBengali, color = Indigo600,
+                                        modifier = Modifier
+                                            .background(Indigo600.copy(alpha = 0.10f), RoundedCornerShape(50))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp))
+                                }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+// ── ফাঁকা অবস্থার আইকন: হালকা indigo গোল পটভূমিতে সার্চ আইকন (emoji নয়) ──
+@Composable
+private fun SearchEmptyIcon() {
+    Box(
+        Modifier.size(72.dp).clip(CircleShape)
+            .background(Indigo600.copy(alpha = 0.10f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.Search, contentDescription = null,
+            tint = Indigo600, modifier = Modifier.size(34.dp))
     }
 }
 
@@ -354,11 +419,12 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
 
     Card(
         modifier  = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-        shape     = RoundedCornerShape(16.dp),
+        shape     = RoundedCornerShape(20.dp),
         colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(2.dp)
+        border    = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(1.dp)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // উপরে: source badge (QBank/Quiz/Study) + MCQ/Written + বিষয়/টপিক chip
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -371,46 +437,63 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
                     else    -> Color(0xFF64748B)
                 }
                 if (q.sourceSheet.isNotBlank()) {
-                    Text(q.sourceSheet, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
-                        modifier = Modifier.background(sourceColor, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp))
+                    Text(q.sourceSheet, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                        modifier = Modifier.background(sourceColor, RoundedCornerShape(50))
+                            .padding(horizontal = 9.dp, vertical = 4.dp))
                 }
                 when {
-                    q.isWritten() -> Text("Written", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = OrangeTech,
-                        modifier = Modifier.background(OrangeTech.copy(alpha = 0.15f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-                    q.isStudy() -> Text("Study", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB),
-                        modifier = Modifier.background(Color(0xFFDBEAFE), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-                    else -> Text("MCQ", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Indigo600,
-                        modifier = Modifier.background(Indigo600.copy(alpha = 0.12f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                    q.isWritten() -> Text("Written", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = OrangeTech,
+                        modifier = Modifier.background(OrangeTech.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp))
+                    q.isStudy() -> Text("Study", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB),
+                        modifier = Modifier.background(Color(0xFFDBEAFE), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp))
+                    else -> Text("MCQ", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Indigo600,
+                        modifier = Modifier.background(Indigo600.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp))
                 }
-                if (q.subject.isNotBlank()) Text(q.subject, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
-                if (q.subTopic.isNotBlank()) Text(q.subTopic, fontSize = 9.sp, color = Indigo600, fontWeight = FontWeight.Bold,
-                    fontFamily = NotoSansBengali, modifier = Modifier.background(Indigo600.copy(alpha = 0.12f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                if (q.subject.isNotBlank()) Text(q.subject, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp))
+                if (q.subTopic.isNotBlank()) Text(q.subTopic, fontSize = 10.sp, color = Indigo600, fontWeight = FontWeight.Bold,
+                    fontFamily = NotoSansBengali, modifier = Modifier.background(Indigo600.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp))
             }
 
             // প্রশ্নপত্র লাইন (থাকলে)
             val paperLine = listOf(q.examName, q.year).filter { it.isNotBlank() }.joinToString(" · ")
             if (paperLine.isNotBlank()) {
-                Text("📄 $paperLine", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Default.Description, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp))
+                    Text(paperLine, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             // কোথায় মিলেছে
             if (hit.matchedLabels.isNotEmpty()) {
-                Text("মিলেছে: ${hit.matchedLabels.joinToString(", ")}",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = NotoSansBengali, color = Color(0xFF059669))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .background(Color(0xFF059669).copy(alpha = 0.10f), RoundedCornerShape(50))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null,
+                        tint = Color(0xFF059669), modifier = Modifier.size(13.dp))
+                    Text("মিলেছে: ${hit.matchedLabels.joinToString(", ")}",
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansBengali, color = Color(0xFF059669))
+                }
             }
 
             if (q.groupHeading.isNotBlank()) {
-                Text(highlightText(q.groupHeading, terms), fontSize = 12.sp,
+                Text(highlightText(q.groupHeading, terms), fontSize = 13.sp, lineHeight = 19.sp,
                     fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
 
-            Text(highlightText(q.question, terms), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            Text(highlightText(q.question, terms), fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
                 maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
 
@@ -463,21 +546,31 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
                 }
             }
 
+            Box(Modifier.fillMaxWidth().height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (expanded) "বন্ধ করতে চাপুন" else "ব্যাখ্যা ও ভিডিও দেখতে চাপুন",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = NotoSansBengali, color = Indigo600
-                )
-                Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null, tint = Indigo600,
-                    modifier = Modifier.size(16.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .background(Indigo600.copy(alpha = 0.08f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        if (expanded) "বন্ধ করতে চাপুন" else "ব্যাখ্যা ও ভিডিও দেখতে চাপুন",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansBengali, color = Indigo600
+                    )
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null, tint = Indigo600,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
             }
         }
     }
@@ -488,16 +581,16 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
 private fun HighlightBox(label: String, text: String, terms: List<String>) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Indigo600.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
-            .border(1.dp, Indigo600.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .background(Indigo600.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+            .border(1.dp, Indigo600.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
             fontFamily = NotoSansBengali, color = Indigo600)
         Text(highlightText(text, terms), fontSize = 13.sp,
             fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurface,
-            lineHeight = 19.sp)
+            lineHeight = 20.sp)
     }
 }
 

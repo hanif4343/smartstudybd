@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -208,6 +209,19 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null, startAct
           var dur=window.__ssPlayer.getDuration()||0;
           var t=Math.max(0,dur>0?Math.min(dur-1,pos+d):pos+d);
           window.__ssPlayer.seekTo(t,true);window.__ssPlay();return t;}catch(e){}}return -1;};
+        // timeline/seekbar-এর জন্য: নির্দিষ্ট সময়ে যাওয়া (pause থাকলে pause-ই থাকবে)
+        window.__ssSeekTo=function(t){if(window.__ssPlayer&&window.__ssPlayer.seekTo){
+          try{var dur=window.__ssPlayer.getDuration()||0;
+          var tt=Math.max(0,dur>0?Math.min(dur-1,t):t);
+          window.__ssPlayer.seekTo(tt,true);
+          if(window.__ssWantPlay){window.__ssPlayer.unMute();window.__ssPlayer.playVideo();}
+          return tt;}catch(e){}}return -1;};
+        // "বর্তমান|মোট|চলছে(0/1)|ready(0/1)" — Kotlin seekbar পোল করে
+        window.__ssInfo=function(){try{var pl=window.__ssPlayer;
+          var pos=(pl&&pl.getCurrentTime)?(pl.getCurrentTime()||0):0;
+          var dur=(pl&&pl.getDuration)?(pl.getDuration()||0):0;
+          return pos+'|'+dur+'|'+(window.__ssPlaying?1:0)+'|'+(window.__ssReady?1:0);
+          }catch(e){return '0|0|0|0';}};
         window.__ssState=function(){if(!window.__ssPlaying)return 'waiting';
           try{return window.__ssPlayer.isMuted()?'playing-muted':'playing';}catch(e){return 'playing';}};
         </script>
@@ -271,6 +285,20 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null, startAct
           var dur=window.__ssPlayer.getDuration()||0;
           var t=Math.max(0,dur>0?Math.min(dur-1,pos+d):pos+d);
           window.__ssPlayer.seek(t);window.__ssPlay();return t;}catch(e){}}return -1;};
+        // timeline/seekbar-এর জন্য: নির্দিষ্ট সময়ে যাওয়া (pause থাকলে pause-ই থাকবে)।
+        // fallback iframe-এ player instance নেই — তখন -1 ফেরে, seekbar নিষ্ক্রিয় থাকে।
+        window.__ssSeekTo=function(t){if(window.__ssPlayer){
+          try{var dur=window.__ssPlayer.getDuration()||0;
+          var tt=Math.max(0,dur>0?Math.min(dur-1,t):t);
+          window.__ssPlayer.seek(tt);
+          if(window.__ssWantPlay){window.__ssPlayer.unmute();window.__ssPlayer.play();}
+          return tt;}catch(e){}}return -1;};
+        // "বর্তমান|মোট|চলছে(0/1)|ready(0/1)" — Kotlin seekbar পোল করে
+        window.__ssInfo=function(){try{var pl=window.__ssPlayer;
+          var pos=(pl&&pl.getCurrentPosition)?(pl.getCurrentPosition()||0):0;
+          var dur=(pl&&pl.getDuration)?(pl.getDuration()||0):0;
+          return pos+'|'+dur+'|'+(window.__ssPlaying?1:0)+'|'+(window.__ssReady?1:0);
+          }catch(e){return '0|0|0|0';}};
         window.__ssState=function(){if(!window.__ssPlaying)return 'waiting';
           try{return window.__ssPlayer.isMuted()?'playing-muted':'playing';}catch(e){return 'playing';}};
         function iframeFallback(h){
@@ -335,10 +363,12 @@ fun VideoEmbedView(
             var state = "waiting"
             val latch = java.util.concurrent.CountDownLatch(1)
             wv.evaluateJavascript(
-                "(function(){if(window.__ssState)return window.__ssState();" +
+                "(function(){if(window.__ssWantPlay===false)return 'paused-user';" +
+                "if(window.__ssState)return window.__ssState();" +
                 "if(window.__ssPlay)window.__ssPlay();return 'waiting';})()"
             ) { result -> state = result?.trim('"') ?: "waiting"; latch.countDown() }
             withContext(Dispatchers.IO) { latch.await(350, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (state == "paused-user") break // ব্যবহারকারী নিজে pause করেছেন — tap দিয়ে চালু নয়
             if (state == "playing" || state == "playing-muted") {
                 if (state == "playing-muted") {
                     wv.evaluateJavascript("window.__ssPlay&&window.__ssPlay()", null)
@@ -399,6 +429,13 @@ fun VideoEmbedView(
     }
 }
 
+/** সেকেন্ড → "m:ss" / "h:mm:ss" (timeline-এর সময় লেখা)। */
+private fun formatVideoTime(sec: Float): String {
+    val total = sec.toInt().coerceAtLeast(0)
+    val h = total / 3600; val m = (total % 3600) / 60; val ss = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
+}
+
 /**
  * ফুলস্ক্রিন প্লেয়ার — ঢুকলেই অটো-প্লে (embed-এ autoplay প্যারামিটার +
  * mediaPlaybackRequiresUserGesture=false)। টপ বার ও কভার বাটন ভিডিওর
@@ -429,12 +466,56 @@ fun InAppVideoPlayer(
     var cropTempPath by remember { mutableStateOf<String?>(null) }
     // প্রথমবার চলার আগে loading পর্দা — pause বাটন সামনে দেখা যাবে না
     var hasPlayed by remember(url) { mutableStateOf(false) }
-    var showTopBar by remember { mutableStateOf(true) }
+    // কন্ট্রোল (উপরের বার + মাঝের ⏸/▶ + নিচের timeline) — প্রথম touch-এ আসে,
+    // চলমান অবস্থায় কিছুক্ষণ পর নিজে লুকায়, pause অবস্থায় থেকে যায়।
+    var showControls by remember { mutableStateOf(true) }
+    var controlsTick by remember { mutableStateOf(0) } // interaction-এ auto-hide টাইমার রিসেট
+    var isPlaying by remember(url) { mutableStateOf(false) }
+    var positionSec by remember(url) { mutableStateOf(0f) }
+    var durationSec by remember(url) { mutableStateOf(0f) }
+    var playerReady by remember(url) { mutableStateOf(false) }
+    var draggingSeek by remember { mutableStateOf(false) }
+    // toggle/seek-এর পরপরই পোলের পুরনো মান আইকন/স্লাইডার উল্টে দেবে না
+    var lastToggleAt by remember { mutableStateOf(0L) }
+    var lastSeekAt by remember { mutableStateOf(0L) }
+    var dragPositionSec by remember { mutableStateOf(0f) }
     var seekHint by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var showAdminMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(seekHint) {
         if (seekHint != null) { kotlinx.coroutines.delay(750); seekHint = null }
+    }
+    // JS থেকে অবস্থা পোল: বর্তমান সময় / মোট সময় / চলছে কিনা (seekbar + আইকন)
+    LaunchedEffect(active, url, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        while (true) {
+            wv.evaluateJavascript("window.__ssInfo?window.__ssInfo():'0|0|0|0'") { result ->
+                val parts = result?.trim('"')?.split("|")
+                if (parts != null && parts.size == 4) {
+                    val pos = parts[0].toFloatOrNull() ?: 0f
+                    val dur = parts[1].toFloatOrNull() ?: 0f
+                    val nowMs = SystemClock.uptimeMillis()
+                    if (!draggingSeek && nowMs - lastSeekAt > 1000) positionSec = pos
+                    if (dur > 0f) durationSec = dur
+                    // fallback iframe-এ ready=0 ও playing সবসময় 0 — তখন
+                    // লোকাল optimistic অবস্থাই থাকবে, পোল উল্টাবে না
+                    if (nowMs - lastToggleAt > 1200 && (parts[3] == "1" || parts[2] == "1")) {
+                        isPlaying = parts[2] == "1"
+                    }
+                    playerReady = parts[3] == "1"
+                    if (isPlaying) hasPlayed = true
+                }
+            }
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    // কন্ট্রোল auto-hide: চললে ৩ সেকেন্ড পর লুকায়; pause/drag/admin মেনুতে থাকে
+    LaunchedEffect(showControls, isPlaying, draggingSeek, showAdminMenu, controlsTick) {
+        if (showControls && isPlaying && !draggingSeek && !showAdminMenu) {
+            kotlinx.coroutines.delay(3000)
+            showControls = false
+        }
     }
 
     BackHandler(enabled = active) {
@@ -490,13 +571,21 @@ fun InAppVideoPlayer(
         }
 
         // ── gesture পর্দা: press-এ pause/suggestions নয় (tap Facebook-এ
-        // পৌঁছায় না), দুই পাশে double-tap = ১০ সেকেন্ড পেছনে/সামনে।
-        // নিচের FB control bar (seek/mute) খোলা থাকে। ──
+        // পৌঁছায় না — নিচের strip-সহ পুরো স্ক্রিন), দুই পাশে double-tap =
+        // ১০ সেকেন্ড পেছনে/সামনে। নিজেদের কন্ট্রোল (⏸/▶, timeline, উপরের
+        // বার, কভার বাটন) এই পর্দার উপরে বসে, তাই সেগুলোর touch ঠিক থাকে। ──
         if (!failed) Box(
-            Modifier.fillMaxSize().padding(bottom = 76.dp)
+            Modifier.fillMaxSize()
                 .pointerInput(url) {
                     detectTapGestures(
-                        onTap = { showTopBar = !showTopBar },
+                        onTap = {
+                            // প্রথম touch-এ সরাসরি pause নয় — কন্ট্রোল আসে;
+                            // আবার tap (চলমান অবস্থায়) কন্ট্রোল লুকায়।
+                            // pause অবস্থায় tap-এ কন্ট্রোল থেকে যায়।
+                            if (!showControls) { showControls = true; controlsTick++ }
+                            else if (isPlaying || !hasPlayed) showControls = false
+                            else controlsTick++
+                        },
                         onDoubleTap = { offset ->
                             val delta = if (offset.x < size.width / 2f) -10 else 10
                             webViewRef?.evaluateJavascript(
@@ -504,6 +593,7 @@ fun InAppVideoPlayer(
                             )
                             seekHint = (if (delta < 0) "⏪ ১০ সেকেন্ড" else "১০ সেকেন্ড ⏩") to
                                 SystemClock.uptimeMillis()
+                            showControls = true; controlsTick++
                         }
                     )
                 }
@@ -519,6 +609,55 @@ fun InAppVideoPlayer(
                 )
             }
         }
+        // ── মাঝখানে play/pause বাটন: চললে ⏸, থামলে ▶; click-এ toggle ──
+        if (active && showControls && hasPlayed && !failed && fullscreenView == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(76.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable {
+                            controlsTick++
+                            lastToggleAt = SystemClock.uptimeMillis()
+                            if (isPlaying) {
+                                isPlaying = false
+                                if (playerReady) {
+                                    webViewRef?.evaluateJavascript(
+                                        "window.__ssPause&&window.__ssPause()", null
+                                    )
+                                } else {
+                                    // FB fallback iframe: JS player নেই — মাঝখানে tap-ই toggle
+                                    webViewRef?.let { wv ->
+                                        val x = wv.width / 2f; val y = wv.height / 2f
+                                        val down = SystemClock.uptimeMillis()
+                                        wv.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+                                        wv.dispatchTouchEvent(MotionEvent.obtain(down, down + 80, MotionEvent.ACTION_UP, x, y, 0))
+                                    }
+                                }
+                            } else {
+                                isPlaying = true
+                                if (playerReady) {
+                                    webViewRef?.evaluateJavascript(
+                                        "window.__ssPlay&&window.__ssPlay()", null
+                                    )
+                                } else {
+                                    webViewRef?.let { wv ->
+                                        val x = wv.width / 2f; val y = wv.height / 2f
+                                        val down = SystemClock.uptimeMillis()
+                                        wv.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+                                        wv.dispatchTouchEvent(MotionEvent.obtain(down, down + 80, MotionEvent.ACTION_UP, x, y, 0))
+                                    }
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (isPlaying) "⏸" else "▶",
+                        color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
         // ── loading পর্দা (প্রথম play পর্যন্ত) ──
         if (!failed && !hasPlayed) Column(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
@@ -531,7 +670,7 @@ fun InAppVideoPlayer(
         }
 
         // ── উপরে ভাসমান বার (gradient-সহ, status bar-এর নিচে) ──
-        if (active && showTopBar) Row(
+        if (active && showControls) Row(
             Modifier.fillMaxWidth().align(Alignment.TopCenter)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
                 .statusBarsPadding()
@@ -583,7 +722,7 @@ fun InAppVideoPlayer(
         }
 
         // ── admin ⋮ মেনু (উপরের লাইনে, সাধারণ ব্যবহারকারী দেখবে না) ──
-        if (active && showTopBar && isAdmin && onDeleteVideo != null) {
+        if (active && showControls && isAdmin && onDeleteVideo != null) {
             Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 52.dp, end = 8.dp)) {
                 DropdownMenu(expanded = showAdminMenu, onDismissRequest = { showAdminMenu = false }) {
                     DropdownMenuItem(
@@ -616,6 +755,64 @@ fun InAppVideoPlayer(
                     TextButton(onClick = { confirmDelete = false }) { Text("না") }
                 }
             )
+        }
+
+        // ── একদম নিচে timeline/seekbar: বর্তমান/মোট সময়, টেনে seek ──
+        // কভার বাটন থাকলে timeline তার উপরে বসে, নইলে একদম নিচে।
+        if (active && showControls && hasPlayed && !failed && fullscreenView == null) {
+            val hasCoverBtn = onCoverCaptured != null && coverId != null
+            val shownPos = if (draggingSeek) dragPositionSec else positionSec
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (hasCoverBtn) 76.dp else 0.dp)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .pointerInput(url) {
+                        // timeline-এর ফাঁকা জায়গার tap Facebook-এ পৌঁছাবে না
+                        detectTapGestures(onTap = { controlsTick++ })
+                    }
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (durationSec > 0f) formatVideoTime(shownPos) else "--:--",
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                Slider(
+                    value = shownPos.coerceIn(0f, durationSec.coerceAtLeast(1f)),
+                    onValueChange = { draggingSeek = true; dragPositionSec = it },
+                    onValueChangeFinished = {
+                        positionSec = dragPositionSec
+                        webViewRef?.evaluateJavascript(
+                            "window.__ssSeekTo&&window.__ssSeekTo($dragPositionSec)", null
+                        )
+                        draggingSeek = false
+                        lastSeekAt = SystemClock.uptimeMillis()
+                        controlsTick++
+                    },
+                    valueRange = 0f..durationSec.coerceAtLeast(1f),
+                    // FB fallback iframe-এ duration/seek নেই — তখন নিষ্ক্রিয়
+                    enabled = durationSec > 0f && playerReady,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFFF3B30),
+                        activeTrackColor = Color(0xFFFF3B30),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                        disabledThumbColor = Color.White.copy(alpha = 0.5f),
+                        disabledActiveTrackColor = Color.White.copy(alpha = 0.35f),
+                        disabledInactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                    ),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
+                Text(
+                    if (durationSec > 0f) formatVideoTime(durationSec) else "--:--",
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         // ── নিচে ভাসমান কভার বাটন (থাকলে) ──
