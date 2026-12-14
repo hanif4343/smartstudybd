@@ -1,0 +1,37 @@
+name: Publish v1.3-b9998 from build 9998 artifact
+
+on:
+  push:
+    branches: [publish-v1.3-b9998]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build 9998 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-9998
+          run-id: 49378160364
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Rename APK
+        run: |
+          ls -la artifact
+          cp artifact/*.apk SmartStudy-v1.3-b9998.apk
+          ls -la *.apk
+      - name: Create prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3-b9998
+          name: Smart Study v1.3 (build 9998)
+          prerelease: true
+          body: |
+            Prerelease APK from build 9998.
+            Source commit: 69f7a95 (branch fix/qbank-index-shards)
+            Artifact: SmartStudy-Debug-9998 (run 49378160364)
+          files: SmartStudy-v1.3-b9998.apk
