@@ -8,6 +8,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,6 +77,75 @@ class MainActivity : ComponentActivity() {
 
     // Facebook থেকে Share করা ভিডিও লিংক — থাকলে সেভ স্ক্রিন দেখাবে
     private val pendingSharedText = mutableStateOf<String?>(null)
+
+    // ── সহজ শেয়ার (2026-12-15): Facebook-এর নিজের শেয়ার শিটে আমাদের অ্যাপ
+    // ঢোকানো যায় না (ওটা Facebook-এর নিয়ন্ত্রণে)। তাই বিকল্প পথ:
+    // Facebook-এ "Copy link" → Smart Study খুললেই নিচে এক-ট্যাপ সেভ ব্যানার।
+    // একই লিংক বারবার দেখানো হবে না (বাদ/সেভ করা লিংক মনে থাকে)। ──
+    private val clipboardVideoLink = mutableStateOf<String?>(null)
+    private var forceClipboardCheck = false
+
+    private fun videoLinkFrom(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        val url = Regex("https?://\\S+").find(text)?.value?.trimEnd('.', ',', ')', '"') ?: return null
+        val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return null
+        val ok = host == "fb.watch" || host.endsWith("facebook.com") ||
+            host == "youtu.be" || host.endsWith("youtube.com")
+        return if (ok) url else null
+    }
+
+    private fun handledLinkPrefs() = getSharedPreferences("share_easy", Context.MODE_PRIVATE)
+
+    private fun markLinkHandled(link: String) {
+        handledLinkPrefs().edit().putString("last_handled_link", link).apply()
+    }
+
+    private fun checkClipboardForVideoLink() {
+        if (pendingSharedText.value != null) return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clipText = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        }.getOrNull()
+        val link = videoLinkFrom(clipText)
+        if (link == null) {
+            if (forceClipboardCheck) {
+                Toast.makeText(this,
+                    "আগে Facebook ভিডিওতে Share → Copy link করুন, তারপর এখানে আসুন",
+                    Toast.LENGTH_LONG).show()
+            }
+            forceClipboardCheck = false
+            return
+        }
+        val alreadyHandled = handledLinkPrefs().getString("last_handled_link", null) == link
+        if (alreadyHandled && !forceClipboardCheck) return
+        forceClipboardCheck = false
+        clipboardVideoLink.value = link
+    }
+
+    // Android শেয়ার শিটের উপরের সারিতে Direct Share টার্গেট ("ভিডিও সেভ") —
+    // Facebook-এ Share → More চাপলেই উপরে আসার কথা, নিচে খুঁজতে হবে না।
+    private fun publishSharingShortcut() {
+        runCatching {
+            val shortcut = ShortcutInfoCompat.Builder(this, "save_video_share")
+                .setShortLabel("ভিডিও সেভ")
+                .setLongLabel("Smart Study-তে ভিডিও সেভ")
+                .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+                .setIntent(Intent(this, MainActivity::class.java).apply {
+                    action = Intent.ACTION_SEND
+                    type = "text/plain"
+                })
+                .setCategories(setOf("com.hanif.smartstudy.category.SAVE_VIDEO"))
+                .setLongLived(true)
+                .build()
+            ShortcutManagerCompat.pushDynamicShortcut(this, shortcut)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Clipboard পড়া যায় শুধু অ্যাপ সামনে (focus-এ) থাকলে — তাই এখানে চেক
+        if (hasFocus) checkClipboardForVideoLink()
+    }
 
     private fun sharedTextFrom(intent: Intent?): String? =
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain")
@@ -191,6 +276,11 @@ class MainActivity : ComponentActivity() {
 
         pendingDeepLink.value = intent?.parseDeepLink() ?: DeepLinkAction(DeepLinkAction.Type.NONE)
         pendingSharedText.value = sharedTextFrom(intent)
+        pendingSharedText.value?.let { videoLinkFrom(it)?.let(::markLinkHandled) }
+        if (intent?.action == "com.hanif.smartstudy.action.SAVE_FROM_CLIPBOARD") {
+            forceClipboardCheck = true
+        }
+        publishSharingShortcut()
 
         setContent {
             val darkFlow  = remember { session.darkModeFlow() }
@@ -231,6 +321,41 @@ class MainActivity : ComponentActivity() {
                         )
                         ToastHost(state = toastState)
 
+                        // ── কপি করা ভিডিও লিংক: এক-ট্যাপ সেভ ব্যানার ──
+                        if (pendingSharedText.value == null) {
+                            clipboardVideoLink.value?.let { link ->
+                                Card(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = 12.dp, vertical = 84.dp)
+                                ) {
+                                    Column(Modifier.padding(14.dp)) {
+                                        Text("ভিডিও লিংক কপি করা আছে",
+                                            fontSize = 16.sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                        Text("Study-তে সেভ করবেন?",
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                                        Row {
+                                            Button(onClick = {
+                                                markLinkHandled(link)
+                                                clipboardVideoLink.value = null
+                                                pendingSharedText.value = link
+                                            }) { Text("সেভ করুন") }
+                                            TextButton(onClick = {
+                                                markLinkHandled(link)
+                                                clipboardVideoLink.value = null
+                                            }, modifier = Modifier.padding(start = 8.dp)) {
+                                                Text("বাদ দিন")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // ── Share করা ভিডিও সেভ স্ক্রিন (সবার উপরে) ──
                         pendingSharedText.value?.let { shared ->
                             com.hanif.smartstudy.ui.sharevideo.ShareVideoScreen(
@@ -264,7 +389,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingDeepLink.value = intent.parseDeepLink()
-        sharedTextFrom(intent)?.let { pendingSharedText.value = it }
+        sharedTextFrom(intent)?.let {
+            pendingSharedText.value = it
+            videoLinkFrom(it)?.let(::markLinkHandled)
+        }
+        if (intent.action == "com.hanif.smartstudy.action.SAVE_FROM_CLIPBOARD") {
+            forceClipboardCheck = true
+            checkClipboardForVideoLink()
+        }
     }
 
     override fun onResume() {

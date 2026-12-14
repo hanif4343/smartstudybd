@@ -814,6 +814,17 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                 .filter { it.isNotBlank() }.distinct()
         }
         topicsBySubject = bySubject
+        // শেষবারের বিষয়/টপিক মনে রাখা — পরের ভিডিওতে আবার বাছতে হবে না,
+        // শুধু নাম লিখে সেভ (বদলাতে চাইলে কার্ডে চাপলেই বদলানো যায়)
+        val prefs = context.getSharedPreferences("share_easy", android.content.Context.MODE_PRIVATE)
+        val lastSubject = prefs.getString("last_subject", null)
+        val lastTopic = prefs.getString("last_topic", null)
+        if (selectedSubject == null && lastSubject != null && lastSubject in subjects) {
+            selectedSubject = lastSubject
+            if (lastTopic != null && lastTopic in (bySubject[lastSubject] ?: emptyList())) {
+                selectedTopic = lastTopic
+            }
+        }
         loadingList = false
         if (subjects.isEmpty()) creatingSubject = true
     }
@@ -861,6 +872,11 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                                     .distinctBy { it.lowercase() },
                                 exactMatch = exactMatch
                             ))
+                            context.getSharedPreferences("share_easy", android.content.Context.MODE_PRIVATE)
+                                .edit()
+                                .putString("last_subject", subjectFinal)
+                                .putString("last_topic", topicFinal)
+                                .apply()
                             saving = false
                             Toast.makeText(context, "ভিডিও সেভ হয়েছে ✅", Toast.LENGTH_SHORT).show()
                             onSaved()

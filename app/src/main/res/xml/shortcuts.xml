@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Direct Share: Android শেয়ার শিটের উপরে "ভিডিও সেভ" টার্গেট -->
+    <share-target android:targetClass="com.hanif.smartstudy.MainActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.hanif.smartstudy.category.SAVE_VIDEO" />
+    </share-target>
+
+    <!-- অ্যাপ আইকন long-press: কপি করা লিংক সেভ -->
+    <shortcut
+        android:shortcutId="save_video_clipboard"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="ভিডিও সেভ"
+        android:shortcutLongLabel="কপি করা ভিডিও লিংক সেভ">
+        <intent
+            android:action="com.hanif.smartstudy.action.SAVE_FROM_CLIPBOARD"
+            android:targetPackage="com.hanif.smartstudy"
+            android:targetClass="com.hanif.smartstudy.MainActivity" />
+    </shortcut>
+</shortcuts>
