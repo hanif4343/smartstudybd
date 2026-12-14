@@ -468,7 +468,7 @@ fun InAppVideoPlayer(
     var hasPlayed by remember(url) { mutableStateOf(false) }
     // কন্ট্রোল (উপরের বার + মাঝের ⏸/▶ + নিচের timeline) — প্রথম touch-এ আসে,
     // চলমান অবস্থায় কিছুক্ষণ পর নিজে লুকায়, pause অবস্থায় থেকে যায়।
-    var showControls by remember { mutableStateOf(true) }
+    var showControls by remember(url) { mutableStateOf(false) } // খোলার সাথে সাথে নয়, running অবস্থায় touch করলেই
     var controlsTick by remember { mutableStateOf(0) } // interaction-এ auto-hide টাইমার রিসেট
     var isPlaying by remember(url) { mutableStateOf(false) }
     var positionSec by remember(url) { mutableStateOf(0f) }
@@ -614,7 +614,7 @@ fun InAppVideoPlayer(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(76.dp).clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .background(Color.Black.copy(alpha = 0.28f))
                         .clickable {
                             controlsTick++
                             lastToggleAt = SystemClock.uptimeMillis()
