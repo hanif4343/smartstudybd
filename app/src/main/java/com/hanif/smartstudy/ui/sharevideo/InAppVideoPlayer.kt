@@ -178,6 +178,66 @@ private suspend fun embedHtmlFor(url: String, context: Context? = null, startAct
         <body><div id="wrap"><div id="box"><div id="player"></div></div></div>
         <script>
         window.__ssPlaying=false; window.__ssReady=false; window.__ssPlayer=null;
+        window.__ssEverPlayed=false;
+        if(typeof window.__ssWantPlay==='undefined')window.__ssWantPlay=$startActive;
+        function onYouTubeIframeAPIReady(){
+          window.__ssPlayer=new YT.Player('player',{
+            videoId:'$id',
+            playerVars:{rel:0,playsinline:1,autoplay:window.__ssWantPlay?1:0,controls:1},
+            events:{
+              onReady:function(e){window.__ssReady=true;
+                try{e.target.unMute();}catch(x){}
+                if(window.__ssWantPlay){try{e.target.playVideo();}catch(x){}}},
+              onStateChange:function(e){
+                if(e.data===1){window.__ssPlaying=true;window.__ssEverPlayed=true;
+                  try{e.target.unMute();}catch(x){}}
+                else if(e.data===2){window.__ssPlaying=false;}
+                else if(e.data===0){window.__ssPlaying=false;
+                  if(window.__ssWantPlay){try{e.target.seekTo(0,true);e.target.unMute();e.target.playVideo();}catch(x){}}}
+              }
+            }});
+        }
+        window.__ssPlay=function(){window.__ssWantPlay=true;
+          if(window.__ssPlayer&&window.__ssPlayer.playVideo){
+            try{window.__ssPlayer.unMute();window.__ssPlayer.playVideo();}catch(e){}}};
+        window.__ssPause=function(){window.__ssWantPlay=false;
+          if(window.__ssPlayer&&window.__ssPlayer.pauseVideo){
+            try{window.__ssPlayer.pauseVideo();}catch(e){}}};
+        window.__ssSeek=function(d){if(window.__ssPlayer&&window.__ssPlayer.getCurrentTime){
+          try{var pos=window.__ssPlayer.getCurrentTime()||0;
+          var dur=window.__ssPlayer.getDuration()||0;
+          var t=Math.max(0,dur>0?Math.min(dur-1,pos+d):pos+d);
+          window.__ssPlayer.seekTo(t,true);window.__ssPlay();return t;}catch(e){}}return -1;};
+        window.__ssState=function(){if(!window.__ssPlaying)return 'waiting';
+          try{return window.__ssPlayer.isMuted()?'playing-muted':'playing';}catch(e){return 'playing';}};
+        </script>
+        <script async src="https://www.youtube.com/iframe_api"></script>
+        </body></html>
+        """.trimIndent()
+    }
+    if (!isFacebook(url)) return null
+    val href = resolveCanonical(url, context)
+    val hrefEnc = URLEncoder.encode(href, "UTF-8")
+    // বিকল্প রূপ: watch/?v= কাজ না করলে /reel/<id>/ দিয়ে আবার চেষ্টা
+    val vidId = Regex("[?&]v=(\\d+)").find(href)?.groupValues?.get(1)
+    val altHref = if (vidId != null) "https://www.facebook.com/reel/$vidId/" else href
+    val altEnc = URLEncoder.encode(altHref, "UTF-8")
+    return """
+        <!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+        #wrap{height:100%;display:flex;align-items:center;justify-content:center;background:#000}
+        #box{width:min(100vw,56.25vh);height:min(100vh,177.78vw);position:relative}
+        .fb-video,.fb-video iframe{width:100%!important;height:100%!important}
+        iframe{border:none;width:100%;height:100%;display:block}</style></head>
+        <body>
+        <div id="fb-root"></div>
+        <div id="wrap"><div id="box">
+        <div class="fb-video" data-href="$href" data-width="540" data-height="960"
+             data-show-text="false" data-autoplay="true" data-allowfullscreen="true"></div>
+        </div></div>
+        <script>
+        window.__ssPlaying=false; window.__ssReady=false; window.__ssPlayer=null;
         window.__ssEverPlayed=false; window.__ssFallback=false;
         if(typeof window.__ssWantPlay==='undefined')window.__ssWantPlay=$startActive;
         window.fbAsyncInit=function(){
