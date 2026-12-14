@@ -12,8 +12,8 @@
         android:shortcutId="save_video_clipboard"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="ভিডিও সেভ"
-        android:shortcutLongLabel="কপি করা ভিডিও লিংক সেভ">
+        android:shortcutShortLabel="@string/shortcut_save_video_short"
+        android:shortcutLongLabel="@string/shortcut_save_video_long">
         <intent
             android:action="com.hanif.smartstudy.action.SAVE_FROM_CLIPBOARD"
             android:targetPackage="com.hanif.smartstudy"

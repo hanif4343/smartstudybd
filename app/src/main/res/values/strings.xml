@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Smart Study</string>
     <string name="default_web_client_id">452271532689-kr0t5bim15s1ilbiaqsceo9du8lku4ob.apps.googleusercontent.com</string>
+    <string name="shortcut_save_video_short">ভিডিও সেভ</string>
+    <string name="shortcut_save_video_long">কপি করা ভিডিও লিংক সেভ</string>
 </resources>
