@@ -35,8 +35,8 @@ import java.io.File
  */
 @Composable
 fun ExplanationVideoSection(questionStem: String) {
-    if (questionStem.isBlank()) return
     val context = LocalContext.current
+    var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
     var videos by remember(questionStem) {
         mutableStateOf(TeacherVideoStore.cachedVideosOrNull() ?: emptyList())
     }
@@ -48,9 +48,7 @@ fun ExplanationVideoSection(questionStem: String) {
     val matched = remember(videos, questionStem) {
         TeacherVideoStore.matchingVideos(videos, questionStem)
     }
-    if (matched.isEmpty()) return
-
-    var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+    if (questionStem.isBlank() || matched.isEmpty()) return
 
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Text(
