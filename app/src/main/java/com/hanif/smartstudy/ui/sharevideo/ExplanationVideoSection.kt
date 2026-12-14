@@ -27,28 +27,29 @@ import java.io.File
 /**
  * প্রশ্নের ব্যাখ্যার ভেতরে মিলে-যাওয়া শিক্ষকের ভিডিও (মালিকের নির্দেশ 2026-12-14)।
  *
- * মিলের নিয়ম TeacherVideoStore.matchesQuestion-এ: শুধু প্রশ্নের stem-এ
- * ট্যাগের শব্দ/phrase থাকলেই আসে (অপশনে থাকলে নয়, শুধু টপিক মিললে সব
- * প্রশ্নে নয়); exactMatch টিক থাকলে stem হুবহু ট্যাগের সমান হলেই আসে।
+ * মিলের নিয়ম TeacherVideoStore.matchesQuestion-এ: প্রশ্নের stem বা
+ * groupHeading-এ ট্যাগের শব্দ/phrase থাকলেই আসে (অপশনে থাকলে নয়, শুধু
+ * টপিক মিললে সব প্রশ্নে নয়); exactMatch টিক থাকলে হুবহু মিললেই আসে।
  * মিল না থাকলে কিছুই রেন্ডার হয় না — ব্যাখ্যা আগের মতোই থাকে।
  * কার্ডে চাপলে existing InAppVideoPlayer ফুলস্ক্রিনে খোলে।
  */
 @Composable
-fun ExplanationVideoSection(questionStem: String) {
+fun ExplanationVideoSection(questionStem: String, groupHeading: String = "") {
     val context = LocalContext.current
     var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
-    var videos by remember(questionStem) {
+    var videos by remember(questionStem, groupHeading) {
         mutableStateOf(TeacherVideoStore.cachedVideosOrNull() ?: emptyList())
     }
-    LaunchedEffect(questionStem) {
+    LaunchedEffect(questionStem, groupHeading) {
         if (TeacherVideoStore.cachedVideosOrNull() == null) {
             videos = TeacherVideoStore.loadVideos(context)
         }
     }
-    val matched = remember(videos, questionStem) {
-        TeacherVideoStore.matchingVideos(videos, questionStem)
+    // groupHeading-ও stem-এর অংশ — multi-part প্রশ্নে নিয়মের শব্দ হেডিংয়ে থাকে
+    val matched = remember(videos, questionStem, groupHeading) {
+        TeacherVideoStore.matchingVideos(videos, questionStem, groupHeading)
     }
-    if (questionStem.isBlank() || matched.isEmpty()) return
+    if ((questionStem.isBlank() && groupHeading.isBlank()) || matched.isEmpty()) return
 
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Text(
@@ -105,7 +106,32 @@ fun ExplanationVideoSection(questionStem: String) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
+                        // কোন ট্যাগে মিলেছে — যাতে বোঝা যায় ভিডিওটা কেন এসেছে
+                        TeacherVideoStore.matchedTag(v, questionStem, groupHeading)?.let { tag ->
+                            Text(
+                                "মিলেছে ট্যাগ: $tag",
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = NotoSansBengali,
+                                color = Color(0xFF059669),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                }
+                // স্পষ্ট "ভিডিও দেখুন" বাটন-সারি — শুধু কার্ডে চাপার উপর নির্ভর নয়
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF4F46E5))
+                        .clickable { playing = v }
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "▶ ভিডিও দেখুন", color = Color.White, fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
+                    )
                 }
             }
         }

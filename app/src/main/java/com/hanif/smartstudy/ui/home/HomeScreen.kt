@@ -248,6 +248,53 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // ── বড় সার্চ বার (2026-12-14): হোমের একদম প্রথমে, যাতে প্রশ্ন/উত্তর/
+            // অপশন/বিষয়/টপিক/প্রশ্নপত্র — সবকিছু এক জায়গা থেকে খোঁজা যায়।
+            // চাপলে আগের GlobalSearchScreen-ই খোলে (onSearchClick অপরিবর্তিত);
+            // হোমের বাকি ডিজাইন/টাইল আগের মতোই। ──
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clickable { onSearchClick() },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.5.dp, PrimaryIndigo.copy(alpha = 0.35f)),
+                    shadowElevation = 3.dp
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape)
+                                .background(PrimaryIndigo),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = "খুঁজুন",
+                                tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "🔍 প্রশ্ন, উত্তর, অপশন, বিষয়, টপিক, প্রশ্নপত্র খুঁজুন…",
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "Quiz · QBank · Study — সব একসাথে",
+                                fontSize = 11.sp, fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             state.error?.let { item { ErrorBanner(it) } }
 
             item {

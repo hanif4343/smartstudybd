@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.hanif.smartstudy.data.local.TeacherVideoStore
+import com.hanif.smartstudy.data.local.AppDatabase
 import com.hanif.smartstudy.data.repository.ContentRepository
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanif.smartstudy.viewmodel.StudyVideoViewModel
@@ -731,6 +732,61 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
         if (!tagsTouched) tags = TeacherVideoStore.suggestTags(title)
     }
 
+    // ── ট্যাগ live preview (2026-12-14): সেভের আগেই দেখা যাবে বর্তমান
+    // tags+exactMatch দিয়ে Room-এর কয়টা প্রশ্নের ব্যাখ্যায় ভিডিওটা সত্যিই
+    // আসবে (audience ফিল্টারসহ, আসল matchesQuestion দিয়েই যাচাই)।
+    // debounce ৪০০ms + IO thread — টাইপ করার সময় বারবার query চলবে না। ──
+    var tagPreviewCount by remember { mutableStateOf<Int?>(null) }
+    var tagPreviewExamples by remember { mutableStateOf<List<String>>(emptyList()) }
+    var tagPreviewLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(tags, exactMatch) {
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+        if (cleanTags.isEmpty()) {
+            tagPreviewCount = null
+            tagPreviewExamples = emptyList()
+            tagPreviewLoading = false
+            return@LaunchedEffect
+        }
+        tagPreviewLoading = true
+        delay(400)
+        val (count, examples) = withContext(Dispatchers.IO) {
+            val dao = AppDatabase.getInstance(context).questionDao()
+            val session = com.hanif.smartstudy.util.SessionManager(context)
+            val user = session.getCurrentUser()
+            val adminTag = if (user?.isAdmin() == true) session.getAdminAudienceTag() else ""
+            val audienceTag = com.hanif.smartstudy.util.AudienceFilter.audienceGroupOf(user)
+                .let { if (user?.isAdmin() == true && adminTag.isNotBlank()) adminTag else it }
+            val draft = TeacherVideoStore.Video(tags = cleanTags, exactMatch = exactMatch)
+            // candidate কমাতে প্রতিটা ট্যাগের সবচেয়ে লম্বা শব্দ probe হিসেবে —
+            // তারপর আসল মিল matchesQuestion দিয়েই (সংখ্যা হুবহু বাস্তবের মতো)
+            val probes = cleanTags.mapNotNull { tag ->
+                val normalized = TeacherVideoStore.normalizeForMatch(tag)
+                if (normalized.length < 2) null
+                else normalized.split(" ").filter { it.length >= 2 }
+                    .maxByOrNull { it.length }
+            }.distinct()
+            val candidates = LinkedHashMap<String, com.hanif.smartstudy.data.local.QuestionStemRow>()
+            for (probe in probes) {
+                val escaped = probe.replace("\\", "\\\\")
+                    .replace("%", "\\%").replace("_", "\\_")
+                dao.searchStemsByProbe(escaped, audienceTag).forEach { row ->
+                    candidates.putIfAbsent("${row.sheet}|${row.fbKey}", row)
+                }
+            }
+            val matched = candidates.values.filter {
+                TeacherVideoStore.matchesQuestion(draft, it.question, it.groupHeading)
+            }
+            matched.size to matched.take(2).map { row ->
+                listOf(row.groupHeading, row.question)
+                    .filter { it.isNotBlank() }.joinToString(" — ").take(140)
+            }
+        }
+        tagPreviewCount = count
+        tagPreviewExamples = examples
+        tagPreviewLoading = false
+    }
+
     // ক্রপ এডিটর খোলা থাকলে ব্যাক চাপলে এডিটরই বন্ধ হবে (temp মুছে), স্ক্রিন নয়
     BackHandler(enabled = cropTempPath != null) {
         cropTempPath?.let { runCatching { File(it).delete() } }
@@ -1114,6 +1170,65 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                             }
                         ) { Text("যোগ করুন", fontFamily = NotoSansBengali,
                             fontWeight = FontWeight.Bold) }
+                    }
+
+                    // ── ট্যাগ live preview-এর ফলাফল ──
+                    if (tags.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        val previewCount = tagPreviewCount
+                        when {
+                            previewCount == null -> Text(
+                                "🔎 এই ট্যাগে কয়টা প্রশ্নে ভিডিও আসবে দেখা হচ্ছে…",
+                                fontSize = 12.sp, fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            previewCount == 0 -> Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFEF3C7))
+                                    .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(12.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    "⚠️ এই ট্যাগে কোনো প্রশ্নে আসবে না — নিয়মের শব্দ যোগ করুন",
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    fontFamily = NotoSansBengali, color = Color(0xFF92400E)
+                                )
+                                Text(
+                                    "প্রশ্নের লেখায় (বা হেডিংয়ে) যে শব্দ/phrase থাকে, ঠিক সেটাই ট্যাগে দিন — যেমন no sooner had, while, সমাস।",
+                                    fontSize = 12.sp, fontFamily = NotoSansBengali,
+                                    color = Color(0xFF92400E)
+                                )
+                            }
+                            else -> Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFECFDF5))
+                                    .border(1.dp, Color(0xFF10B981), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "✅ এই ট্যাগে $previewCount টি প্রশ্নের ব্যাখ্যায় ভিডিওটা আসবে" +
+                                        if (tagPreviewLoading) " (হালনাগাদ হচ্ছে…)" else "",
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    fontFamily = NotoSansBengali, color = Color(0xFF065F46)
+                                )
+                                if (tagPreviewExamples.isNotEmpty()) {
+                                    Text("উদাহরণ:", fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = NotoSansBengali,
+                                        color = Color(0xFF065F46))
+                                    tagPreviewExamples.forEach { example ->
+                                        Text("• $example", fontSize = 12.sp,
+                                            fontFamily = NotoSansBengali,
+                                            color = Color(0xFF065F46),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

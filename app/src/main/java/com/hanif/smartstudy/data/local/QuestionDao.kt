@@ -362,20 +362,54 @@ interface QuestionDao {
     // অন্য audience group-এর (ভিন্ন চাকরি/ক্লাসের) প্রশ্নও চলে আসতো, আর LIMIT 50-এর
     // স্লট সেগুলো দখল করে আসল প্রাসঙ্গিক ফলাফল বাদ দিয়ে ফেলতে পারতো। এখন
     // getPagedQuestionsFiltered/getByFbKeysFiltered-এর মতোই একই audience-tag শর্ত ──
+    // ── সার্চ সম্প্রসারণ (2026-12-14): এখন optionC/optionD, ব্যাখ্যা, টেকনিক,
+    // প্রশ্নপত্রের নাম (examName), সাল (year) ও groupHeading-ও খোঁজে — আগে শুধু
+    // প্রশ্ন/উত্তর/বিষয়/টপিক/optionA/optionB ছিল, তাই ব্যাখ্যা বা প্রশ্নপত্রের
+    // নাম দিয়ে খুঁজলে কিছুই আসত না। LIKE wildcard escape: UI থেকে query-র
+    // % _ \ আগেই escape করে পাঠানো হয়, এখানে ESCAPE '\' দিয়ে সেটা কার্যকর হয়
+    // (নাহলে "%" লিখলেই সব প্রশ্ন মিলে যেত)। LIMIT 50 → 80। ──
     @Query("""
-        SELECT * FROM questions 
+        SELECT * FROM questions
         WHERE sheet = :sheet AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%') AND (
-            question LIKE '%' || :query || '%' OR 
-            answer   LIKE '%' || :query || '%' OR
-            subject  LIKE '%' || :query || '%' OR
-            subTopic LIKE '%' || :query || '%' OR
-            optionA  LIKE '%' || :query || '%' OR
-            optionB  LIKE '%' || :query || '%'
+            question     LIKE '%' || :query || '%' ESCAPE '\' OR
+            answer       LIKE '%' || :query || '%' ESCAPE '\' OR
+            subject      LIKE '%' || :query || '%' ESCAPE '\' OR
+            subTopic     LIKE '%' || :query || '%' ESCAPE '\' OR
+            optionA      LIKE '%' || :query || '%' ESCAPE '\' OR
+            optionB      LIKE '%' || :query || '%' ESCAPE '\' OR
+            optionC      LIKE '%' || :query || '%' ESCAPE '\' OR
+            optionD      LIKE '%' || :query || '%' ESCAPE '\' OR
+            explanation  LIKE '%' || :query || '%' ESCAPE '\' OR
+            technique    LIKE '%' || :query || '%' ESCAPE '\' OR
+            examName     LIKE '%' || :query || '%' ESCAPE '\' OR
+            year         LIKE '%' || :query || '%' ESCAPE '\' OR
+            groupHeading LIKE '%' || :query || '%' ESCAPE '\'
         )
-        LIMIT 50
+        LIMIT 80
     """)
     suspend fun search(sheet: String, query: String, tag: String): List<QuestionEntity>
+
+    // ── Share স্ক্রিনের ট্যাগ live-preview-এর হালকা query: পুরো প্রশ্ন না এনে
+    // শুধু stem (question + groupHeading) আনে, audience-filterসহ, সব sheet মিলিয়ে।
+    // probe = ট্যাগের সবচেয়ে লম্বা শব্দ (UI থেকে LIKE-escape করা) — এটা দিয়ে
+    // candidate কমিয়ে তারপর আসল মিল TeacherVideoStore.matchesQuestion দিয়ে
+    // যাচাই হয়, তাই সংখ্যাটা ব্যাখ্যায় সত্যিই যেখানে ভিডিও আসবে তারই হিসাব। ──
+    @Query("""
+        SELECT sheet, fbKey, question, groupHeading FROM questions
+        WHERE (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND (question LIKE '%' || :probe || '%' ESCAPE '\'
+               OR groupHeading LIKE '%' || :probe || '%' ESCAPE '\')
+    """)
+    suspend fun searchStemsByProbe(probe: String, tag: String): List<QuestionStemRow>
 }
+
+/** searchStemsByProbe()-এর হালকা projection — ট্যাগ preview-এর জন্য শুধু stem */
+data class QuestionStemRow(
+    val sheet: String,
+    val fbKey: String,
+    val question: String,
+    val groupHeading: String
+)
 
 // ── Helper projection classes ─────────────────────────────────────────────────
 data class SubjectCount(val subject: String, val count: Int)

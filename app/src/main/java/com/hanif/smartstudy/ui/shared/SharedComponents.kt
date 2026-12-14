@@ -1295,7 +1295,7 @@ fun QuestionCard(
 
             // ── 🎬 ট্যাগ-মিলে-যাওয়া শিক্ষকের ভিডিও ব্যাখ্যার ভেতরে (2026-12-14):
             // MCQ-তে ব্যাখ্যা খুললেই, MCQ নয় এমন প্রশ্নে উত্তর/ব্যাখ্যা দেখা গেলেই।
-            // মিল শুধু প্রশ্নের stem-এ ট্যাগ দিয়ে — অপশন/টপিক দিয়ে নয়;
+            // মিল শুধু প্রশ্নের stem + groupHeading-এ ট্যাগ দিয়ে — অপশন/টপিক দিয়ে নয়;
             // মিল না থাকলে কিছুই দেখায় না। ──
             val showExplanationVideo = when {
                 item.isMcq() -> explanationRequested ||
@@ -1303,7 +1303,7 @@ fun QuestionCard(
                 else -> showAnswerBox && displayExplanation.isNotBlank()
             }
             if (showExplanationVideo) {
-                com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection(item.question)
+                com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection(item.question, item.groupHeading)
             }
 
             // টেকনিক — কোনো প্রাইভেসি কনসেপ্ট নেই, তাই থাকলেই সবার জন্য

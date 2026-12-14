@@ -182,12 +182,18 @@ object TeacherVideoStore {
 
     fun cachedVideosOrNull(): List<Video>? = cachedVideos
 
+    // normalizeForMatch-এর regex আগে থেকে বানানো — Share preview-তে হাজার হাজার
+    // stem একসাথে যাচাই হয়, প্রতিবার Regex বানালে ধীর হয়ে যেত
+    private val blankRunRegex = Regex("[_\u2014\u2013-]{2,}")
+    private val punctRegex = Regex("[^\\p{L}\\p{N} ]")
+    private val spaceRegex = Regex("\\s+")
+
     /** মিলের জন্য লেখা স্বাভাবিক করা: ছোট হাতের, বিরামচিহ্ন/শূন্যস্থান-দাগ বাদ, ফাঁক একটা। */
     fun normalizeForMatch(text: String): String =
         text.lowercase()
-            .replace(Regex("[_\u2014\u2013-]{2,}"), " ")
-            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(blankRunRegex, " ")
+            .replace(punctRegex, " ")
+            .replace(spaceRegex, " ")
             .trim()
 
     /**
@@ -197,23 +203,35 @@ object TeacherVideoStore {
      * শব্দ/phrase থাকলেই (ইংরেজি ট্যাগে পুরো শব্দের সীমানা লাগে, যাতে
      * "since" ট্যাগ "sincerely"-তে না মেলে; বাংলা ট্যাগে অংশ-মিল চলবে,
      * যেমন "সমাস" মিলবে "সমাসের"-এও)।
+     *
+     * কোন ট্যাগে মিলেছে (মিল না থাকলে null) — কার্ডে "মিলেছে ট্যাগ: …" দেখাতে।
+     * groupHeading-ও stem-এর অংশ (2026-12-14): multi-part প্রশ্নে নিয়মের শব্দ
+     * প্রায়ই হেডিংয়ে থাকে (যেমন "কারক নির্ণয় কর"), শুধু sub-question-এ নয় —
+     * আগে হেডিং না দেখায় ওই প্রশ্নগুলোতে ভিডিও আসতই না।
+     * exactMatch-এ আগের আচরণ অক্ষত: ট্যাগ শুধু প্রশ্নের সাথে, শুধু হেডিংয়ের
+     * সাথে, বা হেডিং+প্রশ্ন মিলিয়ে — যেকোনো একটার সাথে হুবহু মিললেই হবে।
      */
-    fun matchesQuestion(video: Video, questionStem: String): Boolean {
+    fun matchedTag(video: Video, questionStem: String, groupHeading: String = ""): String? {
         val stem = normalizeForMatch(questionStem)
-        if (stem.isBlank()) return false
+        val heading = normalizeForMatch(groupHeading)
+        val combined = listOf(heading, stem).filter { it.isNotBlank() }.joinToString(" ")
+        if (combined.isBlank()) return null
         val tags = (video.tags as List<String>?) ?: emptyList()
-        return tags.any { raw ->
+        return tags.firstOrNull { raw ->
             val tag = normalizeForMatch(raw)
             if (tag.length < 2) false
-            else if (video.exactMatch) stem == tag
+            else if (video.exactMatch) stem == tag || heading == tag || combined == tag
             else if (tag.all { it.code < 128 }) {
-                Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(stem)
-            } else stem.contains(tag)
+                Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
+            } else combined.contains(tag)
         }
     }
 
-    fun matchingVideos(videos: List<Video>, questionStem: String): List<Video> =
-        videos.filter { matchesQuestion(it, questionStem) }
+    fun matchesQuestion(video: Video, questionStem: String, groupHeading: String = ""): Boolean =
+        matchedTag(video, questionStem, groupHeading) != null
+
+    fun matchingVideos(videos: List<Video>, questionStem: String, groupHeading: String = ""): List<Video> =
+        videos.filter { matchesQuestion(it, questionStem, groupHeading) }
 
     /**
      * টাইটেল থেকে অটো ট্যাগ প্রস্তাব। পরিচিত grammar-phrase আগে
@@ -226,8 +244,11 @@ object TeacherVideoStore {
         val known = listOf(
             "no sooner had", "scarcely had", "hardly had", "as soon as",
             "right form of verb", "passive voice", "active voice", "narration",
+            // একা generic "verb"/"noun"/"tense"/"article" ইচ্ছে করে নেই (2026-12-14):
+            // ওই এক শব্দ ট্যাগ হলে প্রায় সব ইংরেজি প্রশ্নেই ভুল মিল হয়ে যেত।
+            // phrase ("right form of verb", "passive voice") আগের মতোই থাকে।
             "preposition", "conjunction", "adjective", "adverb", "pronoun",
-            "article", "tense", "verb", "noun", "synonym", "antonym",
+            "synonym", "antonym",
             "while", "since", "unless", "until", "because of", "in spite of",
             "সমাস", "সন্ধি", "কারক", "বিভক্তি", "বাগধারা", "এক কথায় প্রকাশ",
             "সমার্থক", "বিপরীত", "উপসর্গ", "প্রত্যয়", "ধাতু", "বচন", "লিঙ্গ"
@@ -243,10 +264,13 @@ object TeacherVideoStore {
             "a", "an", "of", "in", "on", "to", "for", "and", "or", "এর", "ও",
             "করে", "করুন", "জানুন", "বুঝুন", "সব", "মাত্র", "মিনিটে"
         )
+        // টাইটেলের আলাদা শব্দ থেকেও একা generic শব্দ ট্যাগ হবে না (উপরের কারণেই)
+        val genericAlone = setOf("verb", "noun", "tense", "article")
         val words = title.split(Regex("[\\s,।|/\\-–—:;()\\[\\]]+"))
             .map { it.trim() }
-            .filter { it.length >= 3 && it.lowercase() !in stop }
+            .filter { it.length >= 3 && it.lowercase() !in stop && it.lowercase() !in genericAlone }
             .filter { w -> found.none { it.equals(w, true) || it.contains(w, true) } }
-        return (found + words).distinctBy { it.lowercase() }.take(6)
+        return (found + words).distinctBy { it.lowercase() }
+            .filterNot { it.lowercase() in genericAlone }.take(6)
     }
 }
