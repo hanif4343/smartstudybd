@@ -884,6 +884,12 @@ private fun ExamQAItem(
             )
         }
 
+        // ── 🎬 ট্যাগ-মিলে-যাওয়া শিক্ষকের ভিডিও (2026-12-14): উত্তর/ব্যাখ্যা
+        // দেখা যাচ্ছে এমন অবস্থায়ই (hide হলে নয়), মিল শুধু প্রশ্নের stem-এ ──
+        if (!hide) {
+            com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection(q.question)
+        }
+
         Spacer(Modifier.height(6.dp))
         // ── ফুটার: শুধু আইকন রো (শুনুন/বুকমার্ক/রিপোর্ট) — "▾ বিস্তারিত" টগল বাদ (written-এ ব্যাখ্যা লাগবে না) ──
         Row(

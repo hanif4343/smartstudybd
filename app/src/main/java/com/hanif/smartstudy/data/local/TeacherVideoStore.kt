@@ -30,7 +30,17 @@ object TeacherVideoStore {
         val topicName: String = "",
         val category: String = "",          // QBank পদবী (ফিক্সড তালিকা থেকে)
         val createdAt: Long = 0L,
-        val coverPath: String = ""          // ধরা কভার ফ্রেমের ছবি (ফোনেই থাকে)
+        val coverPath: String = "",         // ধরা কভার ফ্রেমের ছবি (ফোনেই থাকে)
+        // ── প্রশ্নের ব্যাখ্যায় ভিডিও দেখানোর ট্যাগ (মালিকের নির্দেশ 2026-12-14) ──
+        // tags: টাইটেল থেকে অটো-প্রস্তাব, সেভের সময় ব্যবহারকারী ঠিক/যোগ/বাদ করেন।
+        // exactMatch=false (ডিফল্ট): নিয়ম-মিল — প্রশ্নের stem-এ ট্যাগের শব্দ/phrase
+        //   থাকলেই (অপশনে থাকলে নয়, শুধু টপিক মিললে নয়) ব্যাখ্যায় ভিডিও আসবে।
+        // exactMatch=true: ট্যাগে লেখা প্রশ্নের সাথে stem হুবহু মিললেই শুধু ওই
+        //   নির্দিষ্ট প্রশ্নের ব্যাখ্যায় আসবে।
+        // পুরনো ভিডিওর JSON-এ এই field নেই — Gson null/false বসায়, loadVideos-এ
+        // normalize হয় (emptyList/false), পুরনো ভিডিও ভাঙে না।
+        val tags: List<String> = emptyList(),
+        val exactMatch: Boolean = false
     )
 
     data class CustomTopic(val subjectName: String = "", val topicName: String = "")
@@ -58,11 +68,18 @@ object TeacherVideoStore {
 
     suspend fun loadVideos(context: Context): List<Video> = try {
         val json = context.dataStore.data.first()[KEY_VIDEOS]
-        if (json.isNullOrBlank()) emptyList()
+        val loaded = if (json.isNullOrBlank()) emptyList()
         else (gson.fromJson<MutableList<Video>>(json, videoType) ?: mutableListOf())
-            // পুরনো JSON-এ coverPath field নেই — Gson সেটা null বসায়, normalize করে "" করো
-            .map { it.copy(coverPath = (it.coverPath as String?) ?: "") }
+            // পুরনো JSON-এ coverPath/tags field নেই — Gson সেটা null বসায়, normalize করো
+            .map {
+                it.copy(
+                    coverPath = (it.coverPath as String?) ?: "",
+                    tags = (it.tags as List<String>?)?.filter { t -> t.isNotBlank() } ?: emptyList()
+                )
+            }
             .sortedByDescending { it.createdAt }
+        cachedVideos = loaded
+        loaded
     } catch (e: Exception) { emptyList() }
 
     suspend fun addVideo(context: Context, video: Video) {
@@ -72,6 +89,7 @@ object TeacherVideoStore {
             it.category == video.category }
         list.add(0, video)
         context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
+        cachedVideos = list
     }
 
     /** প্লেয়ার থেকে আবার ফ্রেম ধরে কভার বদলানো। */
@@ -87,6 +105,7 @@ object TeacherVideoStore {
     }
 
     suspend fun deleteVideo(context: Context, id: String) {
+        cachedVideos = null
         val all = loadVideos(context)
         all.filter { it.id == id }.forEach {
             if (it.coverPath.isNotBlank()) runCatching { File(it.coverPath).delete() }
@@ -154,5 +173,80 @@ object TeacherVideoStore {
             list.add(CustomTopic(subjectName, topicName))
             context.dataStore.edit { it[KEY_TOPICS] = gson.toJson(list) }
         }
+    }
+
+    // ── ব্যাখ্যা UI-র জন্য in-memory cache: প্রতিটা প্রশ্ন-কার্ড DataStore না পড়ে
+    // এখান থেকে মিল খোঁজে। loadVideos/addVideo cache হালনাগাদ করে; মুছলে
+    // cache ফাঁকা হয় যাতে পরের বার নতুন করে পড়ে। ──
+    @Volatile private var cachedVideos: List<Video>? = null
+
+    fun cachedVideosOrNull(): List<Video>? = cachedVideos
+
+    /** মিলের জন্য লেখা স্বাভাবিক করা: ছোট হাতের, বিরামচিহ্ন/শূন্যস্থান-দাগ বাদ, ফাঁক একটা। */
+    fun normalizeForMatch(text: String): String =
+        text.lowercase()
+            .replace(Regex("[_\u2014\u2013\-]{2,}"), " ")
+            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    /**
+     * এই ভিডিওটা কি এই প্রশ্নের ব্যাখ্যায় আসবে? শুধু প্রশ্নের stem দেখা হয় —
+     * অপশন/উত্তর/টপিক কখনোই মেলানো হয় না।
+     * exactMatch: stem হুবহু ট্যাগের সমান হলেই। নাহলে: stem-এ ট্যাগের
+     * শব্দ/phrase থাকলেই (ইংরেজি ট্যাগে পুরো শব্দের সীমানা লাগে, যাতে
+     * "since" ট্যাগ "sincerely"-তে না মেলে; বাংলা ট্যাগে অংশ-মিল চলবে,
+     * যেমন "সমাস" মিলবে "সমাসের"-এও)।
+     */
+    fun matchesQuestion(video: Video, questionStem: String): Boolean {
+        val stem = normalizeForMatch(questionStem)
+        if (stem.isBlank()) return false
+        val tags = (video.tags as List<String>?) ?: emptyList()
+        return tags.any { raw ->
+            val tag = normalizeForMatch(raw)
+            if (tag.length < 2) false
+            else if (video.exactMatch) stem == tag
+            else if (tag.all { it.code < 128 }) {
+                Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(stem)
+            } else stem.contains(tag)
+        }
+    }
+
+    fun matchingVideos(videos: List<Video>, questionStem: String): List<Video> =
+        videos.filter { matchesQuestion(it, questionStem) }
+
+    /**
+     * টাইটেল থেকে অটো ট্যাগ প্রস্তাব। পরিচিত grammar-phrase আগে
+     * ("no sooner had", "while", "since"…), তারপর টাইটেলের অর্থবহ শব্দ —
+     * "চেনার উপায়/কীভাবে/শিখুন" জাতীয় ভরাট শব্দ বাদ। যেমন
+     * "Adjective চেনার উপায়" → ["Adjective"]।
+     */
+    fun suggestTags(title: String): List<String> {
+        val lower = title.lowercase()
+        val known = listOf(
+            "no sooner had", "scarcely had", "hardly had", "as soon as",
+            "right form of verb", "passive voice", "active voice", "narration",
+            "preposition", "conjunction", "adjective", "adverb", "pronoun",
+            "article", "tense", "verb", "noun", "synonym", "antonym",
+            "while", "since", "unless", "until", "because of", "in spite of",
+            "সমাস", "সন্ধি", "কারক", "বিভক্তি", "বাগধারা", "এক কথায় প্রকাশ",
+            "সমার্থক", "বিপরীত", "উপসর্গ", "প্রত্যয়", "ধাতু", "বচন", "লিঙ্গ"
+        )
+        // লম্বা phrase জেতে: "adverb" থাকলে ভেতরের "verb", "pronoun" থাকলে "noun" নয়
+        val matched = known.filter { lower.contains(it) }
+            .filter { k -> known.none { other -> other != k && other.contains(k) && lower.contains(other) } }
+        val found = matched
+            .map { k -> title.substring(lower.indexOf(k), lower.indexOf(k) + k.length) }
+        val stop = setOf(
+            "চেনার", "উপায়", "কীভাবে", "কিভাবে", "শিখুন", "শেখা", "সহজ", "সহজে",
+            "নিয়ম", "ক্লাস", "ভিডিও", "পার্ট", "part", "class", "video", "the",
+            "a", "an", "of", "in", "on", "to", "for", "and", "or", "এর", "ও",
+            "করে", "করুন", "জানুন", "বুঝুন", "সব", "মাত্র", "মিনিটে"
+        )
+        val words = title.split(Regex("[\\s,।|/\\-–—:;()\\[\\]]+"))
+            .map { it.trim() }
+            .filter { it.length >= 3 && it.lowercase() !in stop }
+            .filter { w -> found.none { it.equals(w, true) || it.contains(w, true) } }
+        return (found + words).distinctBy { it.lowercase() }.take(6)
     }
 }

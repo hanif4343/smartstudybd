@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -39,6 +41,7 @@ import com.hanif.smartstudy.data.repository.ContentRepository
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanif.smartstudy.viewmodel.StudyVideoViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -672,11 +675,25 @@ private fun SelectedTopicCard(topic: String, onChange: () -> Unit) {
     }
 }
 
+/** textbox-এ চাপলে (focus পেলে) কিবোর্ড ওঠার পর সেটাকে কিবোর্ডের উপরে
+ *  স্ক্রল করে আনে — কিবোর্ড textbox ঢেকে রাখবে না। */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.bringIntoViewOnFocus(
+    requester: BringIntoViewRequester,
+    scope: kotlinx.coroutines.CoroutineScope
+): Modifier = this.bringIntoViewRequester(requester).onFocusChanged {
+    if (it.isFocused) scope.launch { delay(300); requester.bringIntoView() }
+}
+
 /** Facebook থেকে Share করে আসা ভিডিও Study-তে সেভ করার স্ক্রিন।
  *  উপরে ভিডিও প্রিভিউ চলে — অংক স্পষ্ট জায়গায় pause করে
  *  "এই ফ্রেমটা কভার করো" ট্যাপ করলেই সেই ফ্রেম কার্ডের কভার।
- *  নাম ঐচ্ছিক (ছবিই পরিচয়)। বিষয়/টপিক সার্ভারের তালিকা থেকে ড্রপডাউনে। */
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+ *  নাম, বিষয় ও টপিক — তিনটাই বাধ্যতামূলক। ট্যাগ টাইটেল থেকে অটো-প্রস্তাব
+ *  আসে, সেভের আগে ঠিক/যোগ/বাদ করা যায়; checkbox-এ টিক দিলে ভিডিও শুধু
+ *  হুবহু-মিলে-যাওয়া প্রশ্নের ব্যাখ্যায়, টিক না দিলে প্রশ্নের stem-এ ট্যাগের
+ *  শব্দ/phrase থাকলেই ব্যাখ্যায় আসে (মালিকের নির্দেশ 2026-12-14)। */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit = onDone) {
     val context = LocalContext.current
@@ -700,6 +717,19 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
     var newTopic by remember { mutableStateOf("") }
     var creatingTopic by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // ── ট্যাগ: টাইটেল থেকে অটো-প্রস্তাব; ব্যবহারকারী নিজে বদলালে (tagsTouched)
+    // টাইটেল বদলেও তার ট্যাগ আর ওভাররাইট হবে না ──
+    var tags by remember { mutableStateOf(TeacherVideoStore.suggestTags(title)) }
+    var tagsTouched by remember { mutableStateOf(false) }
+    var newTag by remember { mutableStateOf("") }
+    var exactMatch by remember { mutableStateOf(false) }
+    // ── কিবোর্ড: শুধু textbox-এ চাপলেই আসবে; বিষয়/টপিক/অন্য জায়গায় চাপলে hide ──
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val hideKeyboard: () -> Unit = { keyboard?.hide(); focusManager.clearFocus() }
+    LaunchedEffect(title) {
+        if (!tagsTouched) tags = TeacherVideoStore.suggestTags(title)
+    }
 
     // ক্রপ এডিটর খোলা থাকলে ব্যাক চাপলে এডিটরই বন্ধ হবে (temp মুছে), স্ক্রিন নয়
     BackHandler(enabled = cropTempPath != null) {
@@ -734,9 +764,13 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
 
     val subjectFinal = if (creatingSubject) newSubject.trim() else selectedSubject
     val topicFinal = if (creatingSubject || creatingTopic) newTopic.trim() else selectedTopic
-    // নাম ঐচ্ছিক — বিষয় ও টপিক বাছলেই সেভ চালু
-    val canSave = !saving && url.isNotBlank() &&
-        !subjectFinal.isNullOrBlank() && !topicFinal.isNullOrBlank()
+    // নাম, বিষয়, টপিক — তিনটাই বাধ্যতামূলক; কোনটা বাকি তা নিচে লেখা থাকে
+    val missing = buildList {
+        if (title.isBlank()) add("ভিডিওর নাম")
+        if (subjectFinal.isNullOrBlank()) add("বিষয়")
+        if (topicFinal.isNullOrBlank()) add("টপিক")
+    }
+    val canSave = !saving && url.isNotBlank() && missing.isEmpty()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // status bar-এর সাথে লেগে/ঢাকা নয় — proper top inset + একটু বাড়তি জায়গা
@@ -750,11 +784,12 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
             ) {
                 Text("📖 Study-তে ভিডিও যোগ করুন", fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDone) { Text("বাতিল") }
+                TextButton(onClick = { hideKeyboard(); onDone() }) { Text("বাতিল") }
                 Button(
                     enabled = canSave, shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
                     onClick = {
+                        hideKeyboard()
                         saving = true
                         scope.launch {
                             TeacherVideoStore.addSubject(context, subjectFinal!!)
@@ -765,7 +800,10 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                                 kind = "study", subjectName = subjectFinal!!,
                                 topicName = topicFinal!!,
                                 createdAt = System.currentTimeMillis(),
-                                coverPath = coverPath
+                                coverPath = coverPath,
+                                tags = tags.map { it.trim() }.filter { it.isNotBlank() }
+                                    .distinctBy { it.lowercase() },
+                                exactMatch = exactMatch
                             ))
                             saving = false
                             Toast.makeText(context, "ভিডিও সেভ হয়েছে ✅", Toast.LENGTH_SHORT).show()
@@ -776,8 +814,8 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
             }
             HorizontalDivider()
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .imePadding().padding(16.dp)
+                Modifier.weight(1f).imePadding()
+                    .verticalScroll(rememberScrollState()).padding(16.dp)
             ) {
 
             // ভিডিও প্রিভিউ — অংক স্পষ্ট জায়গায় pause করে ফ্রেম ধরুন
@@ -813,6 +851,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5A623)),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
+                    hideKeyboard()
                     val activity = context.findActivity()
                     val wv = previewWebView
                     if (activity == null || wv == null) {
@@ -857,13 +896,24 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
             Spacer(Modifier.height(16.dp))
 
             val titleBring = remember { BringIntoViewRequester() }
+            val subjectBring = remember { BringIntoViewRequester() }
+            val topicBring = remember { BringIntoViewRequester() }
+            val tagBring = remember { BringIntoViewRequester() }
             OutlinedTextField(
                 value = title, onValueChange = { title = it },
-                label = { Text("ভিডিওর নাম (ঐচ্ছিক)") },
-                placeholder = { Text("খালি রাখলেও চলবে — ছবিই পরিচয়") },
+                label = { Text("ভিডিওর নাম *") },
+                placeholder = { Text("যেমন: Adjective চেনার উপায়") },
+                isError = title.isBlank(),
+                supportingText = {
+                    if (title.isBlank()) Text("নাম দেওয়া বাধ্যতামূলক — নাম ছাড়া সেভ হবে না")
+                },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().bringIntoViewRequester(titleBring)
-                    .onFocusChanged { if (it.isFocused) scope.launch { titleBring.bringIntoView() } },
+                    .onFocusChanged {
+                        if (it.isFocused) scope.launch {
+                            delay(300); titleBring.bringIntoView()
+                        }
+                    },
                 singleLine = true
             )
             Spacer(Modifier.height(16.dp))
@@ -887,10 +937,14 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = newSubject, onValueChange = { newSubject = it },
-                        label = { Text("নতুন বিষয়ের নাম") }, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                        label = { Text("নতুন বিষয়ের নাম *") }, shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .bringIntoViewOnFocus(subjectBring, scope),
+                        singleLine = true
                     )
-                    if (subjects.isNotEmpty()) TextButton(onClick = { creatingSubject = false }) {
+                    if (subjects.isNotEmpty()) TextButton(onClick = {
+                        hideKeyboard(); creatingSubject = false
+                    }) {
                         Text("তালিকা থেকে বাছুন")
                     }
                     Spacer(Modifier.height(12.dp))
@@ -899,8 +953,10 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = newTopic, onValueChange = { newTopic = it },
-                        label = { Text("টপিকের নাম") }, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                        label = { Text("টপিকের নাম *") }, shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .bringIntoViewOnFocus(topicBring, scope),
+                        singleLine = true
                     )
                 }
                 selectedSubject == null -> {
@@ -908,12 +964,13 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                         label = "📚 ১. বিষয় বাছুন", items = subjects,
                         createLabel = "+ নতুন বিষয় তৈরি করুন",
                         emptyText = "বিষয়ের তালিকা আসছে…",
-                        onPick = { selectedSubject = it; selectedTopic = null; creatingTopic = false },
-                        onCreate = { creatingSubject = true }
+                        onPick = { hideKeyboard(); selectedSubject = it; selectedTopic = null; creatingTopic = false },
+                        onCreate = { hideKeyboard(); creatingSubject = true }
                     )
                 }
                 else -> {
                     SelectedSubjectCard(selectedSubject!!) {
+                        hideKeyboard()
                         selectedSubject = null; selectedTopic = null; creatingTopic = false
                     }
                     Spacer(Modifier.height(14.dp))
@@ -924,11 +981,13 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = newTopic, onValueChange = { newTopic = it },
-                                label = { Text("নতুন টপিকের নাম") },
+                                label = { Text("নতুন টপিকের নাম *") },
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth(), singleLine = true
+                                modifier = Modifier.fillMaxWidth()
+                                    .bringIntoViewOnFocus(topicBring, scope),
+                                singleLine = true
                             )
-                            TextButton(onClick = { creatingTopic = false }) {
+                            TextButton(onClick = { hideKeyboard(); creatingTopic = false }) {
                                 Text("তালিকা থেকে বাছুন")
                             }
                         }
@@ -938,20 +997,132 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                                 items = topicsBySubject[selectedSubject].orEmpty(),
                                 createLabel = "+ নতুন টপিক তৈরি করুন",
                                 emptyText = "এই বিষয়ে টপিক নেই — নতুন তৈরি করুন",
-                                onPick = { selectedTopic = it },
-                                onCreate = { creatingTopic = true }
+                                onPick = { hideKeyboard(); selectedTopic = it },
+                                onCreate = { hideKeyboard(); creatingTopic = true }
                             )
                         }
                         else -> {
-                            SelectedTopicCard(selectedTopic!!) { selectedTopic = null }
+                            SelectedTopicCard(selectedTopic!!) { hideKeyboard(); selectedTopic = null }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(20.dp))
-            if (!canSave) Text(
-                "বিষয় ও টপিক বাছলেই সেভ চালু হবে।",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            // ── ট্যাগ: আগে checkbox, তারপর editable ট্যাগ (chips + যোগ করার ঘর) ──
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { exactMatch = !exactMatch }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = exactMatch, onCheckedChange = { exactMatch = it })
+                        Column(Modifier.weight(1f)) {
+                            Text("প্রশ্নের সাথে হুবহু মিলে", fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp, fontFamily = NotoSansBengali)
+                            Text(
+                                if (exactMatch)
+                                    "টিক দেওয়া আছে: নিচের ট্যাগে প্রশ্নটা হুবহু লিখুন — শুধু ওই নির্দিষ্ট প্রশ্নের ব্যাখ্যায় ভিডিও আসবে।"
+                                else
+                                    "টিক না দিলে: প্রশ্নের লেখায় ট্যাগের শব্দ/phrase থাকলেই (যেমন no sooner had, while, since) ব্যাখ্যার ভেতরে ভিডিও আসবে। শুধু অপশনে থাকলে বা শুধু টপিক মিললে আসবে না।",
+                                fontSize = 12.sp, fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("🏷️ ট্যাগ", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                        fontFamily = NotoSansBengali)
+                    Text("নামের থেকে অটো এসেছে — দেখে ঠিক করে নিন, যোগ/বাদ করা যাবে।",
+                        fontSize = 12.sp, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    if (tags.isEmpty()) {
+                        Text("ট্যাগ নেই — ট্যাগ না থাকলে ভিডিও শুধু Study-তে থাকবে, প্রশ্নের ব্যাখ্যায় আসবে না।",
+                            fontSize = 12.sp, fontFamily = NotoSansBengali,
+                            color = Color(0xFFD97706), fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            tags.forEach { tag ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF4F46E5).copy(alpha = 0.12f),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp, Color(0xFF4F46E5).copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        Modifier.padding(start = 12.dp, end = 6.dp,
+                                            top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(tag, fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NotoSansBengali)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("✕", fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFDC2626),
+                                            modifier = Modifier.clip(CircleShape)
+                                                .clickable {
+                                                    tagsTouched = true
+                                                    tags = tags - tag
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newTag, onValueChange = { newTag = it },
+                            label = { Text("নতুন ট্যাগ যোগ করুন") },
+                            placeholder = { Text("যেমন: no sooner had") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                                .bringIntoViewOnFocus(tagBring, scope),
+                            singleLine = true
+                        )
+                        Button(
+                            enabled = newTag.isNotBlank(),
+                            shape = RoundedCornerShape(50),
+                            onClick = {
+                                tagsTouched = true
+                                val added = newTag.split(",")
+                                    .map { it.trim() }.filter { it.isNotBlank() }
+                                tags = (tags + added)
+                                    .distinctBy { it.lowercase() }
+                                newTag = ""
+                            }
+                        ) { Text("যোগ করুন", fontFamily = NotoSansBengali,
+                            fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (!canSave && !saving) Text(
+                "সেভ করতে বাকি: " + missing.joinToString(", ") +
+                    " — এগুলো দিলেই সেভ চালু হবে।",
+                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                fontFamily = NotoSansBengali, color = Color(0xFFDC2626)
             )
             Spacer(Modifier.height(24.dp))
             }
