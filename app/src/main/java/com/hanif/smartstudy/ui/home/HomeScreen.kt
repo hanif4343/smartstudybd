@@ -215,7 +215,8 @@ fun HomeScreen(
             },
             onHelp         = { showHelp = true },
             onAbout        = { showAbout = true },
-            onForceResync  = { viewModel.forceFullResync() }
+            onForceResync  = { viewModel.forceFullResync() },
+            onSearchClick  = onSearchClick
         )
 
         // ── Force-resync ফিডব্যাক ব্যানার — ৩ সেকেন্ড পর অথবা ট্যাপে বন্ধ হয়ে যায় ──
@@ -248,72 +249,31 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ── বড় সার্চ বার (2026-12-14): হোমের একদম প্রথমে, যাতে প্রশ্ন/উত্তর/
-            // অপশন/বিষয়/টপিক/প্রশ্নপত্র — সবকিছু এক জায়গা থেকে খোঁজা যায়।
-            // চাপলে আগের GlobalSearchScreen-ই খোলে (onSearchClick অপরিবর্তিত);
-            // হোমের বাকি ডিজাইন/টাইল আগের মতোই। ──
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .clickable { onSearchClick() },
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp, PrimaryIndigo.copy(alpha = 0.30f)),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape)
-                                .background(PrimaryIndigo),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = "খুঁজুন",
-                                tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            // ছোট placeholder-ধাঁচের লেখা — কোথায় খোঁজা হয় তা
-                            // নিচের ছোট লাইনে, বাক্সে লম্বা লেখা নয়
-                            Text(
-                                "প্রশ্ন খুঁজুন…",
-                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                fontFamily = NotoSansBengali,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "প্রশ্ন, উত্তর, বিষয়, টপিক, প্রশ্নপত্র — Quiz · QBank · Study",
-                                fontSize = 11.sp, fontFamily = NotoSansBengali,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
+            // ── অনুমোদিত ডেমো (2026-12-15): সার্চ বার হেডার কার্ডের ভেতরে,
+            // নিচে ৯টি গভীর রঙের টাইল, "যেখানে থেমেছিলেন" কার্ড, বিষয় তালিকা।
+            // কোনো লোডিং/স্পিনার/স্কেলেটন নেই — ডেটা না এলেও লেআউট সঙ্গে সঙ্গে দেখায়।
             state.error?.let { item { ErrorBanner(it) } }
+            item { Spacer(Modifier.height(2.dp)) }
 
             item {
-                HomeMyStudySection(
-                    state    = state,
-                    onRecent = openRecent,
-                    onSaved  = { onOpenMenuPage("bookmarks") },
-                    onWrong  = { onOpenMenuPage("wrongreview") }
+                HomeTilesGrid(
+                    state        = state,
+                    onQuiz       = onOpenQuizTab,
+                    onQBank      = onOpenQBankTab,
+                    onStudy      = onOpenStudyTab,
+                    onModelTest  = { onOpenMockTest(true) },
+                    onTyping     = onOpenTyping,
+                    onViva       = onOpenViva,
+                    onWrong      = { onOpenMenuPage("wrongreview") },
+                    onSaved      = { onOpenMenuPage("bookmarks") },
+                    onHistory    = { onOpenMenuPage("testhistory") }
                 )
             }
             item {
-                HomePracticeSection(
-                    state       = state,
-                    onModelTest = { onOpenMockTest(true) },
-                    onTyping    = onOpenTyping,
-                    onHistory   = { onOpenMenuPage("testhistory") }
-                )
+                HomeContinueCard(state = state, onContinue = openRecent)
+            }
+            item {
+                HomeSubjectsList(onOpenQuiz = onOpenQuizTab)
             }
 
             item { AdBannerPlaceholder() }
@@ -457,7 +417,8 @@ private fun HomeStudentCard(
     onToggleDark: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
-    onForceResync: () -> Unit
+    onForceResync: () -> Unit,
+    onSearchClick: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val name = state.user?.displayName() ?: "বন্ধু"
@@ -469,7 +430,7 @@ private fun HomeStudentCard(
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF0F766E), Color(0xFF0891B2), Color(0xFF22D3EE))))
+            .background(Brush.linearGradient(listOf(Color(0xFF083F36), Color(0xFF0B6650), Color(0xFF0F8268))))
             .padding(16.dp)
     ) {
         Column {
@@ -484,6 +445,10 @@ private fun HomeStudentCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
+                    Text(
+                        "আসসালামু আলাইকুম", fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.85f), fontFamily = NotoSansBengali
+                    )
                     Text(
                         name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
                         color = Color.White, fontFamily = NotoSansBengali,
@@ -508,8 +473,8 @@ private fun HomeStudentCard(
                 }
                 if (isAdmin) {
                     IconButton(onClick = onForceResync, enabled = !state.isRefreshingAll) {
-                        if (state.isRefreshingAll) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        else Icon(Icons.Default.Refresh, contentDescription = "Force Full Resync", tint = Color.White)
+                        Icon(Icons.Default.Refresh, contentDescription = "Force Full Resync",
+                            tint = if (state.isRefreshingAll) Color.White.copy(alpha = 0.45f) else Color.White)
                     }
                 }
                 BadgedBox(badge = {
@@ -572,6 +537,48 @@ private fun HomeStudentCard(
                     }
                 }
             }
+            // ── সার্চ বার (ডেমো): চাপলে আগের GlobalSearchScreen-ই খোলে ──
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable { onSearchClick() },
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                shadowElevation = 2.dp
+            ) {
+                Row(
+                    Modifier.padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = "খুঁজুন",
+                        tint = Color(0xFF7D8A9E), modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        "প্রশ্ন, বিষয়, টপিক বা প্রশ্নপত্র খুঁজুন…",
+                        fontSize = 13.5.sp, fontFamily = NotoSansBengali,
+                        color = Color(0xFF97A1B3), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    )
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF0D7261)) {
+                        Text(
+                            "খুঁজুন", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = Color.White, fontFamily = NotoSansBengali,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+            // ── Quick stats — সব সংখ্যা আসল state থেকে; ডেটা না এলে "—" (স্পিনার নয়) ──
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeQuickStat(
+                    if (ov.totalQuestions > 0) bnNum(ov.totalQuestions) else "—",
+                    "মোট প্রশ্ন", Modifier.weight(1f)
+                )
+                HomeQuickStat(bnNum(ov.todayQuizAnswered), "আজ অনুশীলন", Modifier.weight(1f))
+                HomeQuickStat(
+                    "${bnNum(state.streakInfo.streakDays)} দিন", "Streak", Modifier.weight(1f)
+                )
+            }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("আজকের লক্ষ্য", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -596,16 +603,6 @@ private fun HomeStudentCard(
     }
 }
 
-private data class HomeFeature(
-    val title: String,
-    val subtitle: String,
-    val small: String,
-    val icon: ImageVector,
-    val iconColor: Color,
-    val iconBg: Brush,
-    val onClick: () -> Unit
-)
-
 @Composable
 private fun HomeSectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -622,123 +619,216 @@ private fun HomeSectionTitle(title: String, action: String? = null, onAction: ()
 }
 
 @Composable
-private fun HomeFeatureCard(feature: HomeFeature, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.aspectRatio(0.74f).clickable { feature.onClick() },
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp),
-        border = BorderStroke(1.dp, Color(0xFF0891B2).copy(alpha = 0.14f))
+private fun HomeQuickStat(value: String, label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                color = Color.White, fontFamily = NotoSansBengali, maxLines = 1)
+            Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.88f), fontFamily = NotoSansBengali, maxLines = 1)
+        }
+    }
+}
+
+// ── অনুমোদিত ডেমোর ৯ টাইল — গভীর solid রঙ, সাদা আইকন, আইকনের পেছনে হালকা
+// গ্রেডিয়েন্ট বাক্স। ডেমোর ভোকাবুলারি/জব সার্কুলার/আমার নোট-এর আলাদা পেজ
+// অ্যাপে নেই, তাই ওই জায়গায় আসল ফিচার (টাইপিং/ভাইভা/ভুল রিভিউ) বসানো হয়েছে।
+private data class HomeTile(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val color: Color,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun HomeTilesGrid(
+    state: HomeUiState,
+    onQuiz: () -> Unit,
+    onQBank: () -> Unit,
+    onStudy: () -> Unit,
+    onModelTest: () -> Unit,
+    onTyping: () -> Unit,
+    onViva: () -> Unit,
+    onWrong: () -> Unit,
+    onSaved: () -> Unit,
+    onHistory: () -> Unit
+) {
+    val ov = state.overview
+    val tiles = listOf(
+        HomeTile("কুইজ", "টপিক ধরে অনুশীলন", Icons.Default.GpsFixed, Color(0xFF5468C4), onQuiz),
+        HomeTile("প্রশ্ন ব্যাংক", "বিগত বছরের প্রশ্ন", Icons.Default.MenuBook, Color(0xFFBF5470), onQBank),
+        HomeTile("স্টাডি ভিডিও", "শিক্ষকের ক্লাস", Icons.Default.PlayCircleFilled, Color(0xFF12836F), onStudy),
+        HomeTile(
+            "মডেল টেস্ট",
+            if (ov.todayModelTests > 0) "আজ ${bnNum(ov.todayModelTests)}টি দেওয়া" else "সময় ধরে পরীক্ষা",
+            Icons.Default.Timer, Color(0xFFBD7F1A), onModelTest
+        ),
+        HomeTile("টাইপিং", "বাংলা টাইপিং অনুশীলন", Icons.Default.Keyboard, Color(0xFF7D55B8), onTyping),
+        HomeTile("ভাইভা", "মৌখিক পরীক্ষা", Icons.Default.Mic, Color(0xFF35749E), onViva),
+        HomeTile("ভুল রিভিউ", "${bnNum(state.wrongCount)}টি ভুল প্রশ্ন", Icons.Default.Cancel, Color(0xFF5D9455), onWrong),
+        HomeTile("বুকমার্ক", "${bnNum(state.savedCount)}টি সেভ করা", Icons.Default.Bookmark, Color(0xFFB3568A), onSaved),
+        HomeTile(
+            "ইতিহাস",
+            if (ov.quizAttempted > 0) "${bnNum(ov.quizAccuracyPct)}% সঠিক" else "আগের ফলাফল",
+            Icons.Default.History, Color(0xFF5F7186), onHistory
+        )
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        HomeSectionTitle("সব অপশন")
+        tiles.chunked(3).forEach { rowTiles ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                rowTiles.forEach { tile ->
+                    HomeTileCard(tile, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTileCard(tile: HomeTile, modifier: Modifier = Modifier) {
+    Box(
+        modifier.height(104.dp).clip(RoundedCornerShape(20.dp))
+            .background(tile.color)
+            .border(1.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .clickable { tile.onClick() }
+            .padding(horizontal = 6.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.fillMaxSize().padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
-                Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(feature.iconBg),
+                Modifier.size(47.dp).clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(feature.icon, contentDescription = null, tint = feature.iconColor, modifier = Modifier.size(38.dp))
+                Icon(tile.icon, contentDescription = null, tint = Color.White,
+                    modifier = Modifier.size(26.dp))
             }
-            Text(
-                feature.title, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                lineHeight = 15.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp)
-            )
-            Text(
-                feature.subtitle, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+            Text(tile.title, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                color = Color.White, fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tile.subtitle, fontSize = 10.5.sp, fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.88f), fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ── "যেখানে থেমেছিলেন" — সাম্প্রতিক কার্যক্রম থেকে; না থাকলে শুরু করার কার্ড ──
+@Composable
+private fun HomeContinueCard(state: HomeUiState, onContinue: () -> Unit) {
+    val last = state.recentActivity.firstOrNull()
+    val pct = state.overview.progressPct.coerceIn(0, 100)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("যেখানে থেমেছিলেন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                color = Color(0xFF0D7261), fontFamily = NotoSansBengali)
+            Spacer(Modifier.height(4.dp))
+            Text(last?.title ?: "এখনো পড়া শুরু হয়নি", fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = NotoSansBengali, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(last?.subtitle ?: "কুইজ বা প্রশ্ন ব্যাংক থেকে শুরু করুন", fontSize = 12.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                feature.small, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F766E), fontFamily = NotoSansBengali,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp))
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+            ) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(pct / 100f)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF0F8268), Color(0xFF5468C4))))
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("সার্বিক অগ্রগতি ${bnNum(pct)}%", fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = NotoSansBengali,
+                    modifier = Modifier.weight(1f))
+                Surface(
+                    modifier = Modifier.clickable { onContinue() },
+                    shape = RoundedCornerShape(12.dp), color = Color(0xFF0D7261)
+                ) {
+                    Text(if (last != null) "চালিয়ে যান" else "শুরু করুন",
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                        fontFamily = NotoSansBengali,
+                        modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp))
+                }
+            }
         }
     }
 }
 
+// ── বিষয় তালিকা (ডেমো) — সংখ্যা বানানো হয়নি; চাপলে Quiz ট্যাবের আসল
+// বিষয় তালিকা খোলে, যেখানে আসল অধ্যায়/প্রশ্নসংখ্যা আছে।
 @Composable
-private fun HomeMyStudySection(
-    state: HomeUiState,
-    onRecent: () -> Unit,
-    onSaved: () -> Unit,
-    onWrong: () -> Unit
-) {
-    val last = state.recentActivity.firstOrNull()
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        HomeSectionTitle("আমার পড়া")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            HomeFeatureCard(
-                HomeFeature(
-                    "সাম্প্রতিক", last?.title ?: "শুরু করুন", last?.subtitle ?: "চালিয়ে যান",
-                    Icons.Default.MenuBook, Color(0xFF0F766E),
-                    Brush.linearGradient(listOf(Color(0xFFCCFBF1), Color(0xFF5EEAD4))), onRecent
-                ), Modifier.weight(1f)
-            )
-            HomeFeatureCard(
-                HomeFeature(
-                    "Saved Questions", "${bnNum(state.savedCount)}টি প্রশ্ন", "রিভিশনের জন্য",
-                    Icons.Default.Bookmark, Color(0xFFD97706),
-                    Brush.linearGradient(listOf(Color(0xFFFEF3C7), Color(0xFFFBBF24))), onSaved
-                ), Modifier.weight(1f)
-            )
-            HomeFeatureCard(
-                HomeFeature(
-                    "Wrong Review", "${bnNum(state.wrongCount)}টি ভুল", "আবার অনুশীলন",
-                    Icons.Default.Cancel, Color(0xFFDC2626),
-                    Brush.linearGradient(listOf(Color(0xFFFFE4E6), Color(0xFFFDA4AF))), onWrong
-                ), Modifier.weight(1f)
-            )
+private fun HomeSubjectsList(onOpenQuiz: () -> Unit) {
+    val subjects = listOf(
+        Triple("বাংলাদেশ বিষয়াবলি", Icons.Default.Place, Color(0xFF5468C4)),
+        Triple("বাংলা সাহিত্য", Icons.Default.MenuBook, Color(0xFFB3568A)),
+        Triple("বাংলা ব্যাকরণ", Icons.Default.Spellcheck, Color(0xFF0F8268)),
+        Triple("English Grammar", Icons.Default.Translate, Color(0xFF7D55B8)),
+        Triple("গণিত", Icons.Default.Calculate, Color(0xFFB97A16))
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HomeSectionTitle("বিষয়সমূহ", action = "সব দেখুন", onAction = onOpenQuiz)
+        subjects.forEach { (name, icon, color) ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable { onOpenQuiz() },
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Box(
+                        Modifier.size(37.dp).clip(RoundedCornerShape(12.dp)).background(color),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("টপিক ধরে অনুশীলন", fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = NotoSansBengali)
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp))
+                }
+            }
         }
     }
 }
-
-@Composable
-private fun HomePracticeSection(
-    state: HomeUiState,
-    onModelTest: () -> Unit,
-    onTyping: () -> Unit,
-    onHistory: () -> Unit
-) {
-    val ov = state.overview
-    val last = state.recentActivity.firstOrNull()
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        HomeSectionTitle("অনুশীলন")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            HomeFeatureCard(
-                HomeFeature(
-                    "Model Test",
-                    if (ov.todayModelTests > 0) "আজ ${bnNum(ov.todayModelTests)}টি" else "সময় ধরে পরীক্ষা",
-                    if (ov.weekModelTests > 0) "এই সপ্তাহে ${bnNum(ov.weekModelTests)}টি" else "শুরু করুন",
-                    Icons.Default.AssignmentTurnedIn, Color(0xFF2563EB),
-                    Brush.linearGradient(listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))), onModelTest
-                ), Modifier.weight(1f)
-            )
-            HomeFeatureCard(
-                HomeFeature(
-                    "Typing", "বাংলা টাইপিং", "গতি বাড়ান",
-                    Icons.Default.Keyboard, Color(0xFF16A34A),
-                    Brush.linearGradient(listOf(Color(0xFFDCFCE7), Color(0xFF86EFAC))), onTyping
-                ), Modifier.weight(1f)
-            )
-            HomeFeatureCard(
-                HomeFeature(
-                    "History", last?.subtitle ?: "শেষ ফলাফল",
-                    if (ov.quizAttempted > 0) "${bnNum(ov.quizAccuracyPct)}% সঠিক" else "এখনো নেই",
-                    Icons.Default.History, Color(0xFF7C3AED),
-                    Brush.linearGradient(listOf(Color(0xFFEDE9FE), Color(0xFFC4B5FD))), onHistory
-                ), Modifier.weight(1f)
-            )
-        }
-    }
-}
-
 
 
 
@@ -807,7 +897,7 @@ private fun HomeHeaderBar(
         if (isAdmin) {
             IconButton(onClick = onForceResyncClick, modifier = Modifier.size(34.dp), enabled = !state.isRefreshingAll) {
                 if (state.isRefreshingAll) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF7C3AED))
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF7C3AED))
                 } else {
                     Icon(
                         Icons.Default.Refresh,

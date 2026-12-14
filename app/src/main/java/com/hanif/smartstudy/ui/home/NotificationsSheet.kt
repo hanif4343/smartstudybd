@@ -65,10 +65,10 @@ fun NotificationsSheet(
             }
 
             when {
-                isLoading -> {
-                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp, color = Color(0xFF4F46E5))
-                    }
+                // হোমে কোনো লোডিং/স্পিনার নয় (অনুমোদিত ডেমো) — ডেটা এলে
+                // তালিকা/খালি অবস্থা সরাসরি দেখায়, মাঝখানে ফাঁকা জায়গা থাকে
+                isLoading && notifications.isEmpty() -> {
+                    Spacer(Modifier.height(48.dp))
                 }
                 notifications.isEmpty() -> {
                     Column(

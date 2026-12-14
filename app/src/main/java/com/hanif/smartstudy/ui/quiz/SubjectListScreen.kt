@@ -3297,34 +3297,9 @@ fun SubTopicListScreen(
 
 /** Quiz টপিকের রঙ — সিরিয়াল অনুযায়ী ঘুরে ঘুরে, যাতে পাশাপাশি কার্ড আলাদা রঙের হয়। */
 private val quizTopicPalette = listOf(
-    Color(0xFF2563EB), Color(0xFF059669), Color(0xFF7C3AED), Color(0xFFD97706),
-    Color(0xFF0891B2), Color(0xFFDB2777), Color(0xFF4F46E5), Color(0xFF16A34A)
+    Color(0xFF5468C4), Color(0xFF0F8268), Color(0xFF7D55B8), Color(0xFFB97A16),
+    Color(0xFF35749E), Color(0xFFB3568A), Color(0xFF5D9455), Color(0xFFBF5470)
 )
-
-private fun quizTopicIcon(name: String): String = when {
-    name.contains("সন্ধি") || name.contains("সমাস") || name.contains("কারক") ||
-        name.contains("ব্যাকরণ") || name.contains("শব্দ") -> "📝"
-    name.contains("সাহিত্য") || name.contains("কবি") || name.contains("লেখক") ||
-        name.contains("উপন্যাস") || name.contains("নাটক") -> "📚"
-    name.contains("grammar", true) || name.contains("tense", true) ||
-        name.contains("verb", true) || name.contains("preposition", true) ||
-        name.contains("sentence", true) -> "🔤"
-    name.contains("vocabulary", true) || name.contains("synonym", true) ||
-        name.contains("antonym", true) || name.contains("spelling", true) -> "🗂️"
-    name.contains("শতকরা") || name.contains("লাভ") || name.contains("সুদ") ||
-        name.contains("অনুপাত") -> "🧮"
-    name.contains("জ্যামিতি") || name.contains("ত্রিভুজ") || name.contains("বৃত্ত") ||
-        name.contains("ক্ষেত্রফল") -> "📐"
-    name.contains("বীজগণিত") || name.contains("সমীকরণ") || name.contains("মান নির্ণয়") -> "➗"
-    name.contains("সংখ্যা") || name.contains("ভগ্নাংশ") || name.contains("গসাগু") ||
-        name.contains("লসাগু") -> "🔢"
-    name.contains("বাংলাদেশ") -> "🇧🇩"
-    name.contains("আন্তর্জাতিক") || name.contains("বিশ্ব") -> "🌍"
-    name.contains("কম্পিউটার") || name.contains("computer", true) ||
-        name.contains("ict", true) -> "💻"
-    name.contains("বিজ্ঞান") -> "🔬"
-    else -> "🎯"
-}
 
 @Composable
 private fun TopicGridCard(
@@ -3354,7 +3329,6 @@ private fun TopicGridCard(
                     .padding(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("🏆", fontSize = 22.sp)
                     Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold, color = Color.White, fontFamily = NotoSansBengali, maxLines = 2)
                     Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 11.sp,
@@ -3365,73 +3339,51 @@ private fun TopicGridCard(
         return
     }
     val accent = quizTopicPalette[(serialNo - 1).coerceAtLeast(0).mod(quizTopicPalette.size)]
-    // FIX (2026-12-14): কার্ড ভাঙা দেখাত — স্বচ্ছ হালকা রঙে ছায়া/ফ্রেম আলাদা
-    // দেখাত, নাম ১/২ লাইন হলে পাশাপাশি কার্ডের উচ্চতা মিলত না, progress বার
-    // একদম নিচের কিনারায় কেটে যেত। এখন: নির্দিষ্ট উচ্চতা, solid সাদা কার্ড,
-    // নামের জায়গা নির্দিষ্ট, সব ভেতরে padding-সহ।
+    // অনুমোদিত ডেমো (2026-12-15): টপিক কার্ডে ইমোজি/আইকন নেই — শুধু
+    // টপিকের নাম, প্রশ্নসংখ্যা (pill), % সম্পন্ন আর progress bar; হালকা
+    // প্যাস্টেল পটভূমি সিরিয়াল অনুযায়ী ঘোরে। Admin সাজানোর মোডে শুধু
+    // উপরে-নিচে বোতাম দুটো থাকে (কার্যকরী, সাজসজ্জা নয়)।
     Card(
-        modifier  = modifier.fillMaxWidth().height(152.dp)
+        modifier  = modifier.fillMaxWidth().height(if (reorderEnabled) 150.dp else 124.dp)
             .then(if (!reorderEnabled) Modifier.clickable { onClick() } else Modifier),
         shape     = RoundedCornerShape(18.dp),
         colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp),
-        border    = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Column(
-            Modifier.fillMaxSize().background(accent.copy(alpha = 0.07f)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxSize().background(accent.copy(alpha = 0.13f)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.62f)))),
-                    contentAlignment = Alignment.Center
-                ) { Text(quizTopicIcon(st.name), fontSize = 18.sp) }
-                Spacer(Modifier.weight(1f))
-                if (serialNo > 0) {
-                    Text(
-                        bnDigits(serialNo), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                        color = accent, fontFamily = NotoSansBengali,
-                        modifier = Modifier.clip(RoundedCornerShape(50))
-                            .background(accent.copy(alpha = 0.14f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Text(st.name, fontSize = 14.sp,
+            Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 18.sp,
+                fontFamily = NotoSansBengali, maxLines = 2, lineHeight = 20.sp,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.height(36.dp))
-            if (status != null && status != StudyTopicStatus.NOT_STARTED) {
-                Text("${status.emoji} ${status.label}", fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    color = status.color, fontFamily = NotoSansBengali, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(status.color.copy(alpha = 0.12f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                modifier = Modifier.height(40.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
                 Text(
-                    "${bnDigits(st.totalQ)} প্রশ্ন", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    "${bnDigits(st.totalQ)}টি প্রশ্ন", fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     color = Color.White, fontFamily = NotoSansBengali,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(accent)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
                 )
-                Text("${bnDigits(st.progressPct)}% সম্পন্ন", fontSize = 10.sp,
+                Text("${bnDigits(st.progressPct)}% সম্পন্ন", fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = mutedColor, fontFamily = NotoSansBengali, maxLines = 1)
             }
             Box(
-                Modifier.fillMaxWidth().height(5.dp)
-                    .clip(RoundedCornerShape(20.dp)).background(accent.copy(alpha = 0.15f))
+                Modifier.fillMaxWidth().height(7.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f))
             ) {
                 Box(
                     Modifier.fillMaxWidth((st.progressPct / 100f).coerceIn(0f, 1f)).fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(accent, Color(0xFF22C55E))))
+                        .clip(RoundedCornerShape(20.dp)).background(accent)
                 )
-            }
-            if (reviewPct != null) {
-                Text("✓ রিভিউ: $reviewPct%", fontSize = 9.sp, color = Color(0xFFB45309),
-                    fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
             }
             if (reorderEnabled) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -3478,7 +3430,6 @@ private fun SubTopicCard(
                 verticalAlignment     = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("🏆", fontSize = 20.sp)
                 Column(Modifier.weight(1f)) {
                     Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF059669), fontFamily = NotoSansBengali)
@@ -3510,7 +3461,7 @@ private fun SubTopicCard(
                         color = textColor, fontFamily = NotoSansBengali, modifier = Modifier.weight(1f, fill = false))
                     // ── Study Nav Phase 5: Topic-status ব্যাজ (Not Started-এ কিছু দেখায় না) ──
                     if (status != null && status != StudyTopicStatus.NOT_STARTED) {
-                        Text("${status.emoji} ${status.label}", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        Text(status.label, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             color = status.color, fontFamily = NotoSansBengali, maxLines = 1,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp))
                                 .background(status.color.copy(alpha = 0.12f))
@@ -3572,7 +3523,6 @@ private fun QBankTopicCard(
             elevation = CardDefaults.cardElevation(1.dp)
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("🏆", fontSize = 20.sp)
                 Text(if (reorderEnabled && serialNo > 0) "$serialNo. ${st.name}" else st.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF059669), fontFamily = NotoSansBengali, maxLines = 2)
                 Text("${st.modelTestCount}টি টেস্ট · পূর্ণমান", fontSize = 10.sp,
@@ -3587,7 +3537,6 @@ private fun QBankTopicCard(
         "mixed"   -> Color(0xFFEA580C)
         else      -> Color(0xFF0891B2)
     }
-    val typeIcon  = when (st.questionTypeLabel) { "written" -> "✍️"; "mixed" -> "🔀"; else -> "🔘" }
     val typeLabel = when (st.questionTypeLabel) { "written" -> "লিখিত"; "mixed" -> "মিশ্র"; else -> "MCQ" }
 
     Card(
@@ -3638,16 +3587,15 @@ private fun QBankTopicCard(
                 // ── দুই-ভাগ: MCQ আর লিখিত আলাদা সংখ্যায় ──
                 Text(totalQLabel(st.totalQ), fontSize = 14.sp, color = mutedColor, fontFamily = NotoSansBengali)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🔘 MCQ ${bnDigits(st.mcqCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                    Text("MCQ ${bnDigits(st.mcqCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF0891B2), fontFamily = NotoSansBengali)
-                    Text("✍️ লিখিত ${bnDigits(st.writtenCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                    Text("লিখিত ${bnDigits(st.writtenCount)}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                         color = Indigo600, fontFamily = NotoSansBengali)
                 }
             } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(totalQLabel(st.totalQ), fontSize = 14.sp, color = mutedColor, fontFamily = NotoSansBengali)
                 Text("·", fontSize = 14.sp, color = mutedColor)
-                Text(typeIcon, fontSize = 14.sp)
                 Text(typeLabel, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
                     color = accent, fontFamily = NotoSansBengali)
             }
@@ -3656,12 +3604,14 @@ private fun QBankTopicCard(
                 Text("✓ রিভিউ: $reviewPct%", fontSize = 11.sp, color = Color(0xFFB45309),
                     fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
             }
+            Text("${bnDigits(st.progressPct)}% সম্পন্ন", fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold, color = mutedColor, fontFamily = NotoSansBengali)
             Box(
                 Modifier.fillMaxWidth().height(4.dp)
                     .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Box(
-                    Modifier.fillMaxWidth(st.progressPct / 100f).fillMaxHeight()
+                    Modifier.fillMaxWidth((st.progressPct / 100f).coerceIn(0f, 1f)).fillMaxHeight()
                         .background(Color(0xFF22C55E))
                 )
             }
@@ -3676,6 +3626,6 @@ private fun QBankYearsLine(years: List<String>, color: Color, fontSize: androidx
     if (years.isEmpty() || com.hanif.smartstudy.util.QBankCategory.selected.let { it != "প্রাথমিক" && it != "ব্যাংক" }) return
     val shown = years.take(3).joinToString(" • ")
     val more  = if (years.size > 3) "  +${years.size - 3}" else ""
-    Text("📅 $shown$more", fontSize = fontSize, color = color, fontWeight = FontWeight.SemiBold,
+    Text("$shown$more", fontSize = fontSize, color = color, fontWeight = FontWeight.SemiBold,
         fontFamily = NotoSansBengali, maxLines = 2)
 }
