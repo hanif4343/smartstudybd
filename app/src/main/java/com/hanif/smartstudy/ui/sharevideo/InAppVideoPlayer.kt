@@ -327,6 +327,10 @@ fun VideoEmbedView(
     url: String,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    // Share ফর্মের প্রিভিউতে true: synthetic tap নয়, WebView ফোকাসও নেবে না —
+    // নাহলে টাইপ করার মাঝখানে tap-টা textbox থেকে ফোকাস কেড়ে কিবোর্ড
+    // নামিয়ে দেয়, আর tap-এ Facebook fb://fullscreen_video লিংকে যেতে চায়।
+    previewMode: Boolean = false,
     onWebViewReady: (WebView) -> Unit = {},
     onPlayingChange: (Boolean) -> Unit = {},
     onFailed: () -> Unit = {}
@@ -376,7 +380,7 @@ fun VideoEmbedView(
                 onPlayingChange(true)
                 if (state == "playing") break
             }
-            if (isFacebook(url) && tapCount < 2 && (i == 10 || i == 25) && wv.width > 0 && wv.height > 0) {
+            if (!previewMode && isFacebook(url) && tapCount < 2 && (i == 10 || i == 25) && wv.width > 0 && wv.height > 0) {
                 tapCount++
                 val x = wv.width / 2f; val y = wv.height / 2f
                 val down = SystemClock.uptimeMillis()
@@ -411,7 +415,36 @@ fun VideoEmbedView(
                         settings.useWideViewPort = true
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        if (previewMode) {
+                            // প্রিভিউ কখনো textbox-এর ফোকাস কাড়বে না — কিবোর্ড
+                            // শুধু ব্যবহারকারী অন্য option-এ গেলেই hide হবে।
+                            // touch তবু পাবে (pause করে কভার ফ্রেম ধরা যাবে)।
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                        }
                         webViewClient = object : WebViewClient() {
+                            // Facebook প্লেয়ার মাঝে মাঝে fb://fullscreen_video/<id>
+                            // জাতীয় native-app লিংকে যেতে চায় — WebView ওই scheme
+                            // চেনে না বলে "Webpage not available /
+                            // ERR_UNKNOWN_URL_SCHEME" পর্দা এসে প্রিভিউ ঢেকে দিত
+                            // (public ভিডিওতেও, privacy-র সমস্যা নয়)।
+                            // http/https ছাড়া সব scheme এখানেই আটকে দেওয়া হয়,
+                            // embed প্লেয়ার যেমন আছে তেমনই থাকে।
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?, request: WebResourceRequest?
+                            ): Boolean {
+                                val scheme = request?.url?.scheme?.lowercase()
+                                return scheme != null && scheme !in
+                                    setOf("http", "https", "about", "data", "blob")
+                            }
+                            @Deprecated("Deprecated in Java")
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?, url: String?
+                            ): Boolean {
+                                val scheme = url?.substringBefore(":", "")?.lowercase()
+                                return !scheme.isNullOrBlank() && scheme !in
+                                    setOf("http", "https", "about", "data", "blob")
+                            }
                             override fun onReceivedError(
                                 view: WebView?, request: WebResourceRequest?,
                                 error: WebResourceError?

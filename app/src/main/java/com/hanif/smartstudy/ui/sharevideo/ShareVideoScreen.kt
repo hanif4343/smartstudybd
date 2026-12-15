@@ -900,6 +900,9 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                     VideoEmbedView(
                         url = url,
                         modifier = Modifier.fillMaxSize(),
+                        // প্রিভিউ মোড: synthetic tap/focus-steal নয় — টাইপের
+                        // মাঝে কিবোর্ড হারাবে না, fb:// error পর্দাও আসবে না
+                        previewMode = true,
                         onWebViewReady = { previewWebView = it }
                     )
                     if (coverPath.isNotBlank()) {
