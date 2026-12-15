@@ -15,22 +15,24 @@ jobs:
       - name: Download APK artifact from build 10018
         uses: actions/download-artifact@v4
         with:
-          name: smart-study-debug-apk
+          name: SmartStudy-Debug-10018
           run-id: 49601482670
           github-token: ${{ github.token }}
           path: apk
 
       - name: Verify APK
         run: |
-          ls -la apk
-          test -f apk/app-debug.apk
-          ls -lh apk/app-debug.apk
+          ls -laR apk
+          APK=$(find apk -name '*.apk' | head -n 1)
+          test -n "$APK"
+          ls -lh "$APK"
 
       - name: Create prerelease v1.3-b10018 with APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.3-b10018 apk/app-debug.apk \
+          APK=$(find apk -name '*.apk' | head -n 1)
+          gh release create v1.3-b10018 "$APK" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Smart Study v1.3 build 10018 (pre-release)" \
             --notes "Debug APK from build 10018 (commit f06f9ed, branch fix/qbank-index-shards)." \
