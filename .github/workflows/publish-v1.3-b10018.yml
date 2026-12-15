@@ -1,0 +1,50 @@
+name: Publish prerelease v1.3-b10018
+
+on:
+  push:
+    branches: [publish-v1.3-b10018]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact from build 10018
+        uses: actions/download-artifact@v4
+        with:
+          name: smart-study-debug-apk
+          run-id: 49601482670
+          github-token: ${{ github.token }}
+          path: apk
+
+      - name: Verify APK
+        run: |
+          ls -la apk
+          test -f apk/app-debug.apk
+          ls -lh apk/app-debug.apk
+
+      - name: Create prerelease v1.3-b10018 with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.3-b10018 apk/app-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Smart Study v1.3 build 10018 (pre-release)" \
+            --notes "Debug APK from build 10018 (commit f06f9ed, branch fix/qbank-index-shards)." \
+            --prerelease
+
+      - name: Delete old prerelease v1.3-b10015
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete v1.3-b10015 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+
+      - name: Verify releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 10
+          gh release view v1.3-b10018 --repo "$GITHUB_REPOSITORY"
