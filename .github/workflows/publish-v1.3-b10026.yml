@@ -1,0 +1,25 @@
+name: Publish v1.3-b10026
+on:
+  push:
+    branches: [publish-v1.3-b10026]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact from build 10026
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-10026
+          run-id: 49658699483
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+      - name: Create prerelease and delete old
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -la apk
+          gh release create v1.3-b10026 apk/*.apk --repo ${{ github.repository }} --target 9121201ad6bf82f7f588868678e0690772b816e3 --title "Smart Study v1.3 (build 10026)" --prerelease --notes "QBank topic test + sync moved to three-line menu (crossed-out old placement removed). Build 10026 from commit 9121201."
+          gh release delete v1.3-b10024 --repo ${{ github.repository }} --yes --cleanup-tag || true
