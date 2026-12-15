@@ -665,13 +665,10 @@ fun CoreScreen(
                 emojiOverrides  = state.emojiOverrides,
                 refType         = "institutions",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("institutions", id, emoji) },
-                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = {
-                    Column {
-                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
-                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
-                    }
-                },
+                // ── টপিক টেস্ট + এখনই sync: তালিকার উপরের কার্ড/লাইন বাদ
+                // (মালিকের লাল ক্রস, 2026-12-16) — তিন-লাইন (☰) মেনুতে ──
+                onOpenQBankTopicTest = { viewModel.openQBankTopicTest() },
+                onQBankSyncNow       = { viewModel.forceQBankSync() },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -762,13 +759,10 @@ fun CoreScreen(
                 isAdmin         = state.isAdmin,
                 onRenameSubject = { old, new -> viewModel.adminRenameQBankYear(old, new) },
                 onDeleteSubject = { name -> viewModel.adminDeleteQBankYear(name) },
-                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = {
-                    Column {
-                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
-                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
-                    }
-                },
+                // ── টপিক টেস্ট + এখনই sync: তালিকার উপরের কার্ড/লাইন বাদ
+                // (মালিকের লাল ক্রস, 2026-12-16) — তিন-লাইন (☰) মেনুতে ──
+                onOpenQBankTopicTest = { viewModel.openQBankTopicTest() },
+                onQBankSyncNow       = { viewModel.forceQBankSync() },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -827,13 +821,10 @@ fun CoreScreen(
                 emojiOverrides  = state.emojiOverrides,
                 refType         = "posts",
                 onEmojiChange   = { id, emoji -> viewModel.adminSetEmoji("posts", id, emoji) },
-                // ── QBank টপিক টেস্ট এন্ট্রি (বিষয় → টপিক ধরে সিরিয়াল টেস্ট) ──
-                headerSlot      = {
-                    Column {
-                        QBankSyncStatusBar(state = state, onSyncNow = { viewModel.forceQBankSync() })
-                        QBankTopicTestEntryButton { viewModel.openQBankTopicTest() }
-                    }
-                },
+                // ── টপিক টেস্ট + এখনই sync: তালিকার উপরের কার্ড/লাইন বাদ
+                // (মালিকের লাল ক্রস, 2026-12-16) — তিন-লাইন (☰) মেনুতে ──
+                onOpenQBankTopicTest = { viewModel.openQBankTopicTest() },
+                onQBankSyncNow       = { viewModel.forceQBankSync() },
                 showQBankFilterBar      = true,
                 qbankFilterMode         = state.qbankFilterMode,
                 onQBankFilterModeChange = { viewModel.setQBankFilterMode(it) },
@@ -955,65 +946,3 @@ fun CoreScreen(
     }
 }
 
-/**
- * ── QBank sync অবস্থার ছোট বার (ক্যাটাগরি গ্রিডের উপরে):
- * লোকাল sync হওয়া manifest version, সার্ভারের version (জানা থাকলে),
- * শেষ সফল sync-এর সময়, ব্যর্থ হলে আসল কারণ, আর "এখনই sync করো"
- * বাটন — চলাকালীন স্পিনার+অবস্থা, শেষে সফল/ব্যর্থ বার্তা। ──
- */
-@Composable
-private fun QBankSyncStatusBar(
-    state: com.hanif.smartstudy.viewmodel.QuizUiState,
-    onSyncNow: () -> Unit
-) {
-    val lastSyncText = if (state.qbankLastSyncAt > 0L) {
-        val fmt = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.ENGLISH)
-        fmt.format(java.util.Date(state.qbankLastSyncAt))
-    } else "কখনো হয়নি"
-    val versionText = buildString {
-        append("ডেটা version: ${state.qbankSyncLocalVersion}")
-        state.qbankSyncServerVersion?.let { append("  •  সার্ভার: $it") }
-        append("  •  শেষ sync: $lastSyncText")
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = versionText,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (state.qbankSyncing) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("sync হচ্ছে…", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-            } else {
-                TextButton(onClick = onSyncNow) {
-                    Text("🔄 এখনই sync করো", fontSize = 12.sp)
-                }
-            }
-        }
-        state.qbankSyncMsg?.takeIf { it.isNotBlank() }?.let { msg ->
-            Text(
-                text = msg,
-                fontSize = 11.sp,
-                color = if (msg.startsWith("✅")) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error
-            )
-        }
-        // ব্যর্থতার আসল কারণ — সফল বার্তা থাকলে পুরনো কারণ আর দেখানো হয় না
-        if (!state.qbankSyncing && state.qbankSyncMsg?.startsWith("✅") != true) {
-            state.qbankSyncError?.takeIf { it.isNotBlank() }?.let { err ->
-                Text(
-                    text = "⚠️ শেষ sync ব্যর্থ: $err",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}

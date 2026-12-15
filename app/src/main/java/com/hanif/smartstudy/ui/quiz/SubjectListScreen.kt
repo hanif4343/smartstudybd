@@ -840,38 +840,104 @@ private fun qbankCategoryVisual(category: String): Pair<androidx.compose.ui.grap
     else       -> Icons.Default.MenuBook to Color(0xFF0E7490)
 }
 
-/** QBank হোমের ক্যাটাগরি কার্ড: মাঝখানে আইকন, মাঝখানে নাম, নিচে ছোট করে MCQ/লিখিত পত্রসংখ্যা */
+/** ক্যাটাগরির ছবি (মালিকের দেওয়া শিট থেকে কাটা) + কার্ডের পেছনের রঙ।
+ *  ছবি drawable/qbank_cat_*.jpg — build-এ IconGen base64 থেকে বানায়।
+ *  ছবি না থাকলে (নার্সিং ক্যাটাগরি) null — আগের আইকন-কার্ডই দেখায়। */
+private fun qbankCategoryImage(category: String): Pair<Int, Color>? = when (category) {
+    com.hanif.smartstudy.util.QBankCategory.SECURITY -> R.drawable.qbank_cat_security to Color(0xFFDCEEFb)
+    com.hanif.smartstudy.util.QBankCategory.OFFICE   -> R.drawable.qbank_cat_office to Color(0xFFFDE3EF)
+    com.hanif.smartstudy.util.QBankCategory.COMPUTER -> R.drawable.qbank_cat_computer to Color(0xFFD9F2F5)
+    com.hanif.smartstudy.util.QBankCategory.ACCOUNTS -> R.drawable.qbank_cat_accounts to Color(0xFFE6F5DF)
+    "নিবন্ধন"  -> R.drawable.qbank_cat_ntrca to Color(0xFFF3ECD9)
+    "প্রাথমিক" -> R.drawable.qbank_cat_primary to Color(0xFFF7EFDD)
+    "ব্যাংক"   -> R.drawable.qbank_cat_bank to Color(0xFFDCEEFb)
+    "বিসিএস"   -> R.drawable.qbank_cat_bcs to Color(0xFFECE2FB)
+    else -> null
+}
+
+/** QBank হোমের ক্যাটাগরি কার্ড (মালিকের অনুমোদিত ছবি-ডিজাইন, 2026-12-16):
+ *  পুরো ছবি (মাথা কাটবে না — ContentScale.Fit), নিচে নাম + MCQ/লিখিত সংখ্যা।
+ *  উচ্চতা বাইরে থেকে screen-fit হিসেবে আসে — ৮ কার্ড এক স্ক্রিনে, scroll নয়। */
 @Composable
-private fun QBankCategoryCard(category: String, mcqPapers: Int, writtenPapers: Int, onClick: () -> Unit) {
-    val (icon, color) = qbankCategoryVisual(category)
-    Card(
-        modifier  = Modifier.fillMaxWidth().clickable { onClick() },
-        shape     = RoundedCornerShape(16.dp),
-        colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp),
-        border    = BorderStroke(1.dp, color.copy(alpha = 0.20f))
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+private fun QBankCategoryCard(
+    category: String, mcqPapers: Int, writtenPapers: Int,
+    cardHeight: androidx.compose.ui.unit.Dp, onClick: () -> Unit
+) {
+    val image = qbankCategoryImage(category)
+    if (image == null) {
+        // ছবি নেই (নার্সিং) — আগের আইকন-কার্ড, একই উচ্চতায়
+        val (icon, color) = qbankCategoryVisual(category)
+        Card(
+            modifier  = Modifier.fillMaxWidth().height(cardHeight).clickable { onClick() },
+            shape     = RoundedCornerShape(16.dp),
+            colors    = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(1.dp),
+            border    = BorderStroke(1.dp, color.copy(alpha = 0.20f))
         ) {
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(color),
-                contentAlignment = Alignment.Center
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Icon(icon, contentDescription = category, tint = Color.White, modifier = Modifier.size(26.dp))
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(color),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = category, tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    com.hanif.smartstudy.util.QBankCategory.displayName(category),
+                    fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1
+                )
+                Text(
+                    "MCQ ${bnDigits(mcqPapers)} · লিখিত ${bnDigits(writtenPapers)}",
+                    fontSize = 10.sp, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1
+                )
             }
-            Text(
-                com.hanif.smartstudy.util.QBankCategory.displayName(category),
-                fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
-                color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        }
+        return
+    }
+    val (imageRes, bgColor) = image
+    Card(
+        modifier  = Modifier.fillMaxWidth().height(cardHeight).clickable { onClick() },
+        shape     = RoundedCornerShape(16.dp),
+        colors    = CardDefaults.cardColors(containerColor = bgColor),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border    = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            // পুরো ছবি — Fit বলে মাথা/পাশ কাটে না, ফাঁকা জায়গায় কার্ডের রঙ
+            androidx.compose.foundation.Image(
+                painter = painterResource(imageRes),
+                contentDescription = com.hanif.smartstudy.util.QBankCategory.displayName(category),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().weight(1f)
             )
-            Text(
-                "MCQ ${bnDigits(mcqPapers)} · লিখিত ${bnDigits(writtenPapers)}",
-                fontSize = 10.sp, fontFamily = NotoSansBengali,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        com.hanif.smartstudy.util.QBankCategory.displayName(category),
+                        fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "MCQ ${bnDigits(mcqPapers)} · লিখিত ${bnDigits(writtenPapers)}",
+                        fontSize = 9.sp, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -994,6 +1060,10 @@ fun SubjectListScreen(
     // ── শুধু QBank + Admin: "QBank টপিক ম্যানেজার" (আনমুভ ফিল্টার + মার্জ টু) খোলার কলব্যাক।
     // null হলে (Quiz/Study বা student) Admin মেনুতে এই অপশন আসে না ──
     onOpenQBankTopicManager : (() -> Unit)? = null,
+    // ── QBank: টপিক টেস্ট + এখনই sync — আগে তালিকার উপরে আলাদা কার্ড/লাইন ছিল,
+    // মালিকের নির্দেশে (2026-12-16) তিন-লাইন (☰) মেনুতে সরানো হয়েছে ──
+    onOpenQBankTopicTest : (() -> Unit)? = null,
+    onQBankSyncNow       : (() -> Unit)? = null,
     // ── Admin "🔀 Merge To": source বিষয়ের সব প্রশ্ন/টপিক target-এ চলে যায়, source আর থাকে না।
     // null হলে মেনুতে অপশন আসে না ──
     onMergeSubject : ((source: String, target: String) -> Unit)? = null
@@ -1099,6 +1169,7 @@ fun SubjectListScreen(
         catVisiblePapers.groupBy { paperYearLabel(it.second) }.entries
             .sortedByDescending { e -> e.value.firstOrNull()?.let { paperYearNum(it.second) } ?: 0 }
     }
+    val qbankScreenHeightDp = LocalConfiguration.current.screenHeightDp
     val qbankListState = rememberLazyListState()
     val qbankScope = rememberCoroutineScope()
     // ক্যাটাগরি-ভেতরে পত্রের তালিকা শুরুর index (sticky header + reorder বার + headerSlot)
@@ -1185,7 +1256,7 @@ fun SubjectListScreen(
                                 )
                             }
                         } else {
-                            Text("বিষয় বেছে নিন", fontSize = 12.sp, color = headerSubTextColor,
+                            Text(if (mode == StudyMode.QBANK) "পদবী বেছে নিন" else "বিষয় বেছে নিন", fontSize = 12.sp, color = headerSubTextColor,
                                 fontFamily = NotoSansBengali)
                             if (!audienceLabel.isNullOrBlank()) {
                                 Text("🎯 $audienceLabel", fontSize = 11.sp, color = headerSubTextColor,
@@ -1213,6 +1284,12 @@ fun SubjectListScreen(
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 var openGroup by remember { mutableStateOf<String?>(null) }
                                 Column(Modifier.width(172.dp)) {
+                                    if (onOpenQBankTopicTest != null) {
+                                        MenuItemRow("📝 টপিক টেস্ট দিন") { menuOpen = false; onOpenQBankTopicTest?.invoke() }
+                                    }
+                                    if (onQBankSyncNow != null) {
+                                        MenuItemRow("🔄 এখনই sync করো") { menuOpen = false; onQBankSyncNow?.invoke() }
+                                    }
                                     if (isAdmin || showSortInHeader) {
                                         MenuGroupHeader("Order", openGroup == "order") { openGroup = if (openGroup == "order") null else "order" }
                                         if (openGroup == "order") {
@@ -1309,6 +1386,9 @@ fun SubjectListScreen(
             // ── QBank হোম: ৮ ক্যাটাগরির কার্ড (২ কলাম) — সংখ্যা আসল ডেটা থেকে ──
             // NAV-FIX: নেস্টেড LazyVerticalGrid নয় — বাইরের LazyColumn-এর সারি
             // (২টা করে কার্ড), যাতে ঢুকলেই সব কার্ড একসাথে না বানায়
+            // ── screen-fit: ৪ সারি এক স্ক্রিনে (scroll নয়) — header + নিচের nav +
+            // ফাঁক বাদ দিয়ে বাকি উচ্চতা ৪ ভাগ (মালিকের নির্দেশ, 2026-12-16) ──
+            val catCardHeight = ((qbankScreenHeightDp - 240) / 4).coerceIn(100, 170).dp
             itemsIndexed(com.hanif.smartstudy.util.QBankCategory.ALL.chunked(2)) { _, rowCats ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -1321,6 +1401,7 @@ fun SubjectListScreen(
                                 category = cat,
                                 mcqPapers = catCounts.first,
                                 writtenPapers = catCounts.second,
+                                cardHeight = catCardHeight,
                                 onClick = {
                                     com.hanif.smartstudy.util.QBankCategory.selected = cat
                                     com.hanif.smartstudy.util.QBankTypeScope.part = null

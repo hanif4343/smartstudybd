@@ -161,3 +161,5 @@ dependencies {
 // cannot be pushed through the snapshot connector. Generated into
 // src/main/res at configuration time, overwriting the checked-in PNGs.
 IconGen.generate(file("launcher_icon.b64"), file("notification_icon.b64"), file("src/main/res"))
+// QBank category illustrations (same base64 route) -> drawable/qbank_cat_*.jpg
+IconGen.generateCategoryIcons(file("qbank_category_icons.b64"), file("src/main/res"))
