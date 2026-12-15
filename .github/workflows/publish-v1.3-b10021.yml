@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: smart-study-debug-apk
+          name: SmartStudy-Debug-10021
           path: artifact
           run-id: 49626270013
           github-token: ${{ secrets.GITHUB_TOKEN }}
