@@ -322,13 +322,13 @@ private fun QBankExamPaperScreenImpl(
     // গ্রুপের সদস্য ছড়িয়ে গেলে কিছু প্রশ্ন বাদ পড়ত আর কিছু গ্রুপ দু'বার দেখাত। এখন প্রতিটা গ্রুপ
     // ঠিক একবার (প্রথম সদস্য যেখানে আছে সেই জায়গায়) বসে, আর কোনো প্রশ্নই বাদ পড়ে না। ──
     val serials = remember(subjectQuestions) {
-        val groups = subjectQuestions.filter { it.isGrouped() }.groupBy { it.groupId }
+        val groups = subjectQuestions.filter { it.isGrouped() }.groupBy { sheetGroupKey(it) }
         val seen = HashSet<String>()
         val out = mutableListOf<Serial>()
         for (q in subjectQuestions) {
             if (q.isGrouped()) {
-                if (seen.add(q.groupId)) {
-                    out.add(Serial(q.groupId, (groups[q.groupId] ?: listOf(q)).sortedBy { it.subIndex }))
+                if (seen.add(sheetGroupKey(q))) {
+                    out.add(Serial(sheetGroupKey(q), (groups[sheetGroupKey(q)] ?: listOf(q)).sortedBy { it.subIndex }))
                 }
             } else {
                 out.add(Serial(q.id, listOf(q)))
@@ -953,6 +953,16 @@ private fun sheetLabel(i: Int, english: Boolean = false): String =
 /** একটা এন্ট্রি = নম্বর-দেওয়া প্রশ্ন/গ্রুপ (items ≠ খালি), অথবা বিষয়ের শিরোনাম (headLabel ≠ null, items খালি) */
 private class SheetEntry(val no: Int, val items: List<QuestionItem>, val subject: String, val headLabel: String?, val headCount: Int)
 
+/** একই পত্রে একই heading-এর sub-প্রশ্ন এক group-এই থাকবে — duplicate প্রশ্ন পুরনো পত্রের
+ *  groupId নিয়ে এলেও heading মিললে আলাদা সিরিয়াল/টেবিল হবে না (2026-12-15)। অনুচ্ছেদ/cloze
+ *  (heading-এ বাড়তি লাইন) আলাদাই থাকে। */
+private fun sheetGroupKey(q: QuestionItem): String {
+    val h = q.groupHeading.trim()
+    if (h.isBlank() || h.contains("\n")) return q.groupId
+    val norm = paperNormHeading(paperHeadingBase(h))
+    return if (norm.isBlank()) q.groupId else "h:$norm"
+}
+
 private fun buildSheetEntries(questions: List<QuestionItem>): List<SheetEntry> {
     val out = ArrayList<SheetEntry>()
     val present = questions.map { subjectLabelOf(it) }.toSet()
@@ -962,13 +972,13 @@ private fun buildSheetEntries(questions: List<QuestionItem>): List<SheetEntry> {
     for (label in order) {
         val qs = questions.filter { subjectLabelOf(it) == label }
         out.add(SheetEntry(0, emptyList(), label, label, qs.size))          // বিষয়ের শিরোনাম
-        val groups = qs.filter { it.isGrouped() }.groupBy { it.groupId }
+        val groups = qs.filter { it.isGrouped() }.groupBy { sheetGroupKey(it) }
         val seen = HashSet<String>()
         for (q in qs) {
             if (q.isGrouped()) {
-                if (seen.add(q.groupId)) {
+                if (seen.add(sheetGroupKey(q))) {
                     no++
-                    out.add(SheetEntry(no, (groups[q.groupId] ?: listOf(q)).sortedBy { it.subIndex }, label, null, qs.size))
+                    out.add(SheetEntry(no, (groups[sheetGroupKey(q)] ?: listOf(q)).sortedBy { it.subIndex }, label, null, qs.size))
                 }
             } else {
                 no++
@@ -1379,6 +1389,18 @@ private fun SheetLongPressMenu(
     }
 }
 
+/** ব্যাখ্যা যদি শুধু "প্রশ্ন = উত্তর" পুনরাবৃত্তি হয় তবে দেখানো হবে না; "ব্যাখ্যা:" prefix দ্বিগুণ নয় */
+private fun sheetExplanation(q: QuestionItem): String {
+    var exp = q.explanation.trim().removePrefix("ব্যাখ্যা:").trim()
+    fun norm(t: String) = t.replace(Regex("\\s+"), " ").trim().trimEnd('।', '.', ':')
+    val e = norm(exp)
+    if (e.isBlank()) return ""
+    if (e == norm("${q.question.trim()} = ${q.answer.trim()}") ||
+        e == norm("${q.question.trim()}=${q.answer.trim()}") ||
+        e == norm(q.answer)) return ""
+    return exp
+}
+
 @Composable
 private fun SheetSub(
     label: String, q: QuestionItem, layout: PaperLayout, math: Boolean, hide: Boolean,
@@ -1390,6 +1412,7 @@ private fun SheetSub(
     val oneLine = layout.kind == "pair"  // কারকও এক লাইনে — highlight-এর জন্য দুই লাইনে যেত (ডেমো-অনুমোদিত রূপ)
     val qOnly = LocalPaperQuestionsOnly.current
     val questionText = if (qOnly) paperQuestionOnlyText(q, layout.kind) else q.question
+    val cleanExp = sheetExplanation(q)
     val ans = if (hide) "＿＿＿" else q.answer
     SheetLongPressMenu(q, hide, onBookmark, onSpeak, onReportTap) {
         // ── উপ-প্রশ্ন মূল শিরোনামের লেখার কলাম থেকে শুরু (নম্বর-কলামের সমান indent);
@@ -1403,7 +1426,7 @@ private fun SheetSub(
             Column(Modifier.weight(1f)) {
                 if (oneLine) {
                     if (layout.highlight) {
-                        val third = if (inlineThird && !hide && q.explanation.isNotBlank()) " (${q.explanation})" else ""
+                        val third = if (inlineThird && !hide && cleanExp.isNotBlank()) " ($cleanExp)" else ""
                         Text(
                             text = buildAnnotatedString { append(buildHighlightedText(q.question)); if (!qOnly) append("  $sep  $ans$third") },
                             fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk
@@ -1411,8 +1434,8 @@ private fun SheetSub(
                     } else {
                         SheetText(text = if (qOnly) questionText else "${q.question}  $sep  $ans", fontSize = 13.5.sp, lineHeight = 20.sp, color = SheetInk)
                     }
-                    if (!inlineThird && layout.thirdPre != null && !hide && q.explanation.isNotBlank()) {
-                        SheetText(text = "${layout.thirdPre} ${q.explanation}${layout.thirdSuf}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
+                    if (!inlineThird && layout.thirdPre != null && !hide && cleanExp.isNotBlank()) {
+                        SheetText(text = "${layout.thirdPre} $cleanExp${layout.thirdSuf}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
                     }
                 } else {
                     if (layout.highlight) {
@@ -1436,20 +1459,20 @@ private fun SheetSub(
                             // ── শূন্যস্থানে নিচের উত্তর-লাইন আন্ডারলাইন ──
                             textDecoration = if (layout.kind == "fill") TextDecoration.Underline else null)
                     }
-                    if (!hide && q.explanation.isNotBlank()) {
+                    if (!hide && cleanExp.isNotBlank()) {
                         if (math) {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 "সমাধান:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SheetInk,
                                 modifier = Modifier.border(1.dp, SheetInk, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
                             )
-                            SheetText(text = com.hanif.smartstudy.ui.shared.mathSolutionLines(q.explanation), fontSize = 13.sp, lineHeight = 20.sp, color = SheetInk, modifier = Modifier.padding(top = 3.dp))
+                            SheetText(text = com.hanif.smartstudy.ui.shared.mathSolutionLines(cleanExp), fontSize = 13.sp, lineHeight = 20.sp, color = SheetInk, modifier = Modifier.padding(top = 3.dp))
                         } else {
-                            SheetText(text = "ব্যাখ্যা: ${q.explanation}", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
+                            SheetText(text = "ব্যাখ্যা: $cleanExp", fontSize = 11.5.sp, lineHeight = 16.sp, color = SheetInkSoft)
                         }
                     }
                 }
-                if (!hide && q.technique.isNotBlank()) {
+                if (!hide && q.technique.isNotBlank() && !cleanExp.contains(q.technique.trim())) {
                     SheetText(text = "কৌশল: ${q.technique}", fontSize = 11.5.sp, lineHeight = 16.sp, color = AnswerText.copy(alpha = 0.8f))
                 }
             }

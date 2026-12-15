@@ -521,6 +521,18 @@ private fun examCategoryMatches(subject: SubjectEntry, category: String): Boolea
 private fun bnDigits(n: Int): String =
     n.toString().map { if (it in '0'..'9') '০' + (it - '0') else it }.joinToString("")
 
+/** প্রশ্নপত্রের সাল (সংখ্যা) — paperYear, না থাকলে নামের ভেতরের ৪-অঙ্কের সাল */
+private fun paperYearNum(st: SubTopicEntry): Int {
+    fun latin(t: String) = t.map { c -> if (c in '০'..'৯') ('0' + (c - '০')) else c }.joinToString("")
+    val y = latin(st.paperYear).filter { it.isDigit() }.take(4).toIntOrNull()
+    if (y != null && y > 1900) return y
+    return Regex("(?:19|20)\\d\\d").find(latin(st.name))?.value?.toIntOrNull() ?: 0
+}
+private fun paperYearLabel(st: SubTopicEntry): String {
+    val y = paperYearNum(st)
+    return if (y > 0) bnDigits(y) else "অন্যান্য"
+}
+
 /** একটা পদ/প্রতিষ্ঠান-কার্ডের (SubTopicEntry) নির্দিষ্ট ধরনের প্রশ্নসংখ্যা। part: 0 = MCQ, 1 = লিখিত।
  *  টাইপ-গণনা (mcqCount/writtenCount) না থাকলে (পুরনো ডাটা) সবটাকে MCQ ধরা হয়। */
 private fun qbankTypeCountSt(st: SubTopicEntry, part: Int): Int {
@@ -622,19 +634,7 @@ private fun QBankPaperCard(st: SubTopicEntry, compact: Boolean, onClick: () -> U
     ) {
         Column(Modifier.padding(if (compact) 12.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // বামে প্রতিষ্ঠানের প্রথম অক্ষরের আইকন-বাক্স (ডেমো আইডিয়া ১)
-                Box(
-                    Modifier.size(if (compact) 40.dp else 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(accent.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        st.paperInst.ifBlank { st.name }.trim().take(1),
-                        fontSize = if (compact) 16.sp else 19.sp, fontWeight = FontWeight.ExtraBold,
-                        color = accent, fontFamily = NotoSansBengali
-                    )
-                }
+                // প্রতিষ্ঠানের প্রথম অক্ষরের বাক্স বাদ (2026-12-15) — জায়গা বাঁচে
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // প্রশ্নপত্রের নামেই সাল থাকে ("প্রতিষ্ঠান - সাল") — আলাদা সাল-শিরোনাম নয়
                     Text(
@@ -916,7 +916,7 @@ private fun ExamCategoryChipsRow(
 // ─────────────────────────────────────────────────────────
 // Subject List Screen
 // ─────────────────────────────────────────────────────────
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SubjectListScreen(
     mode       : StudyMode,
@@ -1002,7 +1002,7 @@ fun SubjectListScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) { if (mode == StudyMode.QBANK) com.hanif.smartstudy.util.QBankTypeScope.part = null }
     val modeLabel = when (mode) {
         StudyMode.QUIZ  -> "Quiz"
-        StudyMode.QBANK -> "Question Bank"
+        StudyMode.QBANK -> "প্রশ্ন ব্যাংক"
         StudyMode.STUDY -> "Study"
     }
 
@@ -1094,6 +1094,28 @@ fun SubjectListScreen(
     val catDefaultPart = if (catMcqPapers > 0 || catWrittenPapers == 0) 0 else 1
     val catTabPart = com.hanif.smartstudy.util.QBankTypeScope.part ?: catDefaultPart
     val catVisiblePapers = categoryPapers.filter { it.second.paperType == catTabPart }
+    // ── সাল ধরে ভাগ (নতুন → পুরনো); সালের সাথে সংখ্যা নয় (2026-12-15 ডেমো) ──
+    val catPapersByYear = remember(catVisiblePapers) {
+        catVisiblePapers.groupBy { paperYearLabel(it.second) }.entries
+            .sortedByDescending { e -> e.value.firstOrNull()?.let { paperYearNum(it.second) } ?: 0 }
+    }
+    val qbankListState = rememberLazyListState()
+    val qbankScope = rememberCoroutineScope()
+    // ক্যাটাগরি-ভেতরে পত্রের তালিকা শুরুর index (sticky header + reorder বার + headerSlot)
+    val catPaperStartIndex = 1 + (if (isAdmin && isReorderMode) 1 else 0) + (if (headerSlot != null) 1 else 0)
+    val catYearStartIndices = remember(catPapersByYear, catPaperStartIndex) {
+        var idx = catPaperStartIndex
+        catPapersByYear.map { e -> val start = idx; idx += 1 + e.value.size; start }
+    }
+    // scroll-এ যে সালের পত্র উপরে, chip-এ সেটাই selected
+    val catSelectedYear by remember(catPapersByYear, catYearStartIndices) {
+        derivedStateOf {
+            val idx = qbankListState.firstVisibleItemIndex
+            var sel = catPapersByYear.firstOrNull()?.key
+            catPapersByYear.forEachIndexed { i, e -> if (idx >= catYearStartIndices[i]) sel = e.key }
+            sel
+        }
+    }
     val catSwipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
 
     // ── Admin মেনু (ক্রম ঠিক করুন / Rename / Delete) — সবগুলোই বর্তমান sheet
@@ -1117,6 +1139,7 @@ fun SubjectListScreen(
         modifier     = Modifier.fillMaxSize()
     ) {
     LazyColumn(
+        state               = qbankListState,
         modifier            = Modifier.fillMaxSize().then(
             if (categoryOpen) Modifier.pointerInput(catTabPart) {
                 // ক্যাটাগরির ভেতরে ডানে-বামে স্লাইড: বামে টানলে Written, ডানে টানলে MCQ
@@ -1134,28 +1157,30 @@ fun SubjectListScreen(
         contentPadding      = PaddingValues(bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header
-        item {
+        // Header — scroll করলেও উপরে fixed থাকবে (2026-12-15 ডেমো)
+        stickyHeader {
+          Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
             Box(
                 Modifier.fillMaxWidth().background(modeColor)
-                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                    .padding(horizontal = 16.dp, vertical = if (categoryOpen) 12.dp else 20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(modeLabel, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                             color = headerTextColor, fontFamily = NotoSansBengali)
                         if (categoryOpen) {
-                            // ── ক্যাটাগরির ভেতরে: breadcrumb হেডারেই (আলাদা সারি নয়) ──
+                            // ── ক্যাটাগরির ভেতরে: পদবী - মোট প্রশ্নপত্র সংখ্যা (‹ = ফিরে যাওয়া) ──
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "‹ QBank", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    "‹", fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                     color = headerTextColor, fontFamily = NotoSansBengali,
                                     modifier = Modifier.clickable { com.hanif.smartstudy.util.QBankCategory.categoryOpen = false }
-                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                        .padding(vertical = 4.dp, horizontal = 6.dp)
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    selectedExamCategory, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                                    "${com.hanif.smartstudy.util.QBankCategory.displayName(selectedExamCategory)} - ${bnDigits(catMcqPapers + catWrittenPapers)}টি প্রশ্নপত্র",
+                                    fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
                                     color = headerTextColor, fontFamily = NotoSansBengali
                                 )
                             }
@@ -1233,6 +1258,39 @@ fun SubjectListScreen(
                     }
                 }
             }
+            if (categoryOpen) {
+                // MCQ | লিখিত ট্যাব + সালের chip — fixed header-এর ভেতরে
+                QBankTypeTabs(
+                    selected = catTabPart, mcqPapers = catMcqPapers, writtenPapers = catWrittenPapers,
+                    onSelect = { com.hanif.smartstudy.util.QBankTypeScope.part = it }
+                )
+                if (catPapersByYear.isNotEmpty()) {
+                    LazyRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(catPapersByYear) { yi, (year, _) ->
+                            val on = year == catSelectedYear
+                            Box(
+                                Modifier.clip(RoundedCornerShape(99.dp))
+                                    .background(if (on) QBankMcqColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                    .border(1.dp, if (on) QBankMcqColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(99.dp))
+                                    .clickable {
+                                        qbankScope.launch {
+                                            qbankListState.animateScrollToItem(catYearStartIndices[yi], -520)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(year, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = NotoSansBengali,
+                                    color = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+          }
         }
 
         if (isAdmin && isReorderMode) {
@@ -1275,13 +1333,7 @@ fun SubjectListScreen(
                 }
             }
         } else if (categoryOpen) {
-            // ── ক্যাটাগরির ভেতরে: breadcrumb হেডারে, তারপর MCQ | Written বার ──
-            item {
-                QBankTypeTabs(
-                    selected = catTabPart, mcqPapers = catMcqPapers, writtenPapers = catWrittenPapers,
-                    onSelect = { com.hanif.smartstudy.util.QBankTypeScope.part = it }
-                )
-            }
+            // ট্যাব + সালের chip fixed header-এ; এখানে সাল ধরে ভাগ করা পত্রের তালিকা
             if (catVisiblePapers.isEmpty() && (isLoading || subjects.isEmpty())) {
                 // ── ডেটা এখনো আসেনি — "নেই" বলা যাবে না, ছোট লোডিং লেখা ──
                 item {
@@ -1304,16 +1356,26 @@ fun SubjectListScreen(
                     }
                 }
             } else {
-                itemsIndexed(catVisiblePapers) { _, (post, paper) ->
-                    QBankPaperCard(
-                        paper, compact = false, postLabel = post.name,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        onClick = {
-                            com.hanif.smartstudy.util.QBankTypeScope.part = catTabPart
-                            val open = onQBankCategoryPaper
-                            if (open != null) open(post.name, paper.name) else onSubject(post.name)
-                        }
-                    )
+                catPapersByYear.forEach { (year, papers) ->
+                    item(key = "year:$year") {
+                        Text(
+                            if (year == "অন্যান্য") year else "$year সাল",
+                            fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                            color = QBankMcqColor, fontFamily = NotoSansBengali,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
+                    itemsIndexed(papers, key = { pi, pair -> "paper:$year:$pi:${pair.first.name}|${pair.second.name}|${pair.second.paperType}" }) { _, (post, paper) ->
+                        QBankPaperCard(
+                            paper, compact = false, postLabel = post.name,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            onClick = {
+                                com.hanif.smartstudy.util.QBankTypeScope.part = catTabPart
+                                val open = onQBankCategoryPaper
+                                if (open != null) open(post.name, paper.name) else onSubject(post.name)
+                            }
+                        )
+                    }
                 }
             }
         } else if (showQBankFilterBar) {

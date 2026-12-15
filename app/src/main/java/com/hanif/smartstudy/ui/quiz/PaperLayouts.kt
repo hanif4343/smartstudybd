@@ -56,7 +56,10 @@ private val PAPER_NORM_TRAIL = Regex("[:：।\\s]+$")
 private val PAPER_NORM_SPACES = Regex("\\s+")
 
 internal fun paperNormHeading(s: String): String =
-    s.replace(PAPER_NORM_TRAIL, "").replace(PAPER_NORM_SPACES, " ").replace(" করুন", " কর").trim().lowercase()
+    s.replace(PAPER_NORM_TRAIL, "").replace(PAPER_NORM_SPACES, " ")
+        .replace("শুদ্ধিকরণ", "শুদ্ধি")
+        .replace(Regex("\\s+(করুন|কর|লিখুন|লিখ|দাও|দিন)$"), "")
+        .trim().lowercase()
 
 private val PAPER_TPL_MAP: Map<String, PaperLayout> by lazy {
     PAPER_TPL_ROWS.associate { paperNormHeading(it.first) to it.second }
@@ -72,6 +75,13 @@ internal fun resolvePaperLayout(heading: String, formatStyle: String, hasOptions
     // ── নরম ম্যাচ: শিরোনামের বাড়তি শব্দ/ক্রিয়ার রূপ উপেক্ষা — "সমাস"/"বাগধারা" থাকলেই pair ──
     if (norm.contains("সমাস")) return PaperLayout("pair", sep = "=", thirdPre = "(", thirdSuf = ")", highlight = true)
     if (norm.contains("বাগধারা")) return PaperLayout("pair", sep = "=", thirdPre = "বাক্য:")
+    // ── একই heading-এর ভিন্ন লেখা ("এক কথায় প্রকাশ করুন" / "বানান শুদ্ধি করুন") একই layout পাবে ──
+    if (norm.contains("এক কথায়")) return PaperLayout("pair", sep = "=")
+    if (norm.contains("সন্ধি")) return PaperLayout("tbl", cols = listOf("প্রদত্ত শব্দ", "সন্ধি বিচ্ছেদ"))
+    if (norm.contains("বানান শুদ্ধ")) return PaperLayout("tbl", cols = listOf("ভুল বানান", "শুদ্ধ বানান"))
+    if (norm.contains("বিপরীত")) return PaperLayout("tbl", cols = listOf("প্রদত্ত শব্দ", "বিপরীত শব্দ"))
+    if (norm.contains("সমার্থক")) return PaperLayout("tbl", cols = listOf("প্রদত্ত শব্দ", "সমার্থক শব্দ"))
+    if (norm.contains("লিঙ্গ")) return PaperLayout("tbl", cols = listOf("প্রদত্ত শব্দ", "লিঙ্গ পরিবর্তন"))
     return when {
         formatStyle == "table" -> PaperLayout(
             "tbl",
