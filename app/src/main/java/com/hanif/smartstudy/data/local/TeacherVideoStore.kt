@@ -115,6 +115,24 @@ object TeacherVideoStore {
         context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
     }
 
+    /**
+     * ভিডিও এডিট সেভ (মালিকের নির্দেশ 2026-12-16) — কার্ডের edit icon থেকে
+     * বদলানো title/বিষয়/টপিক/লিংক/ট্যাগ/কভার একই id-তে ডাটাবেজে (DataStore)
+     * লেখা হয়, তাই অ্যাপ বন্ধ করে খুললেও পরিবর্তন থাকে। কভার বদলালে
+     * পুরনো কভার ফাইল মুছে যায়।
+     */
+    suspend fun updateVideo(context: Context, updated: Video) {
+        val list = loadVideos(context).map {
+            if (it.id == updated.id) {
+                if (it.coverPath.isNotBlank() && it.coverPath != updated.coverPath)
+                    runCatching { File(it.coverPath).delete() }
+                updated
+            } else it
+        }
+        context.dataStore.edit { it[KEY_VIDEOS] = gson.toJson(list) }
+        cachedVideos = list
+    }
+
     suspend fun deleteVideo(context: Context, id: String) {
         cachedVideos = null
         val all = loadVideos(context)
