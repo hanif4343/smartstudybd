@@ -447,7 +447,10 @@ private fun VideoCard(
     onEdit: () -> Unit = {}
 ) {
     var thumbnail by remember(v.url) { mutableStateOf<String?>(null) }
-    LaunchedEffect(v.url) { if (v.coverPath.isBlank()) thumbnail = fetchThumbnail(v.url) }
+    // কভার: ফোনের ফাইল > সার্ভারের ছোট ছবি (coverUrl) > thumbnail
+    LaunchedEffect(v.url, v.coverUrl) {
+        if (v.coverPath.isBlank() && v.coverUrl.isBlank()) thumbnail = fetchThumbnail(v.url)
+    }
     Card(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().clickable { onPlay() }
@@ -464,9 +467,9 @@ private fun VideoCard(
                         model = coverFile, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     )
-                } else if (thumbnail != null) {
+                } else if (v.coverUrl.isNotBlank() || thumbnail != null) {
                     AsyncImage(
-                        model = thumbnail, contentDescription = null,
+                        model = v.coverUrl.ifBlank { thumbnail }, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     )
                 }
