@@ -1,0 +1,35 @@
+name: Publish prerelease v1.3-b10011
+on:
+  push:
+    branches: [publish-v1.3-b10011]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build 10011 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-10011
+          run-id: 49544428020
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+      - name: Rename APK
+        run: cp apk/SmartStudy-debug-b10011.apk SmartStudy-v1.3-b10011.apk
+      - name: Create prerelease v1.3-b10011
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3-b10011
+          name: Smart Study v1.3 (build 10011)
+          body: |
+            Prerelease APK from build 10011.
+            Source commit: 21a0db6 (branch fix/qbank-index-shards).
+            Artifact: SmartStudy-Debug-10011 (run 49544428020).
+          prerelease: true
+          files: SmartStudy-v1.3-b10011.apk
+      - name: Delete old v1.3-b10009 prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete v1.3-b10009 --repo ${{ github.repository }} --cleanup-tag --yes
