@@ -1,0 +1,38 @@
+name: Publish v1.3-b10007 from build 10007 artifact
+on:
+  push:
+    branches:
+      - 'publish-v1.3-b10007'
+    paths:
+      - '.github/workflows/publish-b10007.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build 10007 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-10007
+          run-id: 49511719912
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Prepare APK
+        run: |
+          ls -la artifact
+          cp artifact/*.apk SmartStudy-v1.3-b10007.apk
+          ls -la SmartStudy-v1.3-b10007.apk
+      - name: Create prerelease and upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3-b10007
+          name: Smart Study v1.3 (build 10007)
+          prerelease: true
+          files: SmartStudy-v1.3-b10007.apk
+          body: |
+            Prerelease APK from build 10007.
+            Source commit: bc9a0c2 (branch fix/qbank-index-shards)
+            Artifact: SmartStudy-Debug-10007 (run 49511719912)
