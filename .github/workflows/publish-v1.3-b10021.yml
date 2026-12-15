@@ -1,0 +1,29 @@
+name: Publish v1.3 build 10021 pre-release
+on:
+  push:
+    branches: [publish-v1.3-b10021]
+    paths: [.github/workflows/publish-v1.3-b10021.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-study-debug-apk
+          path: artifact
+          run-id: 49626270013
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish pre-release and remove old
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -R artifact
+          APK=$(find artifact -name '*.apk' | head -1)
+          echo "APK=$APK"
+          test -n "$APK"
+          gh release create v1.3-b10021 "$APK" --repo "$GITHUB_REPOSITORY" --target d02edcecae64c05ecd55426de390fe58e4cc0407 --title "Smart Study v1.3 build 10021 (pre-release)" --notes "Debug APK from build 10021 (commit d02edce, branch fix/qbank-index-shards)." --prerelease
+          gh release delete v1.3-b10018 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          gh release view v1.3-b10021 --repo "$GITHUB_REPOSITORY"
