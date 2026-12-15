@@ -395,7 +395,7 @@ interface QuestionDao {
     // candidate কমিয়ে তারপর আসল মিল TeacherVideoStore.matchesQuestion দিয়ে
     // যাচাই হয়, তাই সংখ্যাটা ব্যাখ্যায় সত্যিই যেখানে ভিডিও আসবে তারই হিসাব। ──
     @Query("""
-        SELECT sheet, fbKey, question, groupHeading FROM questions
+        SELECT sheet, fbKey, question, groupHeading, subject FROM questions
         WHERE (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
           AND (question LIKE '%' || :probe || '%' ESCAPE '\'
                OR groupHeading LIKE '%' || :probe || '%' ESCAPE '\')
@@ -408,7 +408,8 @@ data class QuestionStemRow(
     val sheet: String,
     val fbKey: String,
     val question: String,
-    val groupHeading: String
+    val groupHeading: String,
+    val subject: String = ""
 )
 
 // ── Helper projection classes ─────────────────────────────────────────────────

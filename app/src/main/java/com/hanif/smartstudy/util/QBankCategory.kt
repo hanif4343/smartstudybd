@@ -18,8 +18,21 @@ object QBankCategory {
     const val ACCOUNTS = "হিসাব সহকারি"
     const val SECURITY = "নিরাপত্তা প্রহরী"
     const val DRIVER   = "গাড়ি চালক"
-    val JOB_ALL = listOf(COMPUTER, OFFICE, ACCOUNTS, SECURITY, DRIVER)
-    private val GENERAL_ALL = listOf("বিসিএস", "ব্যাংক", "প্রাথমিক", "নিবন্ধন", COMPUTER, OFFICE, ACCOUNTS, SECURITY, DRIVER)
+    val JOB_ALL = listOf(SECURITY, OFFICE, COMPUTER, ACCOUNTS)
+    // পদবীর সিরিয়াল নিম্নক্রম থেকে উচ্চক্রম (মালিকের নির্দেশ 2026-12-15):
+    // নিরাপত্তা প্রহরী, অফিস সহায়ক (ড্রাইভার এর ভেতরে), কম্পিউটার অপারেটর,
+    // হিসাব সহকারী, শিক্ষক নিবন্ধন, প্রাথমিক শিক্ষক, ব্যাংক, বিসিএস।
+    // ভেতরের কী আগের নামেই থাকে (ডেটা/সেভ করা পছন্দ ভাঙবে না) — কার্ডে
+    // displayName() দিয়ে মালিকের বলা নাম দেখায়।
+    private val GENERAL_ALL = listOf(SECURITY, OFFICE, COMPUTER, ACCOUNTS, "নিবন্ধন", "প্রাথমিক", "ব্যাংক", "বিসিএস")
+
+    /** কার্ড/চিপে দেখানোর নাম — মালিকের বলা পদবীর নাম হুবহু */
+    fun displayName(category: String): String = when (category) {
+        ACCOUNTS -> "হিসাব সহকারী"
+        "নিবন্ধন" -> "শিক্ষক নিবন্ধন"
+        "প্রাথমিক" -> "প্রাথমিক শিক্ষক"
+        else -> category
+    }
 
     /** ক্যাটাগরি কার্ড খুলে ভেতরে (প্রশ্নপত্রের তালিকায়) আছি কিনা — প্রশ্নপত্র থেকে back করলেও
      *  ক্যাটাগরির তালিকাতেই ফিরতে হয় বলে object-এ থাকে (selected-এর মতোই) */
@@ -110,8 +123,8 @@ object QBankCategory {
         val security = n.contains("নিরাপত্তা প্রহরী") || n.contains("নিরাপত্তা কর্মী") ||
             n.contains("security guard")
         if (security) return SECURITY
-        // গাড়ি চালক আলাদা বাকেট (নিরাপত্তা প্রহরীর পরের কার্ড)
-        if (n.contains("ড্রাইভার") || n.contains("চালক") || n.contains("driver")) return DRIVER
+        // ড্রাইভার অফিস সহায়কের ভেতরে (মালিকের নির্দেশ 2026-12-15) — আলাদা কার্ড নয়
+        if (n.contains("ড্রাইভার") || n.contains("চালক") || n.contains("driver")) return OFFICE
         // ২০ গ্রেডের অফিস-সাপোর্ট পদ সবার আগে — হিসাবের কীওয়ার্ডের আগে
         val office20 = n.contains("অফিস সহায়ক") || n.contains("পরিচ্ছন্নতা") ||
             n.contains("মালি") || n.contains("ওয়ার্ড বয়") || n.contains("বার্তা বাহক") ||

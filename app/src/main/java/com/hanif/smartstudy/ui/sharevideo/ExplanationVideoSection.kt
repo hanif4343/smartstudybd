@@ -34,7 +34,7 @@ import java.io.File
  * কার্ডে চাপলে existing InAppVideoPlayer ফুলস্ক্রিনে খোলে।
  */
 @Composable
-fun ExplanationVideoSection(questionStem: String, groupHeading: String = "") {
+fun ExplanationVideoSection(questionStem: String, groupHeading: String = "", questionSubject: String = "") {
     val context = LocalContext.current
     var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
     var videos by remember(questionStem, groupHeading) {
@@ -46,8 +46,8 @@ fun ExplanationVideoSection(questionStem: String, groupHeading: String = "") {
         }
     }
     // groupHeading-ও stem-এর অংশ — multi-part প্রশ্নে নিয়মের শব্দ হেডিংয়ে থাকে
-    val matched = remember(videos, questionStem, groupHeading) {
-        TeacherVideoStore.matchingVideos(videos, questionStem, groupHeading)
+    val matched = remember(videos, questionStem, groupHeading, questionSubject) {
+        TeacherVideoStore.matchingVideos(videos, questionStem, groupHeading, questionSubject)
     }
     if ((questionStem.isBlank() && groupHeading.isBlank()) || matched.isEmpty()) return
 
@@ -107,7 +107,7 @@ fun ExplanationVideoSection(questionStem: String, groupHeading: String = "") {
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         // কোন ট্যাগে মিলেছে — যাতে বোঝা যায় ভিডিওটা কেন এসেছে
-                        TeacherVideoStore.matchedTag(v, questionStem, groupHeading)?.let { tag ->
+                        TeacherVideoStore.matchedTag(v, questionStem, groupHeading, questionSubject)?.let { tag ->
                             Text(
                                 "মিলেছে ট্যাগ: $tag",
                                 fontSize = 11.sp, fontWeight = FontWeight.Bold,

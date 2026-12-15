@@ -863,7 +863,8 @@ private fun QBankCategoryCard(category: String, mcqPapers: Int, writtenPapers: I
                 Icon(icon, contentDescription = category, tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Text(
-                category, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                com.hanif.smartstudy.util.QBankCategory.displayName(category),
+                fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
                 color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Text(
@@ -902,7 +903,7 @@ private fun ExamCategoryChipsRow(
                     .padding(horizontal = 13.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = cat,
+                    text = com.hanif.smartstudy.util.QBankCategory.displayName(cat),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isActive) Color.White else Color(0xFF172033)

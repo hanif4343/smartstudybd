@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -271,4 +273,182 @@ fun CoverCropEditor(
         }
     }
 }
+}
+
+/**
+ * Inline কভার selector (মালিকের নির্দেশ 2026-12-15) — Share পেজে অন্য
+ * পেজ/popup নয়: ধরা ফ্রেমটা ভিডিওর জায়গাতেই বসে, তার ওপর চারকোনা box
+ * টেনে সরিয়ে/কোণ ধরে বড়-ছোট করে area বাছা যায়, টিক (✓) দিলেই কভার সেট।
+ * নিচে কভারের আলাদা ছবি দেখানো হয় না — টাইটেলের ঘর নিচে নেমে যেত।
+ */
+@Composable
+fun InlineCoverSelector(
+    coverId: String,
+    tempPath: String,
+    onConfirm: (String) -> Unit,
+    onCancel: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bitmap by remember(tempPath) { mutableStateOf<Bitmap?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    // বাছা area — ছবির ভগ্নাংশে (0..1), শুরুতে মাঝখানের বড় অংশ
+    var selLeft by remember(tempPath) { mutableStateOf(0.08f) }
+    var selTop by remember(tempPath) { mutableStateOf(0.12f) }
+    var selRight by remember(tempPath) { mutableStateOf(0.92f) }
+    var selBottom by remember(tempPath) { mutableStateOf(0.88f) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(tempPath) {
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(tempPath) }.getOrNull()
+        }
+        if (bitmap == null) {
+            Toast.makeText(context, "ফ্রেম খোলা যায়নি — আবার চেষ্টা করুন", Toast.LENGTH_LONG).show()
+            runCatching { File(tempPath).delete() }
+            onCancel()
+        }
+    }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onSizeChanged { boxSize = it }
+    ) {
+        val bmp = bitmap
+        if (bmp != null && imageBitmap != null && boxSize.width > 0) {
+            // ধরা ফ্রেম পুরো জায়গা জুড়ে (ভিডিওর জায়গাতেই)
+            Canvas(Modifier.fillMaxSize()) {
+                drawImage(
+                    imageBitmap,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                )
+            }
+            val w = boxSize.width.toFloat(); val h = boxSize.height.toFloat()
+            // বাছা area-র বাইরে হালকা অন্ধকার
+            Canvas(Modifier.fillMaxSize()) {
+                val dim = Color.Black.copy(alpha = 0.45f)
+                drawRect(dim, Offset.Zero, androidx.compose.ui.geometry.Size(w, selTop * h))
+                drawRect(dim, Offset(0f, selBottom * h),
+                    androidx.compose.ui.geometry.Size(w, h - selBottom * h))
+                drawRect(dim, Offset(0f, selTop * h),
+                    androidx.compose.ui.geometry.Size(selLeft * w, (selBottom - selTop) * h))
+                drawRect(dim, Offset(selRight * w, selTop * h),
+                    androidx.compose.ui.geometry.Size(w - selRight * w, (selBottom - selTop) * h))
+            }
+            // চারকোনা box — ভেতরে টেনে সরানো যায়
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset((selLeft * w).roundToInt(), (selTop * h).roundToInt())
+                    }
+                    .size(
+                        width = ((selRight - selLeft) * w / context.resources.displayMetrics.density).dp,
+                        height = ((selBottom - selTop) * h / context.resources.displayMetrics.density).dp
+                    )
+                    .border(2.dp, Color.White)
+                    .pointerInput(tempPath) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val bw = boxSize.width.toFloat(); val bh = boxSize.height.toFloat()
+                            if (bw <= 0f || bh <= 0f) return@detectDragGestures
+                            val dx = (drag.x / bw).coerceIn(-selLeft, 1f - selRight)
+                            val dy = (drag.y / bh).coerceIn(-selTop, 1f - selBottom)
+                            selLeft += dx; selRight += dx
+                            selTop += dy; selBottom += dy
+                        }
+                    }
+            )
+            // নিচের-ডান কোণ — টেনে box বড়/ছোট
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (selRight * w).roundToInt() - 22,
+                            (selBottom * h).roundToInt() - 22
+                        )
+                    }
+                    .size(44.dp)
+                    .pointerInput(tempPath) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val bw = boxSize.width.toFloat(); val bh = boxSize.height.toFloat()
+                            if (bw <= 0f || bh <= 0f) return@detectDragGestures
+                            selRight = (selRight + drag.x / bw)
+                                .coerceIn(selLeft + 0.15f, 1f)
+                            selBottom = (selBottom + drag.y / bh)
+                                .coerceIn(selTop + 0.15f, 1f)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.size(26.dp)
+                        .background(Color(0xFFF5A623), RoundedCornerShape(6.dp))
+                        .border(2.dp, Color.White, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) { Text("⤡", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            }
+            // উপরে নির্দেশনা
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    "box টেনে area বাছুন, কোণ ধরে বড়-ছোট করুন",
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            // নিচে বাতিল + টিক
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        runCatching { File(tempPath).delete() }
+                        onCancel()
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Black.copy(alpha = 0.65f))
+                ) { Text("✕ বাতিল", color = Color.White, fontWeight = FontWeight.Bold) }
+                Button(
+                    enabled = !saving,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                    onClick = {
+                        val rect = Rect(
+                            floor(selLeft * bmp.width).toInt(),
+                            floor(selTop * bmp.height).toInt(),
+                            ceil(selRight * bmp.width).toInt(),
+                            ceil(selBottom * bmp.height).toInt()
+                        )
+                        saving = true
+                        scope.launch {
+                            val finalPath = cropAndSaveCover(context, tempPath, coverId, rect)
+                            saving = false
+                            if (finalPath != null) onConfirm(finalPath)
+                            else Toast.makeText(
+                                context, "কভার সেভ হয়নি — আবার চেষ্টা করুন", Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text(
+                        if (saving) "সেভ হচ্ছে…" else "✓ কভার সেট করো",
+                        color = Color.White, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        } else {
+            CircularProgressIndicator(
+                color = Color.White, modifier = Modifier.align(Alignment.Center))
+        }
+    }
 }

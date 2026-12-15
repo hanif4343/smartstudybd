@@ -724,6 +724,13 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
     var tagsTouched by remember { mutableStateOf(false) }
     var newTag by remember { mutableStateOf("") }
     var exactMatch by remember { mutableStateOf(false) }
+    // ── ট্যাগ-মিলের নিয়ম (2026-12-15): সব ট্যাগ মিলতে হবে (AND) ডিফল্ট চালু —
+    // যেমন মিশ্রণ + অনুপাত দুটোই থাকলে তবেই ভিডিও আসবে; exclude ট্যাগ থাকলে
+    // আসবে না; matchSubject ঐচ্ছিক (ফাঁকা = যেকোনো বিষয়) ──
+    var matchAllTags by remember { mutableStateOf(true) }
+    var excludeTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var newExcludeTag by remember { mutableStateOf("") }
+    var matchSubject by remember { mutableStateOf("") }
     // ── কিবোর্ড: শুধু textbox-এ চাপলেই আসবে; বিষয়/টপিক/অন্য জায়গায় চাপলে hide ──
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -739,7 +746,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
     var tagPreviewCount by remember { mutableStateOf<Int?>(null) }
     var tagPreviewExamples by remember { mutableStateOf<List<String>>(emptyList()) }
     var tagPreviewLoading by remember { mutableStateOf(false) }
-    LaunchedEffect(tags, exactMatch) {
+    LaunchedEffect(tags, exactMatch, matchAllTags, excludeTags, matchSubject) {
         val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }
             .distinctBy { it.lowercase() }
         if (cleanTags.isEmpty()) {
@@ -757,10 +764,16 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
             val adminTag = if (user?.isAdmin() == true) session.getAdminAudienceTag() else ""
             val audienceTag = com.hanif.smartstudy.util.AudienceFilter.audienceGroupOf(user)
                 .let { if (user?.isAdmin() == true && adminTag.isNotBlank()) adminTag else it }
-            val draft = TeacherVideoStore.Video(tags = cleanTags, exactMatch = exactMatch)
+            val draft = TeacherVideoStore.Video(
+                tags = cleanTags, exactMatch = exactMatch,
+                excludeTags = excludeTags.map { it.trim() }.filter { it.isNotBlank() },
+                matchAllTags = matchAllTags, matchSubject = matchSubject
+            )
             // candidate কমাতে প্রতিটা ট্যাগের সবচেয়ে লম্বা শব্দ probe হিসেবে —
             // তারপর আসল মিল matchesQuestion দিয়েই (সংখ্যা হুবহু বাস্তবের মতো)
-            val probes = cleanTags.mapNotNull { tag ->
+            // AND হলে প্রথম ট্যাগের probe-ই যথেষ্ট (সব ট্যাগ লাগবেই)
+            val probeTags = if (matchAllTags && !exactMatch) cleanTags.take(1) else cleanTags
+            val probes = probeTags.mapNotNull { tag ->
                 val normalized = TeacherVideoStore.normalizeForMatch(tag)
                 if (normalized.length < 2) null
                 else normalized.split(" ").filter { it.length >= 2 }
@@ -775,7 +788,7 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                 }
             }
             val matched = candidates.values.filter {
-                TeacherVideoStore.matchesQuestion(draft, it.question, it.groupHeading)
+                TeacherVideoStore.matchesQuestion(draft, it.question, it.groupHeading, it.subject)
             }
             matched.size to matched.take(2).map { row ->
                 listOf(row.groupHeading, row.question)
@@ -799,7 +812,8 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
         val serverNames = refSubjects.map { it.name }.filter { it.isNotBlank() }
         val questionNames = runCatching { repo.getRoomQuestionSubjects("Quiz") }.getOrDefault(emptyList())
         val localNames = TeacherVideoStore.loadSubjects(context)
-        subjects = (serverNames + questionNames + localNames).distinct()
+        // বিষয়ের নির্দিষ্ট সিরিয়াল সবসময় (2026-12-15)
+        subjects = TeacherVideoStore.sortedSubjects(serverNames + questionNames + localNames)
         val bySubject = mutableMapOf<String, List<String>>()
         for (subject in subjects) {
             val refTopics = mutableListOf<String>()
@@ -870,7 +884,12 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                                 coverPath = coverPath,
                                 tags = tags.map { it.trim() }.filter { it.isNotBlank() }
                                     .distinctBy { it.lowercase() },
-                                exactMatch = exactMatch
+                                exactMatch = exactMatch,
+                                excludeTags = excludeTags.map { it.trim() }
+                                    .filter { it.isNotBlank() }
+                                    .distinctBy { it.lowercase() },
+                                matchAllTags = matchAllTags,
+                                matchSubject = matchSubject
                             ))
                             context.getSharedPreferences("share_easy", android.content.Context.MODE_PRIVATE)
                                 .edit()
@@ -905,7 +924,20 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                         previewMode = true,
                         onWebViewReady = { previewWebView = it }
                     )
-                    if (coverPath.isNotBlank()) {
+                    // inline কভার selector — একই পেজে ভিডিওর ওপরেই box (2026-12-15)
+                    cropTempPath?.let { temp ->
+                        InlineCoverSelector(
+                            coverId = videoId,
+                            tempPath = temp,
+                            onConfirm = { finalPath ->
+                                cropTempPath = null
+                                coverPath = finalPath
+                                Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
+                            },
+                            onCancel = { cropTempPath = null }
+                        )
+                    }
+                    if (coverPath.isNotBlank() && cropTempPath == null) {
                         Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
                             Box(
                                 Modifier.clip(RoundedCornerShape(8.dp))
@@ -955,19 +987,11 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                 )
             }
             Text(
-                "অংক স্পষ্ট দেখা যাচ্ছে এমন জায়গায় ভিডিও pause করে বাটনটা চাপুন — ক্রপ স্ক্রিন খুলবে, সেখানে ঠিক করে নিন কোন অংশটা কভার হবে।",
+                "অংক স্পষ্ট দেখা যাচ্ছে এমন জায়গায় ভিডিও pause করে বাটনটা চাপুন — ভিডিওর ওপরেই চারকোনা box আসবে, টেনে area বেছে টিক (✓) দিলেই কভার সেট হবে।",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
             )
-            if (coverPath.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                AsyncImage(
-                    model = File(coverPath), contentDescription = "কভার",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                        .clip(RoundedCornerShape(16.dp))
-                )
-            }
+            // নিচে কভারের ছবি দেখানো হয় না (2026-12-15) — টাইটেলের ঘর নিচে নেমে যেত
             Spacer(Modifier.height(16.dp))
 
             val titleBring = remember { BringIntoViewRequester() }
@@ -1191,6 +1215,147 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                             fontWeight = FontWeight.Bold) }
                     }
 
+                    // ── সব ট্যাগ মিলতে হবে (AND) টগল ──
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { matchAllTags = !matchAllTags }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = matchAllTags,
+                            onCheckedChange = { matchAllTags = it })
+                        Column(Modifier.weight(1f)) {
+                            Text("সব ট্যাগ একসাথে মিলতে হবে",
+                                fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
+                                fontFamily = NotoSansBengali)
+                            Text(
+                                if (matchAllTags)
+                                    "চালু: সব ট্যাগ প্রশ্নে থাকলেই ভিডিও আসবে — যেমন মিশ্রণ + অনুপাত দুটোই লাগবে, শুধু একটা থাকলে আসবে না।"
+                                else
+                                    "বন্ধ: যেকোনো একটা ট্যাগ মিললেই ভিডিও আসবে।",
+                                fontSize = 12.sp, fontFamily = NotoSansBengali,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // ── Exclude ট্যাগ: এগুলো থাকলে ভিডিও আসবে না ──
+                    Spacer(Modifier.height(10.dp))
+                    Text("🚫 Exclude ট্যাগ (থাকলে আসবে না)",
+                        fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
+                        fontFamily = NotoSansBengali)
+                    Text("প্রশ্নে এই শব্দ থাকলে ভিডিওটা ওই প্রশ্নে আসবে না।",
+                        fontSize = 12.sp, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    if (excludeTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            excludeTags.forEach { tag ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFDC2626).copy(alpha = 0.10f),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp, Color(0xFFDC2626).copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        Modifier.padding(start = 12.dp, end = 6.dp,
+                                            top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(tag, fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NotoSansBengali)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("✕", fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFDC2626),
+                                            modifier = Modifier.clip(CircleShape)
+                                                .clickable { excludeTags = excludeTags - tag }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newExcludeTag, onValueChange = { newExcludeTag = it },
+                            label = { Text("Exclude ট্যাগ যোগ করুন") },
+                            placeholder = { Text("যেমন: লাভ-ক্ষতি") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Button(
+                            enabled = newExcludeTag.isNotBlank(),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFDC2626)),
+                            onClick = {
+                                val added = newExcludeTag.split(",")
+                                    .map { it.trim() }.filter { it.isNotBlank() }
+                                excludeTags = (excludeTags + added)
+                                    .distinctBy { it.lowercase() }
+                                newExcludeTag = ""
+                            }
+                        ) { Text("যোগ করুন", fontFamily = NotoSansBengali,
+                            fontWeight = FontWeight.Bold) }
+                    }
+
+                    // ── ঐচ্ছিক বিষয়: দিলে শুধু ওই বিষয়ের প্রশ্নেই আসবে ──
+                    Spacer(Modifier.height(12.dp))
+                    Text("📚 শুধু এই বিষয়ের প্রশ্নে (ঐচ্ছিক)",
+                        fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
+                        fontFamily = NotoSansBengali)
+                    Text(
+                        if (matchSubject.isBlank())
+                            "বাছা নেই — যেকোনো বিষয়ের প্রশ্নে মিললেই আসবে। বিষয় বাছলে শুধু ওই বিষয়েই আসবে, ফল আরও ঠিক হবে।"
+                        else "শুধু \"$matchSubject\" বিষয়ের প্রশ্নেই আসবে। আবার চাপলে বাতিল।",
+                        fontSize = 12.sp, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TeacherVideoStore.sortedSubjects(subjects).forEach { subj ->
+                            val active = matchSubject == subj
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (active) Color(0xFF059669)
+                                    else MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (active) Color(0xFF059669)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                modifier = Modifier.clickable {
+                                    hideKeyboard()
+                                    matchSubject = if (active) "" else subj
+                                }
+                            ) {
+                                Text(
+                                    subj, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    fontFamily = NotoSansBengali,
+                                    color = if (active) Color.White
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+
                     // ── ট্যাগ live preview-এর ফলাফল ──
                     if (tags.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
@@ -1263,20 +1428,4 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
         }
     }
 
-    // ক্রপ এডিটর — ফ্রেম ধরার পর সরাসরি সেভ না করে এখানে ঠিক করা হয়
-    cropTempPath?.let { temp ->
-        CoverCropEditor(
-            coverId = videoId,
-            tempPath = temp,
-            onConfirm = { finalPath ->
-                cropTempPath = null
-                coverPath = finalPath
-                Toast.makeText(context, "কভার বসেছে ✅", Toast.LENGTH_SHORT).show()
-            },
-            onCancel = {
-                runCatching { File(temp).delete() }
-                cropTempPath = null
-            }
-        )
-    }
 }

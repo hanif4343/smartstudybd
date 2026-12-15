@@ -542,7 +542,7 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
                     if (q.technique.isNotBlank()) {
                         HighlightBox("মনে রাখার টেকনিক", q.technique, terms)
                     }
-                    ExplanationVideoSection(q.question, q.groupHeading)
+                    ExplanationVideoSection(q.question, q.groupHeading, q.subject)
                 }
             }
 

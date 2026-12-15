@@ -40,7 +40,16 @@ object TeacherVideoStore {
         // পুরনো ভিডিওর JSON-এ এই field নেই — Gson null/false বসায়, loadVideos-এ
         // normalize হয় (emptyList/false), পুরনো ভিডিও ভাঙে না।
         val tags: List<String> = emptyList(),
-        val exactMatch: Boolean = false
+        val exactMatch: Boolean = false,
+        // ── ট্যাগ-মিলের বাড়তি নিয়ম (মালিকের নির্দেশ 2026-12-15) ──
+        // matchAllTags=true: সব ট্যাগ একসাথে মিললেই ভিডিও আসবে (AND) —
+        //   যেমন "মিশ্রণ" + "অনুপাত" দুটোই থাকলে তবেই; শুধু একটা থাকলে নয়।
+        // excludeTags: এর কোনোটা প্রশ্নে থাকলে ভিডিও আসবে না।
+        // matchSubject: ঐচ্ছিক — দিলে শুধু ওই বিষয়ের প্রশ্নেই আসবে, ফাঁকা = যেকোনো বিষয়।
+        // পুরনো JSON-এ field নেই — Gson null/false বসায়, loadVideos-এ normalize হয়।
+        val excludeTags: List<String> = emptyList(),
+        val matchAllTags: Boolean = false,
+        val matchSubject: String = ""
     )
 
     data class CustomTopic(val subjectName: String = "", val topicName: String = "")
@@ -74,7 +83,9 @@ object TeacherVideoStore {
             .map {
                 it.copy(
                     coverPath = (it.coverPath as String?) ?: "",
-                    tags = (it.tags as List<String>?)?.filter { t -> t.isNotBlank() } ?: emptyList()
+                    tags = (it.tags as List<String>?)?.filter { t -> t.isNotBlank() } ?: emptyList(),
+                    excludeTags = (it.excludeTags as List<String>?)?.filter { t -> t.isNotBlank() } ?: emptyList(),
+                    matchSubject = (it.matchSubject as String?) ?: ""
                 )
             }
             .sortedByDescending { it.createdAt }
@@ -127,7 +138,8 @@ object TeacherVideoStore {
                 object : TypeToken<MutableList<String>>() {}.type) ?: emptyList()
         (fromKey + loadCustomTopics(context).map { it.subjectName } +
             loadVideos(context).map { it.subjectName })
-            .filter { it.isNotBlank() }.distinct().sorted()
+            .filter { it.isNotBlank() }.distinct()
+            .sortedWith(compareBy({ subjectOrderPriority(it) }, { it }))
     } catch (e: Exception) { emptyList() }
 
     suspend fun addSubject(context: Context, name: String) {
@@ -182,6 +194,36 @@ object TeacherVideoStore {
 
     fun cachedVideosOrNull(): List<Video>? = cachedVideos
 
+    /**
+     * বিষয়ের নির্দিষ্ট সিরিয়াল (মালিকের নির্দেশ 2026-12-15) — Share/Study
+     * পেজে সবসময় এই ক্রম: বাংলা সাহিত্য, বাংলা ব্যাকরণ, English literature,
+     * English grammar, পাটিগণিত, বীজগণিত, জ্যামিতি, বাংলাদেশ বিষয়াবলী,
+     * আন্তর্জাতিক বিষয়াবলী, কম্পিউটার, সাধারণ জ্ঞান। তালিকার বাইরের বিষয় পরে।
+     */
+    fun subjectOrderPriority(name: String): Int {
+        val n = name.lowercase()
+        return when {
+            name.contains("বাংলা") && name.contains("সাহিত্য") -> 0
+            name.contains("বাংলা") && (name.contains("ব্যাকরণ") || name.contains("গ্রামার")) -> 1
+            (name.contains("ইংরেজি") || n.contains("english")) &&
+                (name.contains("সাহিত্য") || n.contains("literature")) -> 2
+            (name.contains("ইংরেজি") || n.contains("english")) &&
+                (name.contains("ব্যাকরণ") || name.contains("গ্রামার") || n.contains("grammar")) -> 3
+            name.contains("পাটিগণিত") || n.contains("arithmetic") -> 4
+            name.contains("বীজগণিত") || n.contains("algebra") -> 5
+            name.contains("জ্যামিতি") || n.contains("geometry") -> 6
+            (name.contains("বাংলাদেশ") && name.contains("বিষয়")) || n.contains("bangladesh affairs") -> 7
+            name.contains("আন্তর্জাতিক") -> 8
+            name.contains("কম্পিউটার") || name.contains("আইসিটি") || n.contains("computer") || n.contains(" ict") -> 9
+            name.contains("সাধারণ জ্ঞান") || n.contains("general knowledge") -> 10
+            else -> 100
+        }
+    }
+
+    /** বিষয়ের তালিকা নির্দিষ্ট সিরিয়ালে সাজানো (বাইরের বিষয় নামের ক্রমে পরে) */
+    fun sortedSubjects(names: List<String>): List<String> =
+        names.distinct().sortedWith(compareBy({ subjectOrderPriority(it) }, { it }))
+
     // normalizeForMatch-এর regex আগে থেকে বানানো — Share preview-তে হাজার হাজার
     // stem একসাথে যাচাই হয়, প্রতিবার Regex বানালে ধীর হয়ে যেত
     private val blankRunRegex = Regex("[_\u2014\u2013-]{2,}")
@@ -211,27 +253,58 @@ object TeacherVideoStore {
      * exactMatch-এ আগের আচরণ অক্ষত: ট্যাগ শুধু প্রশ্নের সাথে, শুধু হেডিংয়ের
      * সাথে, বা হেডিং+প্রশ্ন মিলিয়ে — যেকোনো একটার সাথে হুবহু মিললেই হবে।
      */
-    fun matchedTag(video: Video, questionStem: String, groupHeading: String = ""): String? {
+    /** একটা ট্যাগ stem/heading-এ মিলেছে কিনা (exactMatch হলে হুবহু) */
+    private fun tagHits(raw: String, stem: String, heading: String, combined: String, exact: Boolean): Boolean {
+        val tag = normalizeForMatch(raw)
+        if (tag.length < 2) return false
+        return if (exact) stem == tag || heading == tag || combined == tag
+        else if (tag.all { it.code < 128 }) {
+            Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
+        } else combined.contains(tag)
+    }
+
+    /** ঐচ্ছিক বিষয়-মিল: matchSubject ফাঁকা হলে যেকোনো বিষয়; দিলে প্রশ্নের
+     *  বিষয় একই হতে হবে (নামের রূপভেদে সিরিয়াল-বাকেট মিললেও চলবে)। */
+    private fun subjectHits(video: Video, questionSubject: String): Boolean {
+        val want = (video.matchSubject as String?)?.trim().orEmpty()
+        if (want.isBlank()) return true
+        if (questionSubject.isBlank()) return false
+        val w = normalizeForMatch(want); val q = normalizeForMatch(questionSubject)
+        if (w == q || q.contains(w) || w.contains(q)) return true
+        val wp = subjectOrderPriority(want); val qp = subjectOrderPriority(questionSubject)
+        return wp < 100 && wp == qp
+    }
+
+    fun matchedTag(
+        video: Video, questionStem: String, groupHeading: String = "",
+        questionSubject: String = ""
+    ): String? {
         val stem = normalizeForMatch(questionStem)
         val heading = normalizeForMatch(groupHeading)
         val combined = listOf(heading, stem).filter { it.isNotBlank() }.joinToString(" ")
         if (combined.isBlank()) return null
-        val tags = (video.tags as List<String>?) ?: emptyList()
-        return tags.firstOrNull { raw ->
-            val tag = normalizeForMatch(raw)
-            if (tag.length < 2) false
-            else if (video.exactMatch) stem == tag || heading == tag || combined == tag
-            else if (tag.all { it.code < 128 }) {
-                Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
-            } else combined.contains(tag)
-        }
+        if (!subjectHits(video, questionSubject)) return null
+        // exclude ট্যাগের কোনোটা থাকলে ভিডিও আসবে না
+        val excludes = (video.excludeTags as List<String>?) ?: emptyList()
+        if (excludes.any { tagHits(it, stem, heading, combined, exact = false) }) return null
+        val tags = ((video.tags as List<String>?) ?: emptyList()).filter { it.isNotBlank() }
+        if (tags.isEmpty()) return null
+        val hits = tags.filter { tagHits(it, stem, heading, combined, video.exactMatch) }
+        return if (video.matchAllTags && !video.exactMatch) {
+            // AND: সব ট্যাগ মিললেই — যেমন মিশ্রণ + অনুপাত দুটোই লাগবে
+            if (hits.size == tags.size) hits.joinToString(" + ") else null
+        } else hits.firstOrNull()
     }
 
-    fun matchesQuestion(video: Video, questionStem: String, groupHeading: String = ""): Boolean =
-        matchedTag(video, questionStem, groupHeading) != null
+    fun matchesQuestion(
+        video: Video, questionStem: String, groupHeading: String = "",
+        questionSubject: String = ""
+    ): Boolean = matchedTag(video, questionStem, groupHeading, questionSubject) != null
 
-    fun matchingVideos(videos: List<Video>, questionStem: String, groupHeading: String = ""): List<Video> =
-        videos.filter { matchesQuestion(it, questionStem, groupHeading) }
+    fun matchingVideos(
+        videos: List<Video>, questionStem: String, groupHeading: String = "",
+        questionSubject: String = ""
+    ): List<Video> = videos.filter { matchesQuestion(it, questionStem, groupHeading, questionSubject) }
 
     /**
      * টাইটেল থেকে অটো ট্যাগ প্রস্তাব। পরিচিত grammar-phrase আগে
