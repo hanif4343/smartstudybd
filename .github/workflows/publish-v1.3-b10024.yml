@@ -1,0 +1,43 @@
+name: Publish v1.3 build 10024 pre-release
+
+on:
+  push:
+    branches:
+      - publish-v1.3-b10024
+    paths:
+      - '.github/workflows/publish-v1.3-b10024.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download build 10024 APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartStudy-Debug-10024
+          path: apk
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 49633012856
+
+      - name: Create pre-release and delete old release
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          ls -lh "$APK"
+          gh release create v1.3-b10024 "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target 23672532faa76c09458fc74394ddefca8bf02563 \
+            --title "Smart Study v1.3 build 10024 (pre-release)" \
+            --notes "Debug APK from build 10024 (commit 2367253, branch fix/qbank-index-shards)." \
+            --prerelease
+          gh release delete v1.3-b10021 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          gh release view v1.3-b10024 --repo "$GITHUB_REPOSITORY"
