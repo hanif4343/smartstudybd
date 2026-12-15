@@ -1,0 +1,23 @@
+name: Publish prerelease v1.3-b10015, delete v1.3-b10013
+on:
+  push:
+    branches: [publish-v1.3-b10015]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download APK artifact from build 10015, publish prerelease, delete old
+        run: |
+          set -euo pipefail
+          gh run download 49596373861 --repo "$GITHUB_REPOSITORY" --name smart-study-debug-apk --dir apk
+          ls -la apk
+          apk=$(find apk -name '*.apk' | head -n1)
+          test -n "$apk"
+          cp "$apk" "SmartStudy-v1.3-b10015.apk"
+          gh release create v1.3-b10015 "SmartStudy-v1.3-b10015.apk" --repo "$GITHUB_REPOSITORY" --prerelease --title "Smart Study v1.3-b10015" --notes "Debug APK from build 10015 (commit 93936cc, branch fix/qbank-index-shards)."
+          gh release delete v1.3-b10013 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
