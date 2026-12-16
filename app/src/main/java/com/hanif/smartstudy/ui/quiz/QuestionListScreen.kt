@@ -2423,6 +2423,30 @@ private fun splitPaperLabel(label: String): Pair<String, String> {
     return if (isYear) label.substring(0, idx).trim() to tail else label to ""
 }
 
+/**
+ * হেডারে দেখানোর জন্য প্রতিষ্ঠানের ছোট নাম (ডেটার আসল নাম বদলায় না)।
+ * লম্বা নাম হেডারে ২ লাইন খেয়ে পদবীর লাইনটা নিচে ঠেকে কেটে দিত — যেমন
+ * "বাংলাদেশ ডাক বিভাগ, পোস্টমাস্টার জেনারেলের কার্যালয়, উত্তরাঞ্চল, রাজশাহী"
+ * হেডারে শুধু "বাংলাদেশ ডাক বিভাগ উত্তরাঞ্চল"-ই যথেষ্ট (মালিকের নির্দেশ)।
+ */
+internal fun shortInstitutionName(name: String): String {
+    val segments = name.split(',').map { it.trim() }.filter { it.isNotBlank() }
+    if (segments.size < 2) return name.trim()
+    // ডাক বিভাগের আঞ্চলিক কার্যালয়: প্রতিষ্ঠান + অঞ্চল, কার্যালয়/জেলার অংশ বাদ
+    val region = segments.firstOrNull { it.endsWith("ঞ্চল") }
+    if (segments.first().contains("ডাক বিভাগ") && region != null) {
+        return segments.first() + " " + region
+    }
+    // মাঝের "... কার্যালয়" অংশ বাদ — প্রথম অংশই আসল প্রতিষ্ঠান হলে
+    // (যেমন "স্বাস্থ্য অধিদপ্তর, মহাপরিচালকের কার্যালয়, ঢাকা" -> "স্বাস্থ্য অধিদপ্তর, ঢাকা";
+    //  "জেলা প্রশাসকের কার্যালয়, জয়পুরহাট" বদলাবে না, ওখানে কার্যালয়ই প্রতিষ্ঠান)
+    if (segments.size >= 3 && !segments.first().contains("কার্যালয়")) {
+        val kept = segments.filterIndexed { i, seg -> i == 0 || !seg.contains("কার্যালয়") }
+        if (kept.size >= 2 && kept.size < segments.size) return kept.joinToString(", ")
+    }
+    return name.trim()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuestionTopBar(
@@ -2476,7 +2500,19 @@ private fun QuestionTopBar(
     // Study তে সবসময়, QBank-এ শুধু Written প্রশ্ন থাকলে
     val showRevealRecallIcons = mode == StudyMode.STUDY ||
         (mode == StudyMode.QBANK && hasWrittenQuestions)
+    // ── হেডারের উচ্চতা: TopAppBar-এর নির্দিষ্ট উচ্চতায় ২ লাইনের প্রতিষ্ঠান-নাম +
+    // পদবীর লাইন ধরত না, পদবী নিচে ঠেকে অর্ধেক কেটে যেত। ছোট নামের পরও নাম
+    // লম্বা থাকলে (২ লাইন) হেডারটা উঁচু করে দেওয়া হয়, যাতে পদবী পুরো দেখা যায়। ──
+    val qbankHeaderTall = mode == StudyMode.QBANK && !qbankLoading &&
+        shortInstitutionName(
+            splitPaperLabel(
+                qbankPaperLabel?.takeIf { it.isNotBlank() }
+                    ?: qbankInstitution?.takeIf { it.isNotBlank() }
+                    ?: subTopic.ifBlank { subject }
+            ).first
+        ).length > 32
     TopAppBar(
+        modifier = if (qbankHeaderTall) Modifier.height(88.dp) else Modifier,
         title = {
             if (mode == StudyMode.QBANK && qbankLoading) {
                 // লোডিংয়ের সময় শিরোনাম ফাঁকা — মাঝখানের হেডার কনটেন্টে দেখায়
@@ -2488,7 +2524,8 @@ private fun QuestionTopBar(
                     ?: qbankInstitution?.takeIf { it.isNotBlank() }
                     ?: subTopic.ifBlank { subject }
                 val postLine = qbankTitle?.takeIf { it.isNotBlank() } ?: subject
-                val (institutionPart, labelYear) = remember(paperLine) { splitPaperLabel(paperLine) }
+                val (rawInstitution, labelYear) = remember(paperLine) { splitPaperLabel(paperLine) }
+                val institutionPart = remember(rawInstitution) { shortInstitutionName(rawInstitution) }
                 val yearText = labelYear.ifBlank { qbankYear.orEmpty() }
                 val secondLine = if (postLine.isNotBlank() && postLine != paperLine) {
                     postLine + if (yearText.isNotBlank()) " · $yearText" else ""
@@ -2499,12 +2536,14 @@ private fun QuestionTopBar(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(institutionPart, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                    Text(institutionPart, fontSize = 15.sp, lineHeight = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White, fontFamily = NotoSansBengali,
                         textAlign = TextAlign.Center,
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
                     if (secondLine.isNotBlank()) {
-                        Text(secondLine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        Text(secondLine, fontSize = 12.sp, lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFCFEBF0), fontFamily = NotoSansBengali,
                             textAlign = TextAlign.Center,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

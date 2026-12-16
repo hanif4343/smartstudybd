@@ -296,6 +296,10 @@ private fun QBankExamPaperScreenImpl(
     // (top-level subjectLabelOf() ব্যবহার হচ্ছে, দেখো ফাইলের ওপরে) ──
     fun subjectLabel(q: QuestionItem): String = subjectLabelOf(q)
 
+    // হেডারে প্রতিষ্ঠানের ছোট নাম (ডেটার আসল নাম অপরিবর্তিত) — লম্বা নামে
+    // হেডার বড় হয়ে পদবীর লাইন চাপা পড়ত
+    val shortInstitution = remember(institutionName) { shortInstitutionName(institutionName) }
+
     // ── শিট-ভিউ (ছাপা সল্যুশন-শিটের মতো একটানা পেপার) | কার্ড-ভিউ (আগের ট্যাব + কার্ড) — হেডারের 📄|🗂 টগলে বদলায় ──
     val viewCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.hanif.smartstudy.util.QBankPaperViewStore.init(viewCtx) }
@@ -366,7 +370,7 @@ private fun QBankExamPaperScreenImpl(
                 ) {
                     val showBoth = showInstitution && institutionName.isNotBlank() && postName.isNotBlank()
                     Text(
-                        text = if (showBoth) institutionName else postName.ifBlank { institutionName },
+                        text = if (showBoth) shortInstitution else postName.ifBlank { shortInstitution },
                         color = HeaderCream, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                     )
@@ -496,8 +500,8 @@ private fun QBankExamPaperScreenImpl(
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             // ── ছাপা পেপারের শীর্ষ ব্যানার (হলুদ/কমলা/নেভি) ──
             item {
-                val bannerTop = if (showInstitution && institutionName.isNotBlank() && postName.isNotBlank()) institutionName
-                                else postName.ifBlank { institutionName }
+                val bannerTop = if (showInstitution && institutionName.isNotBlank() && postName.isNotBlank()) shortInstitution
+                                else postName.ifBlank { shortInstitution }
                 val bannerMid = if (showInstitution && institutionName.isNotBlank() && postName.isNotBlank()) postName else ""
                 PaperBanner(
                     top = bannerTop, mid = bannerMid, count = serials.size,
