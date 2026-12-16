@@ -1454,6 +1454,9 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
                 if (normalized.length < 2) null
                 else normalized.split(" ").filter { it.length >= 2 }
                     .maxByOrNull { it.length }
+                    // "1/x" জাতীয় চিহ্নওয়ালা ট্যাগে লম্বা শব্দ নেই — আসল ট্যাগটাই
+                    // probe, নাহলে preview ০ দেখাত অথচ ব্যাখ্যায় ভিডিও আসত
+                    ?: tag.trim().takeIf { it.length >= 2 }
             }.distinct()
             val candidates = LinkedHashMap<String, com.hanif.smartstudy.data.local.QuestionStemRow>()
             for (probe in probes) {

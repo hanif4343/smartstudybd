@@ -557,7 +557,10 @@ object TeacherVideoStore {
     // normalizeForMatch-এর regex আগে থেকে বানানো — Share preview-তে হাজার হাজার
     // stem একসাথে যাচাই হয়, প্রতিবার Regex বানালে ধীর হয়ে যেত
     private val blankRunRegex = Regex("[_\u2014\u2013-]{2,}")
-    private val punctRegex = Regex("[^\\p{L}\\p{N} ]")
+    // \p{M} (কার-চিহ্ন/হসন্ত/নুক্তা) রাখতেই হবে (2026-12-16 বাগ): আগে শুধু
+    // \p{L}\p{N} রাখায় "মান"→"ম ন" আর "মিনিট"→"ম ন ট" হয়ে যেত, ফলে মান-ট্যাগের
+    // বীজগণিত ভিডিও "১ ঘণ্টা ২০ মিনিট…" প্রশ্নের ব্যাখ্যায় চলে আসত।
+    private val punctRegex = Regex("[^\\p{L}\\p{M}\\p{N} ]")
     private val spaceRegex = Regex("\\s+")
 
     /** মিলের জন্য লেখা স্বাভাবিক করা: ছোট হাতের, বিরামচিহ্ন/শূন্যস্থান-দাগ বাদ, ফাঁক একটা। */
@@ -573,8 +576,9 @@ object TeacherVideoStore {
      * অপশন/উত্তর/টপিক কখনোই মেলানো হয় না।
      * exactMatch: stem হুবহু ট্যাগের সমান হলেই। নাহলে: stem-এ ট্যাগের
      * শব্দ/phrase থাকলেই (ইংরেজি ট্যাগে পুরো শব্দের সীমানা লাগে, যাতে
-     * "since" ট্যাগ "sincerely"-তে না মেলে; বাংলা ট্যাগে অংশ-মিল চলবে,
-     * যেমন "সমাস" মিলবে "সমাসের"-এও)।
+     * "since" ট্যাগ "sincerely"-তে না মেলে; বাংলা ট্যাগ শব্দের শুরু থেকে
+     * মিলবে, শেষে প্রত্যয় চলবে — যেমন "সমাস" মিলবে "সমাসের"-এ, কিন্তু
+     * শব্দের মাঝখানে নয়, যেমন "মান" মিলবে না "অনুমান"/"সমান"-এ)।
      *
      * কোন ট্যাগে মিলেছে (মিল না থাকলে null) — কার্ডে "মিলেছে ট্যাগ: …" দেখাতে।
      * groupHeading-ও stem-এর অংশ (2026-12-14): multi-part প্রশ্নে নিয়মের শব্দ
@@ -590,7 +594,10 @@ object TeacherVideoStore {
         return if (exact) stem == tag || heading == tag || combined == tag
         else if (tag.all { it.code < 128 }) {
             Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
-        } else combined.contains(tag)
+        } else {
+            // বাংলা ট্যাগ: শব্দের শুরু থেকে মিল (প্রত্যয় চলবে, মাঝখান নয়)
+            Regex("(^| )" + Regex.escape(tag)).containsMatchIn(combined)
+        }
     }
 
     /** ঐচ্ছিক বিষয়-মিল: matchSubject ফাঁকা হলে যেকোনো বিষয়; দিলে প্রশ্নের
@@ -605,6 +612,12 @@ object TeacherVideoStore {
         return wp < 100 && wp == qp
     }
 
+    private val genericMatchTags = setOf(
+        "মান", "নির্ণয়", "অংক", "অঙ্ক", "প্রশ্ন", "উত্তর", "কৌশল", "পদ্ধতি",
+        "টেকনিক", "শর্টকাট", "সহজ", "নিয়ম", "সমাধান", "ব্যাখ্যা",
+        "verb", "noun", "tense", "article"
+    )
+
     fun matchedTag(
         video: Video, questionStem: String, groupHeading: String = "",
         questionSubject: String = ""
@@ -617,7 +630,14 @@ object TeacherVideoStore {
         // exclude ট্যাগের কোনোটা থাকলে ভিডিও আসবে না
         val excludes = (video.excludeTags as List<String>?) ?: emptyList()
         if (excludes.any { tagHits(it, stem, heading, combined, exact = false) }) return null
-        val tags = ((video.tags as List<String>?) ?: emptyList()).filter { it.isNotBlank() }
+        // একা generic ট্যাগ ("মান"/"অংক"/"কৌশল" জাতীয়) কখনো মিলবে না
+        // (2026-12-16): টাইটেল থেকে অটো-ট্যাগে "সহজ মান"→"মান" হয়ে হাজারো
+        // প্রশ্নে ভুল ভিডিও আসত। AND-এ generic বাদ দিয়ে বাকিগুলোই যাচাই হয়,
+        // যাতে "মান + 1/x" জাতীয় জোড়া ট্যাগ ভেঙে না যায়। exactMatch-এ
+        // ব্যবহারকারীর হুবহু-মিলের ইচ্ছা অক্ষত থাকে।
+        val tags = ((video.tags as List<String>?) ?: emptyList())
+            .filter { it.isNotBlank() }
+            .filter { video.exactMatch || normalizeForMatch(it) !in genericMatchTags }
         if (tags.isEmpty()) return null
         val hits = tags.filter { tagHits(it, stem, heading, combined, video.exactMatch) }
         return if (video.matchAllTags && !video.exactMatch) {
@@ -665,10 +685,17 @@ object TeacherVideoStore {
             "চেনার", "উপায়", "কীভাবে", "কিভাবে", "শিখুন", "শেখা", "সহজ", "সহজে",
             "নিয়ম", "ক্লাস", "ভিডিও", "পার্ট", "part", "class", "video", "the",
             "a", "an", "of", "in", "on", "to", "for", "and", "or", "এর", "ও",
-            "করে", "করুন", "জানুন", "বুঝুন", "সব", "মাত্র", "মিনিটে"
+            "করে", "করুন", "জানুন", "বুঝুন", "সব", "মাত্র", "মিনিটে",
+            // generic ভরাট শব্দ ট্যাগ হলে ভুল মিল হবেই (2026-12-16: "সহজ মান"→"মান")
+            "মান", "নির্ণয়", "অংক", "অঙ্ক", "প্রশ্ন", "উত্তর", "কৌশল", "পদ্ধতি",
+            "টেকনিক", "শর্টকাট", "সমাধান", "ব্যাখ্যা"
         )
         // টাইটেলের আলাদা শব্দ থেকেও একা generic শব্দ ট্যাগ হবে না (উপরের কারণেই)
-        val genericAlone = setOf("verb", "noun", "tense", "article")
+        val genericAlone = setOf(
+            "verb", "noun", "tense", "article",
+            "মান", "নির্ণয়", "অংক", "অঙ্ক", "প্রশ্ন", "উত্তর", "কৌশল", "পদ্ধতি",
+            "টেকনিক", "শর্টকাট", "সমাধান", "ব্যাখ্যা"
+        )
         val words = title.split(Regex("[\\s,।|/\\-–—:;()\\[\\]]+"))
             .map { it.trim() }
             .filter { it.length >= 3 && it.lowercase() !in stop && it.lowercase() !in genericAlone }
