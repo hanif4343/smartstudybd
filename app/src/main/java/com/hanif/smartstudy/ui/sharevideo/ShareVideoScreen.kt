@@ -77,6 +77,81 @@ private fun subjectStyle(name: String): Pair<String, Color> = when {
     else -> "📖" to Color(0xFF0F766E)
 }
 
+
+/** মালিকের নির্দিষ্ট ১১ বিষয় — ভিডিও না থাকলেও Share/Edit-এ সবসময় দেখাবে */
+private val fixedVideoSubjects = listOf(
+    "বাংলা সাহিত্য", "বাংলা ব্যাকরণ", "English literature", "English grammar",
+    "পাটিগণিত", "বীজগণিত", "জ্যামিতি", "বাংলাদেশ বিষয়াবলী",
+    "আন্তর্জাতিক বিষয়াবলী", "কম্পিউটার", "সাধারণ জ্ঞান"
+)
+
+private fun normNameKey(name: String): String =
+    name.trim().lowercase().replace("য\u09bc", "য়").replace(" ", "")
+
+/**
+ * Share/Edit দুই জায়গাতেই সব বিষয় + সব টপিক (2026-12-16 ফিক্স)।
+ * আগে Edit-এ শুধু ফোনে ভিডিও-থাকা বিষয়/টপিক আসত, আর Share-এ শুধু
+ * Quiz-এর নাম হুবহু মিললেই টপিক আসত — তাই অনেক বিষয়/টপিক বাদ পড়ত।
+ * এখন: নির্দিষ্ট ১১ বিষয় + Quiz/QBank-এর সব বিষয় + লোকাল বিষয় একসাথে,
+ * একই বিষয়ের নামের রূপভেদ (English Grammar/grammar জাতীয়) একটাই,
+ * আর টপিক সব রূপভেদের নাম ধরে Quiz+QBank+লোকাল থেকে একসাথে।
+ */
+private suspend fun loadAllSubjectsAndTopics(
+    context: android.content.Context,
+    extraSubjects: List<String> = emptyList(),
+    extraTopics: Map<String, List<String>> = emptyMap()
+): Pair<List<String>, Map<String, List<String>>> {
+    val repo = ContentRepository(context.applicationContext)
+    val refSubjects = listOf("Quiz", "QBank").flatMap { sheet ->
+        runCatching { repo.getRoomSubjectsRefBySheet(sheet) }.getOrDefault(emptyList())
+    }
+    val questionNames = listOf("Quiz", "QBank").flatMap { sheet ->
+        runCatching { repo.getRoomQuestionSubjects(sheet) }.getOrDefault(emptyList())
+    }
+    val localNames = runCatching { TeacherVideoStore.loadSubjects(context) }
+        .getOrDefault(emptyList())
+    // দেখানো নাম বাছাই: আগে থেকে থাকা নামই জেতে (ভিডিওর বিষয় ভাগ হবে না),
+    // নির্দিষ্ট ১১-র যেটা নেই শুধু সেটাই যোগ হয়
+    val displayByKey = linkedMapOf<String, String>()
+    fun subjectKey(name: String): String {
+        val prio = TeacherVideoStore.subjectOrderPriority(name)
+        return if (prio < 100) "bucket:$prio" else "name:" + normNameKey(name)
+    }
+    (extraSubjects + localNames + refSubjects.map { it.name } + questionNames +
+        fixedVideoSubjects)
+        .map { it.trim() }.filter { it.isNotBlank() }
+        .forEach { name -> val k = subjectKey(name); if (k !in displayByKey) displayByKey[k] = name }
+    val subjects = TeacherVideoStore.sortedSubjects(displayByKey.values.toList())
+    // প্রতি দেখানো বিষয়ের সব নাম-রূপভেদ
+    val variantsBySubject = subjects.associateWith { display ->
+        (listOf(display) + refSubjects.map { it.name } + questionNames + localNames +
+            extraSubjects)
+            .map { it.trim() }.filter { it.isNotBlank() }
+            .filter { subjectKey(it) == subjectKey(display) }.distinct()
+    }
+    val bySubject = mutableMapOf<String, List<String>>()
+    for (subject in subjects) {
+        val variants = variantsBySubject[subject].orEmpty()
+        val topics = mutableListOf<String>()
+        for (ent in refSubjects.filter { it.name.trim() in variants }) {
+            topics.addAll(runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }
+                .getOrDefault(emptyList()).map { it.name })
+        }
+        for (variant in variants) {
+            for (sheet in listOf("Quiz", "QBank")) {
+                topics.addAll(runCatching { repo.getRoomQuestionSubTopics(sheet, variant) }
+                    .getOrDefault(emptyList()))
+            }
+            topics.addAll(topicsOf(context, variant))
+            topics.addAll(extraTopics[variant].orEmpty())
+        }
+        val seen = HashSet<String>()
+        bySubject[subject] = topics.map { it.trim() }.filter { it.isNotBlank() }
+            .filter { seen.add(normNameKey(it)) }.sorted()
+    }
+    return subjects to bySubject
+}
+
 private fun isNew(createdAt: Long): Boolean =
     createdAt > 0 && System.currentTimeMillis() - createdAt < 7L * 24 * 3600 * 1000
 
@@ -791,10 +866,27 @@ private fun EditVideoScreen(
         if (topicFinal.isNullOrBlank()) add("টপিক")
     }
     val canSave = !saving && missing.isEmpty()
+    // সব বিষয়/টপিক নিজে লোড (শুধু ভিডিও-থাকা বিষয় নয় — 2026-12-16 ফিক্স)
+    var allSubjects by remember(video.id) { mutableStateOf<List<String>>(emptyList()) }
+    var allTopics by remember(video.id) {
+        mutableStateOf<Map<String, List<String>>>(emptyMap())
+    }
+    LaunchedEffect(video.id) {
+        val (loadedSubjects, loadedTopics) = loadAllSubjectsAndTopics(
+            context,
+            extraSubjects = subjects +
+                listOfNotNull(video.subjectName.takeIf { it.isNotBlank() }),
+            extraTopics = topicsBySubject
+        )
+        allSubjects = loadedSubjects
+        allTopics = loadedTopics
+    }
     val subjectItems = TeacherVideoStore.sortedSubjects(
-        subjects + listOfNotNull(video.subjectName.takeIf { it.isNotBlank() })
+        (if (allSubjects.isNotEmpty()) allSubjects else subjects) +
+            listOfNotNull(video.subjectName.takeIf { it.isNotBlank() })
     )
-    val topicItems = ((topicsBySubject[selectedSubject].orEmpty()) +
+    val topicItems = ((allTopics[selectedSubject].orEmpty()) +
+        (topicsBySubject[selectedSubject].orEmpty()) +
         if (selectedSubject == video.subjectName) listOf(video.topicName) else emptyList())
         .filter { it.isNotBlank() }.distinct().sorted()
 
@@ -1391,26 +1483,10 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
     }
 
     LaunchedEffect(Unit) {
-        val repo = ContentRepository(context.applicationContext)
-        val refSubjects = runCatching { repo.getRoomSubjectsRefBySheet("Quiz") }.getOrDefault(emptyList())
-        val serverNames = refSubjects.map { it.name }.filter { it.isNotBlank() }
-        val questionNames = runCatching { repo.getRoomQuestionSubjects("Quiz") }.getOrDefault(emptyList())
-        val localNames = TeacherVideoStore.loadSubjects(context)
-        // বিষয়ের নির্দিষ্ট সিরিয়াল সবসময় (2026-12-15)
-        subjects = TeacherVideoStore.sortedSubjects(serverNames + questionNames + localNames)
-        val bySubject = mutableMapOf<String, List<String>>()
-        for (subject in subjects) {
-            val refTopics = mutableListOf<String>()
-            for (ent in refSubjects.filter { it.name == subject }) {
-                val rows = runCatching { repo.getRoomTopicsForSubject(ent.subjectId) }
-                    .getOrDefault(emptyList())
-                refTopics.addAll(rows.map { it.name })
-            }
-            val qTopics = runCatching { repo.getRoomQuestionSubTopics("Quiz", subject) }
-                .getOrDefault(emptyList())
-            bySubject[subject] = (refTopics + qTopics + topicsOf(context, subject))
-                .filter { it.isNotBlank() }.distinct()
-        }
+        // সব বিষয় + সব টপিক এক উৎস থেকে (2026-12-16 ফিক্স) —
+        // নির্দিষ্ট সিরিয়ালসহ, নামের রূপভেদে টপিক বাদ পড়বে না
+        val (loadedSubjects, bySubject) = loadAllSubjectsAndTopics(context)
+        subjects = loadedSubjects
         topicsBySubject = bySubject
         // শেষবারের বিষয়/টপিক মনে রাখা — পরের ভিডিওতে আবার বাছতে হবে না,
         // শুধু নাম লিখে সেভ (বদলাতে চাইলে কার্ডে চাপলেই বদলানো যায়)
