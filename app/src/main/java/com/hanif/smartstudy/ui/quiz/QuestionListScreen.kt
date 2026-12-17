@@ -857,7 +857,14 @@ fun QuestionListScreen(
                     } else null,
                     qbankYear = qbankYear,
                     paperTestLoading = vmState.paperTestLoading,
-                    paperTestProgress = vmState.paperTestProgress
+                    paperTestProgress = vmState.paperTestProgress,
+                    // ── MCQ Pagination/Scroll বদলানো এই পেজের ☰ মেনুতেই
+                    // (মালিকের নির্দেশ 2026-12-17; মূল মেনু নয়)। Written-only
+                    // পত্রে আর Study-তে দেখানো হয় না। ──
+                    questionPresentationMode = vmState.questionPresentationMode,
+                    onSetQuestionPresentationMode = if (mode != StudyMode.STUDY && qbankMcqCount > 0 || mode == StudyMode.QUIZ) {
+                        { m -> viewModel.setQuestionPresentationMode(m) }
+                    } else null
                 )
             },
             snackbarHost = { SnackbarHost(moveSnackbarHostState) }
@@ -2495,7 +2502,10 @@ private fun QuestionTopBar(
     onGoLastMove            : (() -> Unit)? = null,
     lastMoveLabel           : () -> String = { "" },
     onGoLastTechnique       : (() -> Unit)? = null,
-    lastTechniqueLabel      : () -> String = { "" }
+    lastTechniqueLabel      : () -> String = { "" },
+    // ── MCQ Pagination/Scroll — এই পেজের ☰ মেনু থেকে বদলানো ──
+    questionPresentationMode      : String = "scroll",
+    onSetQuestionPresentationMode : ((String) -> Unit)? = null
 ) {
     // Study তে সবসময়, QBank-এ শুধু Written প্রশ্ন থাকলে
     val showRevealRecallIcons = mode == StudyMode.STUDY ||
@@ -2584,7 +2594,8 @@ private fun QuestionTopBar(
                 (isAdmin && onToggleAdminControls != null) ||
                 (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) ||
                 (isAdmin && onToggleSelectMode != null) ||
-                (isAdmin && onGoLastMove != null) || onGoLastTechnique != null
+                (isAdmin && onGoLastMove != null) || onGoLastTechnique != null ||
+                onSetQuestionPresentationMode != null
             if (hasAdminMenuActions) {
                 var adminMenuOpen by remember { mutableStateOf(false) }
                 Box {
@@ -2640,6 +2651,20 @@ private fun QuestionTopBar(
                             DropdownMenuItem(
                                 text = { Text(lastTechniqueLabel(), fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
                                 onClick = { adminMenuOpen = false; onGoLastTechnique() }
+                            )
+                        }
+                        // ── MCQ দেখানোর ধরন: Pagination (একবারে একটা) / Scroll
+                        // (সব স্ক্রলে) — চালু ধরনটায় ✓। বদলালেই চলমান টেস্টে
+                        // সাথে সাথে প্রযোজ্য হয়, উত্তর/টাইমার হারায় না। ──
+                        if (onSetQuestionPresentationMode != null) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text((if (questionPresentationMode == "paginated") "✓ " else "　") + "📄 Pagination — একবারে একটা প্রশ্ন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onSetQuestionPresentationMode("paginated") }
+                            )
+                            DropdownMenuItem(
+                                text = { Text((if (questionPresentationMode != "paginated") "✓ " else "　") + "📜 Scroll — সব প্রশ্ন স্ক্রলে", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onSetQuestionPresentationMode("scroll") }
                             )
                         }
                     }

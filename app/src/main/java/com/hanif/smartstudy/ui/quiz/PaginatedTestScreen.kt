@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -119,6 +120,25 @@ fun PaginatedTestScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
                 actions = {
+                    // ── এই পেজের ☰ মেনু: Pagination/Scroll বদলানো (মালিকের
+                    // নির্দেশ 2026-12-17 — মূল মেনু নয়)। Scroll বাছলেই চলমান
+                    // টেস্ট স্ক্রল ধরনে ফিরে যায়, উত্তর/টাইমার হারায় না। ──
+                    var pageMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { pageMenuOpen = true }) {
+                            Icon(Icons.Default.Menu, contentDescription = "পেজের মেনু")
+                        }
+                        DropdownMenu(expanded = pageMenuOpen, onDismissRequest = { pageMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("✓ 📄 Pagination — একবারে একটা প্রশ্ন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { pageMenuOpen = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("　📜 Scroll — সব প্রশ্ন স্ক্রলে", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { pageMenuOpen = false; viewModel.setQuestionPresentationMode("scroll") }
+                            )
+                        }
+                    }
                     // ── NAV-FIX: টাইমার আলাদা Flow থেকে এখানেই পড়া হয় —
                     // শুধু এই ঘড়ির লেখাটা প্রতি সেকেন্ডে আবার আঁকে, পুরো টেস্ট স্ক্রিন নয় ──
                     val timerSec by viewModel.timerSecFlow.collectAsState()

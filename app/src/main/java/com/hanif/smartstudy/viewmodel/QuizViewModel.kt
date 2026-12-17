@@ -527,6 +527,19 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putFloat("floating_nav_y_frac", clamped).apply()
     }
 
+    /**
+     * প্রশ্ন দেখানোর ধরন বদলানো — "paginated" (একবারে একটা প্রশ্ন) / "scroll"
+     * (সব প্রশ্ন স্ক্রলে)। পত্র/টেস্ট পেজের ☰ মেনু থেকেই বদলানো যায় (মালিকের
+     * নির্দেশ 2026-12-17: মূল মেনু নয়, এই পেজের মেনুতে); আগে শুধু মূল মেনুর
+     * Admin Settings-এ ছিল বলে পত্র খুলে বদলানো যেত না। DataStore-এ সেভ হয়,
+     * state সাথে সাথে আপডেট হয় যাতে চলমান টেস্টেই ধরন বদলে যায়।
+     */
+    fun setQuestionPresentationMode(mode: String) {
+        val m = if (mode == "paginated") "paginated" else "scroll"
+        _state.update { it.copy(questionPresentationMode = m) }
+        viewModelScope.launch { session.setQuestionPresentationMode(m) }
+    }
+
     /** Admin-only — Subject/Topic move-row + এডিট-পিল রো সব কার্ডে একসাথে দেখানো/লুকানো টগল */
     fun toggleAdminControlsExpanded() {
         _state.update { it.copy(isAdminControlsExpanded = !it.isAdminControlsExpanded) }
