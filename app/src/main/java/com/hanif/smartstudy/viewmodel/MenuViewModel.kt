@@ -526,6 +526,29 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ── নিজের শ্রেণি বদলানো (2026-12-22): student-এর class বছরে বছরে
+    // বদলায়, তাই profile থেকে নিজেই বদলাতে পারবে। Admin switch থেকে
+    // আলাদা — এটা profile-এর আসল classLevel বদলায়, session + Firebase-এ
+    // save হয়, app বন্ধ করে খুললেও থাকে। tag ফাঁকা = Job Seeker।
+    // ভুল করে বদলে গেলে একই জায়গা থেকে আগের class আবার বেছে নিলেই ফেরত।
+    fun changeOwnClass(tag: String) {
+        viewModelScope.launch {
+            val user = _state.value.user ?: return@launch
+            val updated = if (tag.isBlank())
+                user.copy(userType = "Job", classLevel = "")
+            else
+                user.copy(userType = "Student", classLevel = tag)
+            session.saveUser(updated)
+            saveProfileToFirebase(updated)
+            // Admin viewing tag থাকলে নিজের নতুন class দেখা যাবে না —
+            // নিজের class-এ ফিরিয়ে দিই (admin switch পরে আবার ব্যবহার করা যাবে)
+            if (_state.value.canSwitchClass) session.setAdminAudienceTag("")
+            val label = if (tag.isBlank()) "Job" else tag
+            _state.update { it.copy(user = updated, adminViewingTag = "",
+                toast = "✅ আপনার শ্রেণি এখন $label") }
+        }
+    }
+
     // ── Dark mode ─────────────────────────────────────────────
 
     fun setDarkMode(on: Boolean) {
