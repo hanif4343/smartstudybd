@@ -136,6 +136,7 @@ object ExamNotificationHelper {
 fun HomeScreen(
     viewModel      : HomeViewModel = viewModel(),
     isAdmin        : Boolean = false,
+    canSwitchClass : Boolean = false,
     onSearchClick  : () -> Unit = {},
     onOpenMenu     : () -> Unit = {},                    // Menu ট্যাব
     onOpenMenuPage : (String) -> Unit = {},               // Menu ট্যাব + নির্দিষ্ট sub-page
@@ -202,6 +203,7 @@ fun HomeScreen(
         HomeStudentCard(
             state          = state,
             isAdmin        = isAdmin,
+            canSwitchClass = canSwitchClass,
             onBellClick    = { showNotifSheet = true; viewModel.loadNotifications() },
             onOpenSettings = { onOpenMenuPage("settings") },
             onOpenMenu     = onOpenMenu,
@@ -408,6 +410,7 @@ private fun ShotAvatar(picture: String?, name: String, size: androidx.compose.ui
 private fun HomeStudentCard(
     state: HomeUiState,
     isAdmin: Boolean,
+    canSwitchClass: Boolean = false,
     onBellClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit,
@@ -499,11 +502,17 @@ private fun HomeStudentCard(
                             leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                             onClick = { menuOpen = false; onOpenSettings() }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Admin সেটিং", fontFamily = NotoSansBengali) },
-                            leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null) },
-                            onClick = { menuOpen = false; onOpenAdmin() }
-                        )
+                        // 2026-12-22: আগে এই item কোনো condition ছাড়াই সবার
+                        // জন্য দেখাত (মালিকের account admin হিসেবে ধরা পড়ত না
+                        // বলে)। এখন শুধু class-switch অনুমতিপ্রাপ্তরাই দেখবে;
+                        // admin action-এর guard isAdmin-ই থাকছে।
+                        if (canSwitchClass) {
+                            DropdownMenuItem(
+                                text = { Text("Admin সেটিং", fontFamily = NotoSansBengali) },
+                                leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null) },
+                                onClick = { menuOpen = false; onOpenAdmin() }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Profile / Menu", fontFamily = NotoSansBengali) },
                             leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },

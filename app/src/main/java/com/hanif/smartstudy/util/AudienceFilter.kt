@@ -46,7 +46,7 @@ object AudienceFilter {
             .map { it.trim() }.filter { it.isNotBlank() }
 
         // Admin override mode
-        if (user?.isAdmin() == true) {
+        if (user?.canSwitchClass() == true) {
             val effectiveTag = adminOverrideTag.ifBlank { "Job" }.trim()
             if (tags.isEmpty()) return effectiveTag.equals("Job", ignoreCase = true)
             return tags.any { it.equals(effectiveTag, ignoreCase = true) }
@@ -113,7 +113,7 @@ object AudienceFilter {
         if (tagNames.isEmpty()) return true   // অজানা/মুছে-ফেলা tag_id — নিরাপদে দেখিয়ে দাও, লুকিয়ে ফেলো না
 
         val effectiveGroup = audienceGroupOf(user)
-            .let { if (user?.isAdmin() == true && adminOverrideTag.isNotBlank()) adminOverrideTag else it }
+            .let { if (user?.canSwitchClass() == true && adminOverrideTag.isNotBlank()) adminOverrideTag else it }
 
         return tagNames.any { it.equals(effectiveGroup, ignoreCase = true) }
     }

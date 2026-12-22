@@ -51,6 +51,7 @@ data class ActiveUser(
 data class MenuUiState(
     val user            : User?              = null,
     val isAdmin         : Boolean            = false,
+    val canSwitchClass  : Boolean            = false,
     val isDarkMode      : Boolean            = false,
     val appTheme        : AppTheme           = AppTheme.INDIGO,
     val isSoundOff      : Boolean            = false,
@@ -299,7 +300,7 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
         // (logout-এ null, login-এ নতুন user) সাথে সাথে isAdmin recompute হয়। ──
         viewModelScope.launch {
             session.currentUserFlow().collect { u ->
-                _state.update { it.copy(user = u, isAdmin = u?.isAdmin() ?: false) }
+                _state.update { it.copy(user = u, isAdmin = u?.isAdmin() ?: false, canSwitchClass = u?.canSwitchClass() ?: false) }
             }
         }
     }
@@ -342,7 +343,7 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
 
             val prefs = ctx.getSharedPreferences("quiz_prefs", android.content.Context.MODE_PRIVATE)
             val bookmarks = prefs.getStringSet("bookmarks", emptySet()) ?: emptySet()
-            val adminTag  = if (localUser?.isAdmin() == true) session.getAdminAudienceTag() else ""
+            val adminTag  = if (localUser?.canSwitchClass() == true) session.getAdminAudienceTag() else ""
 
             // ── Typing Settings — SessionManager-এর DataStore থেকে পড়া হয় (আগে এখানে
             // "quiz_prefs" SharedPreferences থেকে পড়া হতো, কিন্তু TypingPracticeScreen.kt
@@ -381,6 +382,7 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     user           = localUser,
                     isAdmin        = localUser?.isAdmin() ?: false,
+                    canSwitchClass = localUser?.canSwitchClass() ?: false,
                     isDarkMode     = isDark,
                     appTheme       = theme,
                     isSoundOff     = soundOff,
@@ -455,7 +457,8 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
                         session.saveUser(freshUser)
                         _state.update { it.copy(
                             user    = freshUser,
-                            isAdmin = freshUser.isAdmin()
+                            isAdmin = freshUser.isAdmin(),
+                            canSwitchClass = freshUser.canSwitchClass()
                         )}
                         Log.d("Menu", "Fresh user loaded: reducedUi=${freshUser.reducedUi}")
                     }
@@ -1075,7 +1078,7 @@ class MenuViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Admin: Audience Tag Switch ────────────────────────────
     fun adminSwitchAudienceTag(tag: String) {
-        if (!_state.value.isAdmin) return
+        if (!_state.value.canSwitchClass) return
         viewModelScope.launch {
             session.setAdminAudienceTag(tag)
             val label = if (tag.isBlank()) "Job Seeker (default)" else tag

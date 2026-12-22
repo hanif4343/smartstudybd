@@ -89,7 +89,7 @@ class RoutineViewModel(app: Application) : AndroidViewModel(app) {
         if (content.isEmpty()) return emptyList()
 
         val user     = session.getCurrentUser()
-        val adminTag = if (user?.isAdmin() == true) session.getAdminAudienceTag() else ""
+        val adminTag = if (user?.canSwitchClass() == true) session.getAdminAudienceTag() else ""
         val filtered = content.forUser(user, adminTag)
 
         val map = linkedMapOf<String, LinkedHashSet<String>>()

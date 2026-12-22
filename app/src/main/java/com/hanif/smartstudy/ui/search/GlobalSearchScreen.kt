@@ -115,7 +115,7 @@ fun GlobalSearchScreen(
         }
         val found = withContext(Dispatchers.IO) {
             val user     = session.getCurrentUser()
-            val isAdmin  = user?.isAdmin() == true
+            val isAdmin  = user?.canSwitchClass() == true
             val adminTag = if (isAdmin) session.getAdminAudienceTag() else ""
             val tag = com.hanif.smartstudy.util.AudienceFilter.audienceGroupOf(user)
                 .let { if (isAdmin && adminTag.isNotBlank()) adminTag else it }

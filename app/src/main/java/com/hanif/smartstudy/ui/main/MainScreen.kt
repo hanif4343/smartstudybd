@@ -213,7 +213,7 @@ fun MainScreen(
     // Class 8 system (2026-12-22): শুধু classLevel="Class 8" হলে (admin হলে
     // Class 8 tag বাছলে) Quiz/QBank ট্যাবে নতুন Class 8 পথ; Job/default-এ
     // আগের CoreScreen হুবহু অপরিবর্তিত।
-    val isClass8Mode = (if (menuState.isAdmin && menuState.adminViewingTag.isNotBlank())
+    val isClass8Mode = (if (menuState.canSwitchClass && menuState.adminViewingTag.isNotBlank())
         menuState.adminViewingTag else session.getCurrentUser()?.classLevel)
         ?.trim().equals("Class 8", ignoreCase = true)
     // Home-এর "Challenge চালু করুন" → সেটিং সেভ হওয়ার পর (state আপডেট হলে) ট্যাব খোলা, নইলে নিচের গার্ড ফিরিয়ে দিত
@@ -226,13 +226,13 @@ fun MainScreen(
     }
     // 🩺 Nursing Admission → QBank-এ Midwife / BSc Nursing / Diploma In Nursing ক্যাটাগরি।
     // Admin হলে "দেখার tag" (adminViewingTag) অনুযায়ী, নইলে ইউজারের নিজের classLevel অনুযায়ী।
-    LaunchedEffect(menuState.adminViewingTag, menuState.isAdmin) {
-        val cl = if (menuState.isAdmin && menuState.adminViewingTag.isNotBlank()) menuState.adminViewingTag
+    LaunchedEffect(menuState.adminViewingTag, menuState.canSwitchClass) {
+        val cl = if (menuState.canSwitchClass && menuState.adminViewingTag.isNotBlank()) menuState.adminViewingTag
                  else session.getCurrentUser()?.classLevel
         com.hanif.smartstudy.util.QBankCategory.applyAudience(cl)
     }
     LaunchedEffect(menuState.adminViewingTag) {
-        if (menuState.isAdmin) {
+        if (menuState.canSwitchClass) {
             quizViewModel.adminRefreshContent()
             qbankViewModel.adminRefreshContent()
             studyViewModel.adminRefreshContent()
@@ -506,6 +506,7 @@ fun MainScreen(
             when (currentTab) {
                 BottomTab.HOME  -> HomeScreen(
                     isAdmin        = menuState.isAdmin,
+                    canSwitchClass = menuState.canSwitchClass,
                     onSearchClick  = { showSearch = true },
                     onOpenMenu     = { menuInitialPage = null; currentTab = BottomTab.MENU },
                     onOpenMenuPage = { page -> menuInitialPage = page; currentTab = BottomTab.MENU },
@@ -732,7 +733,7 @@ fun MainScreen(
     // screen-এর নিচে ছোট pill-এ বর্তমান class দেখায়; চাপলে Menu-তে গিয়ে
     // switch card খোলে। Job-এ থাকলে বা non-admin হলে কিছুই দেখায় না —
     // Job-এর design হুবহু আগের মতো। ──
-    if (menuState.isAdmin && menuState.adminViewingTag.isNotBlank()) {
+    if (menuState.canSwitchClass && menuState.adminViewingTag.isNotBlank()) {
         Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
             Surface(
                 onClick = { menuInitialPage = null; currentTab = BottomTab.MENU },

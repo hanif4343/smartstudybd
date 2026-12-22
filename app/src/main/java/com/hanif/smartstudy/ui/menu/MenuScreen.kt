@@ -326,7 +326,7 @@ fun MainMenuScreen(
             // ── Admin class switch (2026-12-22): profile card-এর ঠিক নিচে,
             // যাতে এক tap-এ যেকোনো class-এ যাওয়া যায়। শুধু admin দেখে;
             // সাধারণ user-এর profile class এতে বদলায় না। ──
-            if (state.isAdmin) {
+            if (state.canSwitchClass) {
                 AdminSwitchTagSection(
                     currentTag = state.adminViewingTag,
                     onSwitch   = { vm.adminSwitchAudienceTag(it) }

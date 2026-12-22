@@ -1977,7 +1977,7 @@ class ContentRepository(private val context: Context) {
     private suspend fun visibleQuestionTotal(sheet: String, user: com.hanif.smartstudy.data.model.User?): Int {
         val tagsById = refDao.getAllTags().associateBy({ it.tagId }, { it.name })
         val counts   = getRoomSubjectQuestionCounts(sheet)
-        val adminTag = if (user?.isAdmin() == true) session.getAdminAudienceTag() else ""
+        val adminTag = if (user?.canSwitchClass() == true) session.getAdminAudienceTag() else ""
         return refDao.getSubjectsBySheet(sheet)
             .filter { com.hanif.smartstudy.util.AudienceFilter.subjectVisibleForUser(it.tagId, tagsById, user, adminTag) }
             .sumOf { counts[it.subjectId] ?: 0 }

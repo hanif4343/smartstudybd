@@ -242,14 +242,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     /** নন-অ্যাডমিন ইউজারের জন্য audience-ফিল্টারে ব্যবহারের "effective" ইউজার (প্রোফাইল সেভ হয় না) */
     private fun User?.withQuizOwnAudience(mode: StudyMode = _state.value.mode): User? {
         val tag = quizOwnAudience(mode)
-        if (this == null || tag.isBlank() || isAdmin()) return this
+        if (this == null || tag.isBlank() || canSwitchClass()) return this
         return if (tag.equals("Job", ignoreCase = true)) copy(classLevel = "", userType = "Job")
         else copy(classLevel = tag, userType = "Student")
     }
 
     /** অ্যাডমিনের ক্ষেত্রে audience override — নিজের বাছাই থাকলে সেটা, নাহলে আগের মতো Admin-tag */
     private fun quizAdminTag(user: User?, mode: StudyMode = _state.value.mode): String {
-        if (user?.isAdmin() != true) return ""
+        if (user?.canSwitchClass() != true) return ""
         val own = quizOwnAudience(mode)
         return if (own.isNotBlank()) own else session.getAdminAudienceTag()
     }
