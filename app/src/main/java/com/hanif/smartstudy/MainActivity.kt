@@ -24,6 +24,7 @@ import com.google.android.gms.common.api.ApiException
 import com.hanif.smartstudy.service.SmartStudyFirebaseService
 import com.hanif.smartstudy.ui.navigation.SmartStudyNavGraph
 import com.hanif.smartstudy.ui.shared.OfflineBanner
+import com.hanif.smartstudy.ui.update.AppUpdateOverlay
 import com.hanif.smartstudy.ui.shared.ProvideSmartTextToolbar
 import com.hanif.smartstudy.ui.theme.*
 import android.Manifest
@@ -267,6 +268,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+
+                        // ── In-app update page (সবার উপরে): নতুন build থাকলে
+                        //    প্রথম open-এই Update now / Later ──
+                        AppUpdateOverlay()
 
                         // নিচের "ইন্টারনেট সংযোগ নেই" বার সরানো হলো — ওপরের লাল পট্টিই যথেষ্ট
                         // (একই কথা দুবার দেখাত)। pending sync সংখ্যা Admin → Sync ট্যাবে দেখা যায়।
