@@ -78,7 +78,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions 
         WHERE sheet = :sheet AND subject = :subject AND subTopic = :subTopic
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
     """)
     suspend fun getAllForSubTopicFiltered(sheet: String, subject: String, subTopic: String, tag: String): List<QuestionEntity>
@@ -87,7 +87,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions 
         WHERE sheet = :sheet AND subject = :subject AND subTopic = :subTopic
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
         LIMIT :limit OFFSET :offset
     """)
@@ -104,7 +104,7 @@ interface QuestionDao {
     @Query("""
         SELECT COUNT(*) FROM questions 
         WHERE sheet = :sheet AND subject = :subject AND subTopic = :subTopic
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
     """)
     suspend fun countFiltered(sheet: String, subject: String, subTopic: String, tag: String): Int
 
@@ -173,7 +173,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions 
         WHERE sheet = :sheet AND year = :year
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
         LIMIT :limit OFFSET :offset
     """)
@@ -184,7 +184,7 @@ interface QuestionDao {
 
     @Query("""
         SELECT COUNT(*) FROM questions WHERE sheet = :sheet AND year = :year
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
     """)
     suspend fun countByYearFiltered(sheet: String, year: String, tag: String): Int
 
@@ -281,7 +281,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions
         WHERE sheet = :sheet AND fbKey IN (:ids)
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
     """)
     suspend fun getByFbKeysFiltered(sheet: String, ids: List<String>, tag: String): List<QuestionEntity>
@@ -310,7 +310,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions
         WHERE sheet = :sheet AND topicId = :topicId
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
     """)
     suspend fun getByTopicId(sheet: String, topicId: String, tag: String): List<QuestionEntity>
@@ -325,7 +325,7 @@ interface QuestionDao {
     @Query("""
         SELECT * FROM questions
         WHERE sheet = :sheet AND topicId = :topicId
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
         ORDER BY fbKey
         LIMIT :limit OFFSET :offset
     """)
@@ -342,7 +342,7 @@ interface QuestionDao {
     @Query("""
         SELECT COUNT(*) FROM questions
         WHERE sheet = :sheet AND topicId = :topicId
-          AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+          AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
     """)
     suspend fun countByTopicIdFiltered(sheet: String, topicId: String, tag: String): Int
 
@@ -370,7 +370,7 @@ interface QuestionDao {
     // (নাহলে "%" লিখলেই সব প্রশ্ন মিলে যেত)। LIMIT 50 → 80। ──
     @Query("""
         SELECT * FROM questions
-        WHERE sheet = :sheet AND (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%') AND (
+        WHERE sheet = :sheet AND ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%') AND (
             question     LIKE '%' || :query || '%' ESCAPE '\' OR
             answer       LIKE '%' || :query || '%' ESCAPE '\' OR
             subject      LIKE '%' || :query || '%' ESCAPE '\' OR
@@ -396,7 +396,7 @@ interface QuestionDao {
     // যাচাই হয়, তাই সংখ্যাটা ব্যাখ্যায় সত্যিই যেখানে ভিডিও আসবে তারই হিসাব। ──
     @Query("""
         SELECT sheet, fbKey, question, groupHeading, subject FROM questions
-        WHERE (audienceTags = '' OR audienceTags LIKE '%' || :tag || '%')
+        WHERE ((audienceTags = '' AND :tag = 'Job') OR audienceTags LIKE '%' || :tag || '%')
           AND (question LIKE '%' || :probe || '%' ESCAPE '\'
                OR groupHeading LIKE '%' || :probe || '%' ESCAPE '\')
     """)

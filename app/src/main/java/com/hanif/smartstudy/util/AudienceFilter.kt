@@ -38,27 +38,28 @@ object AudienceFilter {
      *  Job Seeker সংজ্ঞা: userType="Job" OR (Student কিন্তু classLevel ফাঁকা — unusual)
      */
     fun userCanSee(audienceTags: String?, user: User?, adminOverrideTag: String = "Job"): Boolean {
+        // Class 8 gate (2026-12-22): AudienceTags একাধিক হতে পারে
+        // ("Job, Class 8" — duplicate merge-এর পর)। যেকোনো একটা tag
+        // ইউজারের group-এর সাথে মিললেই visible। ফাঁকা tag = শুধু Job
+        // (Room DAO-তেও একই নিয়ম করা হয়েছে, আগে DAO-তে ফাঁকা = সবার ছিল)।
+        val tags = audienceTags.orEmpty().split(',', ';', '|')
+            .map { it.trim() }.filter { it.isNotBlank() }
+
         // Admin override mode
         if (user?.isAdmin() == true) {
-            val effectiveTag = adminOverrideTag.ifBlank { "Job" }
-            val tag = audienceTags?.trim() ?: ""
-            return if (tag.isBlank() || tag.equals("Job", ignoreCase = true))
-                       effectiveTag.equals("Job", ignoreCase = true)
-                   else tag.equals(effectiveTag.trim(), ignoreCase = true)
+            val effectiveTag = adminOverrideTag.ifBlank { "Job" }.trim()
+            if (tags.isEmpty()) return effectiveTag.equals("Job", ignoreCase = true)
+            return tags.any { it.equals(effectiveTag, ignoreCase = true) }
         }
 
-        val tag = audienceTags?.trim() ?: ""
         val cl  = user?.classLevel?.trim() ?: ""
         val ut  = user?.userType?.trim()   ?: ""
-
         val isJobSeeker = ut.equals("Job", ignoreCase = true) || cl.isBlank()
 
-        return if (tag.isBlank() || tag.equals("Job", ignoreCase = true)) {
-            // ফাঁকা বা "Job" tag → শুধু Job Seeker দেখবে
-            isJobSeeker
-        } else {
-            // নির্দিষ্ট tag (Masters 1, Class 10, Honours 2 etc.) → ঠিক সেই classLevel এর student
-            tag.equals(cl, ignoreCase = true)
+        if (tags.isEmpty()) return isJobSeeker
+        return tags.any { tag ->
+            if (tag.equals("Job", ignoreCase = true)) isJobSeeker
+            else tag.equals(cl, ignoreCase = true)
         }
     }
 

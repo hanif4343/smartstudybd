@@ -209,6 +209,12 @@ fun MainScreen(
 
     // Admin audience tag পরিবর্তন হলে সব ViewModel reload
     val menuState by menuViewModel.state.collectAsStateWithLifecycle()
+    // Class 8 system (2026-12-22): শুধু classLevel="Class 8" হলে (admin হলে
+    // Class 8 tag বাছলে) Quiz/QBank ট্যাবে নতুন Class 8 পথ; Job/default-এ
+    // আগের CoreScreen হুবহু অপরিবর্তিত।
+    val isClass8Mode = (if (menuState.isAdmin && menuState.adminViewingTag.isNotBlank())
+        menuState.adminViewingTag else session.getCurrentUser()?.classLevel)
+        ?.trim().equals("Class 8", ignoreCase = true)
     // Home-এর "Challenge চালু করুন" → সেটিং সেভ হওয়ার পর (state আপডেট হলে) ট্যাব খোলা, নইলে নিচের গার্ড ফিরিয়ে দিত
     var openChallengeWhenEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(openChallengeWhenEnabled, menuState.challengesEnabled) {
@@ -536,7 +542,9 @@ fun MainScreen(
                     onOpenBuddyTab = { menuInitialPage = "studybuddy"; currentTab = BottomTab.MENU },
                     onSetDarkMode  = { on -> menuViewModel.setDarkMode(on) }
                 )
-                BottomTab.QUIZ  -> CoreScreen(
+                BottomTab.QUIZ  -> if (isClass8Mode)
+                    com.hanif.smartstudy.ui.class8.Class8QuizScreen()
+                else CoreScreen(
                     mode      = StudyMode.QUIZ,
                     viewModel = quizViewModel,
                     onAchievementUnlocked = onAchievementUnlocked,
@@ -574,7 +582,9 @@ fun MainScreen(
                         menuViewModel.adminMoveQuestions(sheet, ids, newSubject, newSubTopic)
                     }
                 )
-                BottomTab.QBANK -> CoreScreen(
+                BottomTab.QBANK -> if (isClass8Mode)
+                    com.hanif.smartstudy.ui.class8.Class8QBankScreen()
+                else CoreScreen(
                     mode      = StudyMode.QBANK,
                     viewModel = qbankViewModel,
                     onAchievementUnlocked = onAchievementUnlocked,

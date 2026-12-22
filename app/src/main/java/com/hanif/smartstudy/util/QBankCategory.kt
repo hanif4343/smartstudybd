@@ -145,7 +145,18 @@ object QBankCategory {
         return null
     }
 
+    /** Class 8 (JSC/জুনিয়র বৃত্তি) পত্র কিনা — নাম দেখে চেনা যায় এমন post।
+     *  এই পত্র Job QBank-এর কোনো বাকেটেই যাবে না (catch-all কম্পিউটার
+     *  অপারেটরেও নয়); Class 8 user আলাদা সাল→বিষয় পথে দেখবে। */
+    fun isClass8Post(names: List<String>): Boolean = names.any {
+        val n = norm(it)
+        n.contains("jsc") || n.contains("জুনিয়র বৃত্তি") ||
+        n.contains("junior scholarship") || n.contains("class 8") ||
+        n.contains("অষ্টম শ্রেণি")
+    }
+
     fun matches(names: List<String>, category: String): Boolean {
+        if (isClass8Post(names)) return false
         // বীজগাণিতিক মান নির্ণয় সংকলন QBank-এ আলাদা প্রশ্নপত্র নয় (মালিকের নির্দেশ,
         // 2026-12-09) — ওই প্রশ্নগুলো Quiz-এর বীজগণিত > মান নির্ণয় টপিকে থাকে
         if (names.any { norm(it).contains("মান নির্ণয়") && norm(it).contains("সংকলন") }) return false
