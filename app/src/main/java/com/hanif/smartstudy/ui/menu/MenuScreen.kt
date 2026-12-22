@@ -323,6 +323,16 @@ fun MainMenuScreen(
             // ── User card ──
             UserProfileCard(state, onClick = { onNavigate(MenuNav.PROFILE) })
 
+            // ── Admin class switch (2026-12-22): profile card-এর ঠিক নিচে,
+            // যাতে এক tap-এ যেকোনো class-এ যাওয়া যায়। শুধু admin দেখে;
+            // সাধারণ user-এর profile class এতে বদলায় না। ──
+            if (state.isAdmin) {
+                AdminSwitchTagSection(
+                    currentTag = state.adminViewingTag,
+                    onSwitch   = { vm.adminSwitchAudienceTag(it) }
+                )
+            }
+
             Spacer(Modifier.height(4.dp))
 
             // ── App Size Control — শুধু reducedUi user এর জন্য ──
@@ -410,10 +420,6 @@ fun MainMenuScreen(
                 MenuGroup("🔑 অ্যাডমিন") {
                     MenuRow("🛡 Admin Panel", "ইউজার ম্যানেজমেন্ট", Icons.Default.AdminPanelSettings) { onNavigate(MenuNav.ADMIN) }
                 }
-                AdminSwitchTagSection(
-                    currentTag = state.adminViewingTag,
-                    onSwitch   = { vm.adminSwitchAudienceTag(it) }
-                )
             }
             com.hanif.smartstudy.focus.FocusModePanel()
 
@@ -672,8 +678,8 @@ fun MenuRow(
 // ─────────────────────────────────────────────────────────────
 
 private val AUDIENCE_TAGS = listOf(
-    "" to "👔 Job Seeker (Default)",
-    "Nursing Admission" to "🩺 Nursing Admission",
+    "" to "👔 Job",
+    "Nursing Admission" to "🩺 Nursing",
     "Masters 2" to "🎓 Masters 2nd",
     "Masters 1" to "🎓 Masters 1st",
     "Honours 4" to "🎓 Honours 4th",
@@ -696,52 +702,103 @@ private val AUDIENCE_TAGS = listOf(
 
 @Composable
 fun AdminSwitchTagSection(currentTag: String, onSwitch: (String) -> Unit) {
-    val activeColor = Color(0xFF4F46E5)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
+    // Admin class switch (2026-12-22): সব class একসাথে grid-এ, বর্তমানটা
+    // gradient header-এ বড় করে। Job ও Class 8 সবার আগে (সবচেয়ে বেশি ব্যবহৃত)।
+    val ordered = listOf(AUDIENCE_TAGS[0]) +
+        AUDIENCE_TAGS.filter { it.first == "Class 8" } +
+        AUDIENCE_TAGS.filter { it.first.isNotBlank() && it.first != "Class 8" }
+    val currentLabel = AUDIENCE_TAGS.find { it.first == currentTag }?.second
+        ?: currentTag.ifBlank { "👔 Job Seeker" }
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.SwapHoriz, null, tint = activeColor, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("🔄 Switch Audience", fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
-                Text(
-                    "এখন: ${AUDIENCE_TAGS.find { it.first == currentTag }?.second ?: currentTag.ifBlank { "Job Seeker" }}",
-                    fontSize = 11.sp,
-                    color = if (currentTag.isBlank()) MaterialTheme.colorScheme.onSurface.copy(0.5f) else activeColor,
-                    fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(0.15f))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(AUDIENCE_TAGS.size) { i ->
-                val (tag, label) = AUDIENCE_TAGS[i]
-                val isActive = tag == currentTag
-                Surface(
-                    onClick = { onSwitch(tag) },
-                    shape   = RoundedCornerShape(20.dp),
-                    color   = if (isActive) Color(0xFFEEF2FF) else MaterialTheme.colorScheme.surfaceVariant,
-                    border  = if (isActive) androidx.compose.foundation.BorderStroke(1.5.dp, activeColor) else null,
-                    modifier = Modifier.height(34.dp)
+        Column {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            listOf(Color(0xFF0F766E), Color(0xFF0891B2))
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(Color.White.copy(0.2f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (isActive) { Icon(Icons.Default.Check, null, tint = activeColor, modifier = Modifier.size(11.dp)); Spacer(Modifier.width(3.dp)) }
-                        Text(label, fontSize = 11.sp, fontFamily = NotoSansBengali,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isActive) activeColor else MaterialTheme.colorScheme.onSurface.copy(0.7f))
+                    Icon(Icons.Default.SwapHoriz, null, tint = Color.White,
+                        modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Class Switch (Admin)", fontSize = 14.sp, color = Color.White,
+                        fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+                    Text("এক tap-এ যেকোনো class-এ যান", fontSize = 11.sp,
+                        color = Color.White.copy(0.8f), fontFamily = NotoSansBengali)
+                }
+                Surface(shape = RoundedCornerShape(14.dp), color = Color.White) {
+                    Text(currentLabel, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F766E), fontFamily = NotoSansBengali,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+            }
+            Column(
+                Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ordered.chunked(3).forEach { rowTags ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowTags.forEach { (tag, label) ->
+                            val isActive = tag == currentTag
+                            Surface(
+                                onClick = { if (!isActive) onSwitch(tag) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isActive) Color(0xFF0F766E)
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (isActive) null else
+                                    androidx.compose.foundation.BorderStroke(
+                                        1.dp, MaterialTheme.colorScheme.outline.copy(0.25f)),
+                                modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (isActive) {
+                                        Icon(Icons.Default.Check, null, tint = Color.White,
+                                            modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                    }
+                                    Text(label, fontSize = 11.sp, maxLines = 1,
+                                        fontFamily = NotoSansBengali,
+                                        fontWeight = if (isActive) FontWeight.ExtraBold
+                                                     else FontWeight.SemiBold,
+                                        color = if (isActive) Color.White
+                                                else MaterialTheme.colorScheme.onSurface.copy(0.75f))
+                                }
+                            }
+                        }
+                        repeat(3 - rowTags.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                Text(
+                    if (currentTag.isBlank())
+                        "এখন Job-এ আছেন — সবকিছু আগের মতোই।"
+                    else
+                        "এখন $currentLabel দেখছেন। Job-এ ফিরতে উপরের Job Seeker চাপুন।",
+                    fontSize = 11.sp, fontFamily = NotoSansBengali,
+                    color = MaterialTheme.colorScheme.onSurface.copy(0.55f)
+                )
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
@@ -727,6 +728,31 @@ fun MainScreen(
             onDismiss = { pendingTypingNudge = false }
         )
     }
+    // ── Admin class pill (2026-12-22): Job ছাড়া অন্য class-এ থাকলে সব
+    // screen-এর নিচে ছোট pill-এ বর্তমান class দেখায়; চাপলে Menu-তে গিয়ে
+    // switch card খোলে। Job-এ থাকলে বা non-admin হলে কিছুই দেখায় না —
+    // Job-এর design হুবহু আগের মতো। ──
+    if (menuState.isAdmin && menuState.adminViewingTag.isNotBlank()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
+            Surface(
+                onClick = { menuInitialPage = null; currentTab = BottomTab.MENU },
+                modifier = Modifier.padding(bottom = 92.dp, end = 14.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                color = Color(0xFF0F766E),
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    "🔄 ${menuState.adminViewingTag}",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = NotoSansBengali
+                )
+            }
+        }
+    }
+
     // ── Admin edit/delete toast — MenuScreen-এর নিজস্ব toast overlay শুধু
     // Menu ট্যাব খোলা থাকলেই দেখা যেত। কিন্তু adminEditQuestion সাধারণত
     // Quiz/QBank/Study ট্যাবের প্রশ্ন লিস্ট থেকেই কল হয় (Menu ট্যাব থেকে না) —
