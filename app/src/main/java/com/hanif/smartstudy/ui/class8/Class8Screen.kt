@@ -5,11 +5,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -196,41 +203,171 @@ fun Class8QBankScreen() {
     when {
         paper != null -> HardPaper(paper!!) { paper = null }
         year != null -> Column(Modifier.fillMaxSize()) {
-            Header("$year", "বিষয় বেছে নিন") { year = null }
-            LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
-                items(papers.filter { it.year == year }) { p ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .clickable { paper = p }) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(p.subject, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                                fontFamily = NotoSansBengali)
-                            Text("${p.exam} · ${p.board} · ${p.questions.size}টি MCQ",
-                                fontSize = 13.sp, fontFamily = NotoSansBengali)
-                        }
-                    }
+            Header(bnYear(year!!), "বিষয় বেছে নিন") { year = null }
+            // সালের ভিতরে Class 8-এর সব বিষয়; যেটার পত্র সংগ্রহ হয়নি
+            // সেটা "সংগ্রহ বাকি" হয়ে নিষ্ক্রিয় থাকবে — অনুমানে ভরা নয়।
+            val yearPapers = papers.filter { it.year == year }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(C8_SUBJECTS) { subject ->
+                    val p = yearPapers.firstOrNull { paperMatchesSubject(it, subject) }
+                    SubjectCard(subject, p) { if (p != null) paper = p }
                 }
             }
         }
         else -> Column(Modifier.fillMaxSize()) {
             Header("প্রশ্ন ব্যাংক — Class 8", "সাল বেছে নিন", null)
-            // JSC 2010-2019 + জুনিয়র বৃত্তি 2025-2026; সংগ্রহ যেখানে আছে সেখানে
-            // প্রশ্নসংখ্যা, বাকিতে "সংগ্রহ বাকি" — অনুমানে ভরা নয়।
+            // আগে সাল (Job QBank-এর পদবী card-এর মতো ২ কলাম), তারপর বিষয়।
+            // JSC 2010-2019 + জুনিয়র বৃত্তি 2025-2026; সংগ্রহ যেখানে আছে
+            // সেখানে সংখ্যা, বাকিতে "সংগ্রহ বাকি" — অনুমানে ভরা নয়।
             val years = (2026 downTo 2025) + (2019 downTo 2010)
-            LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 items(years.toList()) { y ->
-                    val ps = papers.filter { it.year == y }
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .clickable(enabled = ps.isNotEmpty()) { year = y }) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("$y" + if (y >= 2025) " — জুনিয়র বৃত্তি" else " — JSC",
-                                fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                                fontFamily = NotoSansBengali)
-                            Text(if (ps.isEmpty()) "সংগ্রহ বাকি"
-                                 else ps.joinToString { "${it.subject} (${it.questions.size})" },
-                                fontSize = 13.sp, fontFamily = NotoSansBengali)
-                        }
-                    }
+                    YearCard(y, papers.filter { it.year == y }) { year = y }
                 }
+            }
+        }
+    }
+}
+
+/** Class 8-এর সব বিষয় — সালের ভিতরে এই ক্রমেই থাকবে। */
+private val C8_SUBJECTS = listOf(
+    "বাংলা", "ইংরেজি", "গণিত", "বিজ্ঞান",
+    "বাংলাদেশ ও বিশ্বপরিচয়", "তথ্য ও যোগাযোগ প্রযুক্তি", "ইসলাম শিক্ষা"
+)
+
+private fun paperMatchesSubject(p: C8Paper, subject: String): Boolean {
+    val s = p.subject.lowercase()
+    return when (subject) {
+        "বাংলা" -> s.contains("বাংলা") || s.contains("bangla")
+        "ইংরেজি" -> s.contains("ইংরেজি") || s.contains("english")
+        "গণিত" -> s.contains("গণিত") || s.contains("math")
+        "বিজ্ঞান" -> s.contains("বিজ্ঞান") || s.contains("science")
+        "বাংলাদেশ ও বিশ্বপরিচয়" -> s.contains("বিশ্বপরিচয়") || s.contains("bgs")
+        "তথ্য ও যোগাযোগ প্রযুক্তি" -> s.contains("তথ্য") || s.contains("ict")
+        "ইসলাম শিক্ষা" -> s.contains("ইসলাম") || s.contains("islam")
+        else -> s.contains(subject.lowercase())
+    }
+}
+
+/** সাল বাংলা অঙ্কে: 2019 → ২০১৯ */
+private fun bnYear(y: Int): String =
+    y.toString().map { c -> "০১২৩৪৫৬৭৮৯"[c - '0'] }.joinToString("")
+
+private fun bnNum(n: Int): String =
+    n.toString().map { c -> "০১২৩৪৫৬৭৮৯"[c - '0'] }.joinToString("")
+
+// Job QBank পদবী card-এর মতো: উপরে রঙিন অংশ, নিচে সাদা অংশ।
+// প্রতি সালের আলাদা গভীর রঙ (উপরের অংশের gradient জোড়া)।
+private val YEAR_COLORS = listOf(
+    Color(0xFF0E7490) to Color(0xFF155E75), // teal
+    Color(0xFF7C3AED) to Color(0xFF5B21B6), // purple
+    Color(0xFFDB2777) to Color(0xFF9D174D), // pink
+    Color(0xFFEA580C) to Color(0xFF9A3412), // orange
+    Color(0xFF059669) to Color(0xFF065F46), // emerald
+    Color(0xFF2563EB) to Color(0xFF1E40AF), // blue
+    Color(0xFF9333EA) to Color(0xFF6B21A8), // violet
+    Color(0xFF0891B2) to Color(0xFF164E63), // cyan
+    Color(0xFFDC2626) to Color(0xFF991B1B), // red
+    Color(0xFF4F46E5) to Color(0xFF3730A3), // indigo
+    Color(0xFF0D9488) to Color(0xFF115E59), // teal-green
+    Color(0xFFB45309) to Color(0xFF92400E)  // amber
+)
+
+@Composable
+private fun YearCard(year: Int, papers: List<C8Paper>, onClick: () -> Unit) {
+    val (c1, c2) = YEAR_COLORS[(year % YEAR_COLORS.size + YEAR_COLORS.size) % YEAR_COLORS.size]
+    val hasData = papers.isNotEmpty()
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .alpha(if (hasData) 1f else 0.55f)
+            .clickable(enabled = hasData) { onClick() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column {
+            // উপরের রঙিন অংশ — পরীক্ষার নাম বড় করে, সাজানো বৃত্তসহ
+            Box(
+                Modifier.fillMaxWidth().height(96.dp)
+                    .background(Brush.linearGradient(listOf(c1, c2)))
+            ) {
+                Box(Modifier.size(84.dp).align(Alignment.TopEnd)
+                    .offset(x = 26.dp, y = (-30).dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f)))
+                Box(Modifier.size(52.dp).align(Alignment.BottomStart)
+                    .offset(x = (-16).dp, y = 22.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.12f)))
+                Column(Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (year >= 2025) "জুনিয়র বৃত্তি" else "JSC",
+                        color = Color.White, fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+                    Text("পরীক্ষা", color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp, fontFamily = NotoSansBengali)
+                }
+            }
+            // নিচের সাদা অংশ — বড় সাল ও সংখ্যা
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(bnYear(year), fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A), fontFamily = NotoSansBengali)
+                Text(
+                    if (!hasData) "সংগ্রহ বাকি"
+                    else "${bnNum(papers.size)}টি বিষয় · ${bnNum(papers.sumOf { it.questions.size })}টি MCQ",
+                    fontSize = 13.sp, color = Color(0xFF475569),
+                    fontFamily = NotoSansBengali
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubjectCard(subject: String, paper: C8Paper?, onClick: () -> Unit) {
+    val idx = C8_SUBJECTS.indexOf(subject).coerceAtLeast(0)
+    val (c1, c2) = YEAR_COLORS[idx % YEAR_COLORS.size]
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .alpha(if (paper != null) 1f else 0.55f)
+            .clickable(enabled = paper != null) { onClick() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column {
+            Box(
+                Modifier.fillMaxWidth().height(72.dp)
+                    .background(Brush.linearGradient(listOf(c1, c2)))
+            ) {
+                Box(Modifier.size(64.dp).align(Alignment.TopEnd)
+                    .offset(x = 20.dp, y = (-24).dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f)))
+                Text(subject.take(1), color = Color.White, fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
+                    modifier = Modifier.align(Alignment.Center))
+            }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(subject, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A), fontFamily = NotoSansBengali,
+                    maxLines = 1)
+                Text(
+                    if (paper == null) "সংগ্রহ বাকি"
+                    else "${paper.exam} · ${bnNum(paper.questions.size)}টি MCQ",
+                    fontSize = 13.sp, color = Color(0xFF475569),
+                    fontFamily = NotoSansBengali, maxLines = 1
+                )
             }
         }
     }
