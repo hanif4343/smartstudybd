@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -113,33 +114,77 @@ private fun PassageCard(p: C8Passage) {
     }
 }
 
+/**
+ * প্রশ্নের ভিতরে i, ii, iii, iv থাকলে enter দিয়ে আলাদা লাইনে সাজানো:
+ * "কারণ— i. ... ii. ... iii. ... নিচের কোনটি সঠিক?" →
+ * কারণ—
+ * i. ...
+ * ii. ...
+ * iii. ...
+ * নিচের কোনটি সঠিক?
+ */
+private fun formatStem(raw: String): String {
+    var t = raw.trim()
+    // i. / ii. / iii. / iv. এর আগে newline (শব্দের ভিতরের i নয়)
+    t = Regex("""(?<![A-Za-z])(iv|iii|ii|i)\.\s+""").replace(t) { "\n" + it.groupValues[1] + ". " }
+    // শেষের জিজ্ঞাসা আলাদা লাইনে
+    t = t.replace(Regex("""\s+(নিচের কোনটি|কোনটি সঠিক|Which of the following)""")) { "\n" + it.groupValues[1] }
+    return t.trim()
+}
+
 @Composable
 private fun McqBlock(
     q: C8Question, index: Int, selected: String?, submitted: Boolean,
     onSelect: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text("${index + 1}. ${q.question}", fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali)
+    // Option click করলেই instant correct/wrong: সঠিক সবুজ ✓, ভুল বাছাই লাল ✗,
+    // একবার বাছলে আর বদলানো যাবে না। Submit-এর পরেও একই দেখাবে।
+    val revealed = selected != null || submitted
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("${index + 1}. ${formatStem(q.question)}", fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth())
         q.options.forEachIndexed { i, opt ->
             val label = listOf("ক", "খ", "গ", "ঘ").getOrElse(i) { "${i + 1}" }
+            val isAnswer = opt == q.answer
+            val isPicked = opt == selected
             val bg = when {
-                submitted && opt == q.answer -> Color(0xFFD1FAE5)
-                submitted && opt == selected -> Color(0xFFFEE2E2)
-                opt == selected -> Color(0xFFCCFBF1)
+                revealed && isAnswer -> Color(0xFFBBF7D0)
+                revealed && isPicked -> Color(0xFFFECACA)
+                isPicked -> Color(0xFFCCFBF1)
                 else -> Color.Transparent
+            }
+            val borderColor = when {
+                revealed && isAnswer -> Color(0xFF16A34A)
+                revealed && isPicked -> Color(0xFFDC2626)
+                else -> Color(0xFFCBD5E1)
+            }
+            val mark = when {
+                revealed && isAnswer -> "  ✓ সঠিক"
+                revealed && isPicked -> "  ✗ ভুল"
+                else -> ""
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)
                 .background(bg, RoundedCornerShape(8.dp))
-                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
-                .clickable(enabled = !submitted) { onSelect(opt) }
-                .padding(10.dp)) {
-                Text("($label) $opt", fontSize = 15.sp, fontFamily = NotoSansBengali)
+                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                .clickable(enabled = !revealed) { onSelect(opt) }
+                .padding(10.dp),
+                horizontalArrangement = Arrangement.Center) {
+                Text("($label) ${formatStem(opt)}$mark", fontSize = 15.sp,
+                    fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
+                    fontWeight = if (revealed && (isAnswer || isPicked))
+                        FontWeight.Bold else FontWeight.Normal)
             }
         }
-        if (submitted && q.explanation.isNotBlank())
+        if (revealed && q.explanation.isNotBlank())
             Text("ব্যাখ্যা: ${q.explanation}", fontSize = 14.sp,
-                color = Color(0xFF334155), fontFamily = NotoSansBengali)
+                color = Color(0xFF334155), fontFamily = NotoSansBengali,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 
@@ -390,15 +435,19 @@ private fun HardPaper(p: C8Paper, onBack: () -> Unit) {
             onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Text(p.exam + ", " + p.year, fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+                // Exam name শুধু উপরের header-এ একবার; paper-এর ভিতরে আর নয়।
+                // বাকি তথ্য ছাপানো প্রশ্নপত্রের মতো মাঝখানে (center) সাজানো।
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(p.subject + if (p.code.isNotBlank()) " · বিষয় কোড ${p.code}" else "",
-                        fontSize = 16.sp, fontFamily = NotoSansBengali)
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansBengali, textAlign = TextAlign.Center)
                     Text("সময়—${p.timeMinutes / 60} ঘণ্টা · পূর্ণমান—${p.fullMarks}",
-                        fontSize = 14.sp, fontFamily = NotoSansBengali)
+                        fontSize = 14.sp, fontFamily = NotoSansBengali,
+                        textAlign = TextAlign.Center)
                     if (p.note.isNotBlank()) Text(p.note, fontSize = 13.sp,
-                        color = Color(0xFFB45309), fontFamily = NotoSansBengali)
+                        color = Color(0xFFB45309), fontFamily = NotoSansBengali,
+                        textAlign = TextAlign.Center)
                 }
             }
             items(p.questions) { q ->
