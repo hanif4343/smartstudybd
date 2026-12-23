@@ -591,12 +591,18 @@ object TeacherVideoStore {
     private fun tagHits(raw: String, stem: String, heading: String, combined: String, exact: Boolean): Boolean {
         val tag = normalizeForMatch(raw)
         if (tag.length < 2) return false
-        return if (exact) stem == tag || heading == tag || combined == tag
-        else if (tag.all { it.code < 128 }) {
-            Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
-        } else {
+        if (exact) return stem == tag || heading == tag || combined == tag
+        if (tag.all { it.code < 128 }) {
+            return Regex("(^| )" + Regex.escape(tag) + "( |$)").containsMatchIn(combined)
+        }
+        // বাংলা phrase ট্যাগ ("নল ও চৌবাচ্চা", "তিনটি নল"): হুবহু পাশাপাশি না
+        // থাকলেও অর্থবহ শব্দগুলো stem-এ থাকলেই মিল — নইলে টপিক-নামের phrase
+        // ট্যাগ কখনোই মিলত না (প্রশ্নে "চৌবাচ্চা … নল" উল্টো ক্রমে থাকে)।
+        val phraseStop = setOf("ও", "এর", "এবং", "আর", "বা")
+        val parts = tag.split(" ").filter { it.isNotBlank() && it !in phraseStop }
+        return parts.isNotEmpty() && parts.all { part ->
             // বাংলা ট্যাগ: শব্দের শুরু থেকে মিল (প্রত্যয় চলবে, মাঝখান নয়)
-            Regex("(^| )" + Regex.escape(tag)).containsMatchIn(combined)
+            Regex("(^| )" + Regex.escape(part)).containsMatchIn(combined)
         }
     }
 
@@ -657,50 +663,131 @@ object TeacherVideoStore {
     ): List<Video> = videos.filter { matchesQuestion(it, questionStem, groupHeading, questionSubject) }
 
     /**
-     * টাইটেল থেকে অটো ট্যাগ প্রস্তাব। পরিচিত grammar-phrase আগে
-     * ("no sooner had", "while", "since"…), তারপর টাইটেলের অর্থবহ শব্দ —
-     * "চেনার উপায়/কীভাবে/শিখুন" জাতীয় ভরাট শব্দ বাদ। যেমন
-     * "Adjective চেনার উপায়" → ["Adjective"]।
+     * টাইটেল (+টপিক) থেকে অটো ট্যাগ প্রস্তাব (2026-12-23 উন্নত):
+     * আগে নামের প্রায় প্রতিটি শব্দ ট্যাগ হতো ("একটি", "হয়", "তিনটি" পর্যন্ত)।
+     * এখন: বাংলা/English stopword বাদ, পরিচিত topic-phrase আগে, টপিকের নাম
+     * phrase ট্যাগ, পাশাপাশি অর্থবহ শব্দের জোড়া ("তিনটি নল"), তারপর স্কোর
+     * অনুযায়ী অর্থবহ একক শব্দ, সংখ্যা+একক থাকলে একটা। মোট সর্বোচ্চ ৫টা —
+     * matchAllTags (AND) ডিফল্ট বলে বেশি ট্যাগ মানেই মিল কঠিন।
+     * যেমন "একটি চৌবাচ্চা তিনটি নল দিয়ে…" + টপিক "নল ও চৌবাচ্চা"
+     * → ["নল ও চৌবাচ্চা", "তিনটি নল", …]।
      */
-    fun suggestTags(title: String): List<String> {
+    fun suggestTags(title: String, topic: String = ""): List<String> {
         val lower = title.lowercase()
         val known = listOf(
             "no sooner had", "scarcely had", "hardly had", "as soon as",
             "right form of verb", "passive voice", "active voice", "narration",
             // একা generic "verb"/"noun"/"tense"/"article" ইচ্ছে করে নেই (2026-12-14):
             // ওই এক শব্দ ট্যাগ হলে প্রায় সব ইংরেজি প্রশ্নেই ভুল মিল হয়ে যেত।
-            // phrase ("right form of verb", "passive voice") আগের মতোই থাকে।
             "preposition", "conjunction", "adjective", "adverb", "pronoun",
             "synonym", "antonym",
             "while", "since", "unless", "until", "because of", "in spite of",
             "সমাস", "সন্ধি", "কারক", "বিভক্তি", "বাগধারা", "এক কথায় প্রকাশ",
-            "সমার্থক", "বিপরীত", "উপসর্গ", "প্রত্যয়", "ধাতু", "বচন", "লিঙ্গ"
+            "সমার্থক", "বিপরীত", "উপসর্গ", "প্রত্যয়", "ধাতু", "বচন", "লিঙ্গ",
+            // গণিতের পরিচিত টপিক-শব্দ/phrase
+            "নল ও চৌবাচ্চা", "লসাগু", "গসাগু", "শতকরা", "অনুপাত", "মিশ্রণ",
+            "লাভ ও ক্ষতি", "লাভ-ক্ষতি", "সরল সুদ", "চক্রবৃদ্ধি সুদ", "গড়",
+            "বর্গমূল", "ঘনমূল", "ভগ্নাংশ", "দশমিক", "ত্রিভুজ", "চতুর্ভুজ",
+            "বৃত্ত", "কোণ", "সমীকরণ", "উৎপাদক", "সূচক", "লগারিদম"
         )
         // লম্বা phrase জেতে: "adverb" থাকলে ভেতরের "verb", "pronoun" থাকলে "noun" নয়
         val matched = known.filter { lower.contains(it) }
             .filter { k -> known.none { other -> other != k && other.contains(k) && lower.contains(other) } }
         val found = matched
             .map { k -> title.substring(lower.indexOf(k), lower.indexOf(k) + k.length) }
+
+        // stopword: ব্যাকরণের ভরাট শব্দ, প্রশ্নের ভঙ্গি, ভিডিও-শিরোনামের ভরাট —
+        // এগুলো ট্যাগ হলে প্রায় সব প্রশ্নেই ভুল মিল হয়
         val stop = setOf(
             "চেনার", "উপায়", "কীভাবে", "কিভাবে", "শিখুন", "শেখা", "সহজ", "সহজে",
-            "নিয়ম", "ক্লাস", "ভিডিও", "পার্ট", "part", "class", "video", "the",
-            "a", "an", "of", "in", "on", "to", "for", "and", "or", "এর", "ও",
-            "করে", "করুন", "জানুন", "বুঝুন", "সব", "মাত্র", "মিনিটে",
+            "নিয়ম", "ক্লাস", "ভিডিও", "পার্ট", "part", "class", "video",
+            "the", "a", "an", "of", "in", "on", "to", "for", "and", "or",
+            "is", "are", "was", "were", "be", "been", "with", "from", "by",
+            "how", "what", "which", "when", "where", "why", "this", "that",
+            "একটি", "একটা", "একটির", "একটিরও", "হয়", "হবে", "হলো", "হলে", "হয়ে",
+            "করে", "করা", "করলে", "করুন", "করতে", "করেন", "করেছে", "করেছিল",
+            "দিয়ে", "দেওয়া", "দিলে", "থেকে", "মধ্যে", "জন্য", "সাথে", "সঙ্গে",
+            "এবং", "ও", "এর", "এ", "তে", "কে", "র", "টি", "টা", "গুলো", "গুলি",
+            "যথাক্রমে", "একসঙ্গে", "একসাথে", "কত", "কী", "কি", "কোন", "কোনটি",
+            "নিচের", "সঠিক", "যদি", "তবে", "তাহলে", "আর", "বা", "অথবা", "কিন্তু",
+            "সব", "মাত্র", "মিনিটে", "জানুন", "বুঝুন", "দেখুন", "আসুন",
+            "পূর্ণ", "পারে", "পারবে", "যায়", "যাবে", "থাকে", "থাকবে", "আছে",
+            "ছিল", "নয়", "না", "নি", "লাগবে", "লাগে", "হতে", "হওয়া",
             // generic ভরাট শব্দ ট্যাগ হলে ভুল মিল হবেই (2026-12-16: "সহজ মান"→"মান")
             "মান", "নির্ণয়", "অংক", "অঙ্ক", "প্রশ্ন", "উত্তর", "কৌশল", "পদ্ধতি",
-            "টেকনিক", "শর্টকাট", "সমাধান", "ব্যাখ্যা"
+            "টেকনিক", "শর্টকাট", "সমাধান", "ব্যাখ্যা",
+            // একক একা ট্যাগ নয় (সংখ্যা+একক জোড়া হিসেবে নিচে আসে)
+            "ঘণ্টা", "ঘণ্টায়", "মিনিট", "সেকেন্ড", "টাকা", "কেজি", "গ্রাম",
+            "লিটার", "মিটার", "কিমি"
         )
-        // টাইটেলের আলাদা শব্দ থেকেও একা generic শব্দ ট্যাগ হবে না (উপরের কারণেই)
         val genericAlone = setOf(
             "verb", "noun", "tense", "article",
             "মান", "নির্ণয়", "অংক", "অঙ্ক", "প্রশ্ন", "উত্তর", "কৌশল", "পদ্ধতি",
             "টেকনিক", "শর্টকাট", "সমাধান", "ব্যাখ্যা"
         )
-        val words = title.split(Regex("[\\s,।|/\\-–—:;()\\[\\]]+"))
-            .map { it.trim() }
-            .filter { it.length >= 3 && it.lowercase() !in stop && it.lowercase() !in genericAlone }
-            .filter { w -> found.none { it.equals(w, true) || it.contains(w, true) } }
-        return (found + words).distinctBy { it.lowercase() }
-            .filterNot { it.lowercase() in genericAlone }.take(6)
+        // সংখ্যা-শব্দ একা ট্যাগ নয়, কিন্তু অর্থবহ শব্দের আগে phrase হয় ("তিনটি নল")
+        val numberWords = setOf(
+            "এক", "দুই", "তিন", "চার", "পাঁচ", "ছয়", "সাত", "আট", "নয়", "দশ",
+            "দুটি", "তিনটি", "চারটি", "পাঁচটি", "ছয়টি", "সাতটি", "আটটি",
+            "দুইটি", "উভয়", "প্রথম", "দ্বিতীয়", "তৃতীয়"
+        )
+        val rawWords = title.split(Regex("[\\s,।|/\\-–—:;()\\[\\]{}'\"?]+"))
+            .map { it.trim() }.filter { it.isNotBlank() }
+        fun meaningful(w: String): Boolean {
+            val lw = w.lowercase()
+            return w.length >= 2 && lw !in stop && lw !in genericAlone &&
+                lw !in numberWords && !w.all { it.isDigit() || it in "০১২৩৪৫৬৭৮৯.,%" }
+        }
+
+        val result = ArrayList<String>()
+        fun add(tag: String) {
+            val t = tag.trim()
+            if (t.isBlank() || result.size >= 5) return
+            if (result.none { it.equals(t, true) }) result.add(t)
+        }
+
+        // ১) টপিকের নাম phrase ট্যাগ (টপিকের keyword-ই সবচেয়ে নির্ভরযোগ্য মিল;
+        //    phrase-মিল শব্দ ধরে ধরে হয়, তাই "নল ও চৌবাচ্চা" stem-এ শব্দ দুটো
+        //    আলাদা জায়গায় থাকলেও মিলবে — tagHits দেখো)
+        val cleanTopic = topic.trim()
+        if (cleanTopic.isNotBlank() && cleanTopic.lowercase() !in genericAlone &&
+            cleanTopic.split(Regex("\\s+")).any { meaningful(it) }) {
+            add(cleanTopic)
+        }
+        // ২) পরিচিত phrase/keyword
+        found.forEach { add(it) }
+        // ৩) পাশাপাশি অর্থবহ জোড়া phrase ("তিনটি নল", "সরল সুদ" জাতীয়);
+        //    সংখ্যা-শব্দ + অর্থবহ শব্দও চলবে, দুটোই stopword হলে নয়
+        var bigrams = 0
+        for (i in 0 until rawWords.size - 1) {
+            if (bigrams >= 2 || result.size >= 5) break
+            val a = rawWords[i]; val b = rawWords[i + 1]
+            val ok = (meaningful(a) && meaningful(b)) ||
+                (a.lowercase() in numberWords && meaningful(b))
+            if (!ok) continue
+            val phrase = "$a $b"
+            if (result.any { it.contains(phrase, true) || phrase.contains(it, true) }) continue
+            add(phrase); bigrams++
+        }
+        // ৪) অর্থবহ একক শব্দ স্কোর অনুযায়ী: টপিকে থাকলে আগে, লম্বা/আগের শব্দ আগে।
+        //    phrase-এর ভেতরে already থাকা শব্দ আবার নয় (AND-এ অকারণ ভারী হয়)
+        val topicLower = cleanTopic.lowercase()
+        val singles = rawWords.withIndex()
+            .filter { meaningful(it.value) }
+            .filter { w -> result.none { it.equals(w.value, true) || it.contains(w.value, true) } }
+            .distinctBy { it.value.lowercase() }
+            .sortedByDescending { w ->
+                (if (topicLower.contains(w.value.lowercase())) 4 else 0) +
+                    (if (w.value.length >= 5) 2 else 0) +
+                    (if (w.index < 4) 1 else 0)
+            }
+        singles.forEach { add(it.value) }
+        // ৫) সংখ্যা+একক থাকলে একটা ("২৪ ঘণ্টা", "৫০ টাকা", "২০%")
+        if (result.size < 5) {
+            val numUnit = Regex("([0-9০-৯]+(?:\\.[0-9০-৯]+)?)\\s*(ঘণ্টা|মিনিট|সেকেন্ড|টাকা|কেজি|গ্রাম|লিটার|মিটার|কিমি|%)")
+                .find(title)
+            if (numUnit != null) add(numUnit.groupValues[1] + " " + numUnit.groupValues[2])
+        }
+        return result.filterNot { it.lowercase() in genericAlone }.take(5)
     }
 }

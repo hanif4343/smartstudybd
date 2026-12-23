@@ -1411,8 +1411,11 @@ fun ShareVideoScreen(sharedText: String, onDone: () -> Unit, onSaved: () -> Unit
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val hideKeyboard: () -> Unit = { keyboard?.hide(); focusManager.clearFocus() }
-    LaunchedEffect(title) {
-        if (!tagsTouched) tags = TeacherVideoStore.suggestTags(title)
+    // টপিক বাছলেও ট্যাগ সাজেশন হালনাগাদ হবে (টপিকের নাম phrase ট্যাগ),
+    // তবে ব্যবহারকারী নিজে ট্যাগ বদলে থাকলে (tagsTouched) আর নয়
+    LaunchedEffect(title, selectedTopic, newTopic) {
+        if (!tagsTouched) tags = TeacherVideoStore.suggestTags(
+            title, selectedTopic ?: newTopic.trim())
     }
 
     // ── ট্যাগ live preview (2026-12-14): সেভের আগেই দেখা যাবে বর্তমান
