@@ -88,7 +88,7 @@ private fun loadPapers(context: android.content.Context): List<C8Paper> = try {
 } catch (_: Exception) { emptyList() }
 
 @Composable
-private fun Header(title: String, sub: String, onBack: (() -> Unit)?, center: Boolean = false) {
+private fun Header(title: String, sub: String, center: Boolean = false, onBack: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().background(Teal600).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) Text("←  ", color = Color.White, fontSize = 20.sp,
@@ -202,7 +202,7 @@ fun Class8QuizScreen() {
 
     if (topic == null) {
         Column(Modifier.fillMaxSize()) {
-            Header("Quiz — Class 8", "সব MCQ topic-by-topic (${all.size}টি প্রশ্ন)", null)
+            Header("Quiz — Class 8", "সব MCQ topic-by-topic (${all.size}টি প্রশ্ন)")
             LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
                 items(all.groupBy { it.topic.ifBlank { it.subject } }.entries.toList()) { (t, qs) ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -266,7 +266,7 @@ fun Class8QBankScreen() {
             }
         }
         else -> Column(Modifier.fillMaxSize()) {
-            Header("প্রশ্ন ব্যাংক — Class 8", "সাল বেছে নিন", null)
+            Header("প্রশ্ন ব্যাংক — Class 8", "সাল বেছে নিন")
             // আগে সাল (Job QBank-এর পদবী card-এর মতো ২ কলাম), তারপর বিষয়।
             // JSC 2010-2019 + জুনিয়র বৃত্তি 2025-2026; সংগ্রহ যেখানে আছে
             // সেখানে সংখ্যা, বাকিতে "সংগ্রহ বাকি" — অনুমানে ভরা নয়।
@@ -433,7 +433,7 @@ private fun HardPaper(p: C8Paper, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Header("${p.exam} ${p.year}",
             "${p.subject} · ${p.board} · সময় বাকি ${left / 3600}:${(left % 3600) / 60}:${left % 60}",
-            onBack, center = true)
+            center = true, onBack = onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             item {
                 // Exam name শুধু উপরের header-এ একবার; paper-এর ভিতরে আর নয়।
