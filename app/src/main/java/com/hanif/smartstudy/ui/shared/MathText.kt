@@ -25,6 +25,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.TextUnit
@@ -342,7 +343,12 @@ fun MathText(
     lineHeight: TextUnit = TextUnit.Unspecified,
     textAlign: TextAlign = TextAlign.Start,
     textDecoration: TextDecoration? = null,
-    selectable: Boolean = false
+    selectable: Boolean = false,
+    // Search-এর হলুদ highlight ভগ্নাংশের সাথেও থাকবে (আগে search plain Text ছিল বলে
+    // ভগ্নাংশ ১/৮ আকারে পাশাপাশি দেখাত)
+    highlightTerms: List<String> = emptyList(),
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip
 ) {
     val parsed = remember(text) { parseMath(text) }
     val resolvedColor = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color
@@ -384,9 +390,34 @@ fun MathText(
         parsed.second.isNotEmpty() && lineHeight < baseSize * 1.9f -> baseSize * 1.9f
         else -> lineHeight
     }
+    val displayText = remember(parsed, highlightTerms) {
+        val usable = highlightTerms.filter { it.isNotBlank() }
+        if (usable.isEmpty()) parsed.first else {
+            val plain = parsed.first.text
+            val lower = plain.lowercase()
+            val b = AnnotatedString.Builder(parsed.first)
+            val hl = SpanStyle(background = Color(0xFFFEF9C3), color = Color(0xFF111827),
+                fontWeight = FontWeight.ExtraBold)
+            var start = 0
+            while (start < plain.length) {
+                var bestIdx = -1; var bestTerm = ""
+                for (term in usable) {
+                    val idx = lower.indexOf(term.lowercase(), start)
+                    if (idx >= 0 && (bestIdx < 0 || idx < bestIdx ||
+                            (idx == bestIdx && term.length > bestTerm.length))) {
+                        bestIdx = idx; bestTerm = term
+                    }
+                }
+                if (bestIdx < 0) break
+                b.addStyle(hl, bestIdx, bestIdx + bestTerm.length)
+                start = bestIdx + bestTerm.length
+            }
+            b.toAnnotatedString()
+        }
+    }
     val body: @Composable () -> Unit = {
         Text(
-            text = parsed.first,
+            text = displayText,
             modifier = modifier,
             fontSize = fontSize,
             fontWeight = fontWeight,
@@ -395,6 +426,8 @@ fun MathText(
             lineHeight = lh,
             textAlign = textAlign,
             textDecoration = textDecoration,
+            maxLines = maxLines,
+            overflow = overflow,
             inlineContent = inlineContent
         )
     }

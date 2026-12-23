@@ -40,7 +40,9 @@ import com.hanif.smartstudy.data.model.AnswerState
 import com.hanif.smartstudy.data.model.QuestionItem
 import com.hanif.smartstudy.data.model.correctOptionIndex
 import com.hanif.smartstudy.ui.shared.AnswerBox
+import com.hanif.smartstudy.ui.shared.MathText
 import com.hanif.smartstudy.ui.shared.McqOptions
+import com.hanif.smartstudy.ui.shared.hasMathMarkup
 import com.hanif.smartstudy.ui.shared.OrangeTech
 import com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -486,16 +488,32 @@ private fun SearchResultCard(hit: SearchHit, onClick: (QuestionItem) -> Unit) {
                 }
             }
 
+            // ভগ্নাংশ/গণিত থাকলে MathText (লব উপরে, দাগ, হর নিচে) + হলুদ highlight দুটোই;
+            // না থাকলে আগের plain highlight হুবহু
             if (q.groupHeading.isNotBlank()) {
-                Text(highlightText(q.groupHeading, terms), fontSize = 13.sp, lineHeight = 19.sp,
-                    fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (hasMathMarkup(q.groupHeading)) {
+                    MathText(q.groupHeading, fontSize = 13.sp, lineHeight = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        highlightTerms = terms,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(highlightText(q.groupHeading, terms), fontSize = 13.sp, lineHeight = 19.sp,
+                        fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                }
             }
 
-            Text(highlightText(q.question, terms), fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
-                maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            if (hasMathMarkup(q.question)) {
+                MathText(q.question, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface, highlightTerms = terms,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(highlightText(q.question, terms), fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface, fontFamily = NotoSansBengali,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            }
 
             when {
                 // MCQ — বাকি অ্যাপের মতোই McqOptions (A/B/C/D), সঠিকটা সবুজ করে দেখানো
@@ -588,9 +606,15 @@ private fun HighlightBox(label: String, text: String, terms: List<String>) {
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
             fontFamily = NotoSansBengali, color = Indigo600)
-        Text(highlightText(text, terms), fontSize = 13.sp,
-            fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurface,
-            lineHeight = 20.sp)
+        if (hasMathMarkup(text)) {
+            MathText(text, fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 20.sp, highlightTerms = terms)
+        } else {
+            Text(highlightText(text, terms), fontSize = 13.sp,
+                fontFamily = NotoSansBengali, color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 20.sp)
+        }
     }
 }
 

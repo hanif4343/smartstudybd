@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hanif.smartstudy.ui.shared.MathText
+import com.hanif.smartstudy.ui.shared.hasMathMarkup
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
 import com.hanif.smartstudy.ui.theme.Teal600
 import kotlinx.coroutines.delay
@@ -115,7 +117,10 @@ private fun PassageCard(p: C8Passage) {
             if (p.title.isNotBlank()) " — ${p.title}" else "",
             fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
             modifier = Modifier.clickable { open = !open })
-        if (open) Text(p.text, fontSize = 15.sp, fontFamily = NotoSansBengali)
+        if (open) {
+            if (hasMathMarkup(p.text)) MathText(p.text, fontSize = 15.sp)
+            else Text(p.text, fontSize = 15.sp, fontFamily = NotoSansBengali)
+        }
     }
 }
 
@@ -147,9 +152,16 @@ private fun McqBlock(
     val revealed = selected != null || submitted
     // প্রশ্ন ও option আগের মতো বামে (left); শুধু উপরের header মাঝখানে।
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text("${index + 1}. ${formatStem(q.question)}", fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali,
-            modifier = Modifier.fillMaxWidth())
+        // ভগ্নাংশ থাকলে বইয়ের মতো লব উপরে, দাগ, হর নিচে (MathText)
+        val stem = "${index + 1}. ${formatStem(q.question)}"
+        if (hasMathMarkup(stem)) {
+            MathText(stem, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth())
+        } else {
+            Text(stem, fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali,
+                modifier = Modifier.fillMaxWidth())
+        }
         q.options.forEachIndexed { i, opt ->
             val label = listOf("ক", "খ", "গ", "ঘ").getOrElse(i) { "${i + 1}" }
             val isAnswer = opt == q.answer
@@ -176,16 +188,28 @@ private fun McqBlock(
                 .clickable(enabled = !revealed) { onSelect(opt) }
                 .padding(10.dp),
                 horizontalArrangement = Arrangement.Start) {
-                Text("($label) ${formatStem(opt)}$mark", fontSize = 15.sp,
-                    fontFamily = NotoSansBengali,
-                    fontWeight = if (revealed && (isAnswer || isPicked))
-                        FontWeight.Bold else FontWeight.Normal)
+                val optText = "($label) ${formatStem(opt)}$mark"
+                val optWeight = if (revealed && (isAnswer || isPicked))
+                    FontWeight.Bold else FontWeight.Normal
+                if (hasMathMarkup(optText)) {
+                    MathText(optText, fontSize = 15.sp, fontWeight = optWeight)
+                } else {
+                    Text(optText, fontSize = 15.sp,
+                        fontFamily = NotoSansBengali, fontWeight = optWeight)
+                }
             }
         }
-        if (revealed && q.explanation.isNotBlank())
-            Text("ব্যাখ্যা: ${q.explanation}", fontSize = 14.sp,
-                color = Color(0xFF334155), fontFamily = NotoSansBengali,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        if (revealed && q.explanation.isNotBlank()) {
+            val expText = "ব্যাখ্যা: ${q.explanation}"
+            if (hasMathMarkup(expText)) {
+                MathText(expText, fontSize = 14.sp, color = Color(0xFF334155),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            } else {
+                Text(expText, fontSize = 14.sp,
+                    color = Color(0xFF334155), fontFamily = NotoSansBengali,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+        }
     }
 }
 
