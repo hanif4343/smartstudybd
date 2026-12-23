@@ -88,16 +88,22 @@ private fun loadPapers(context: android.content.Context): List<C8Paper> = try {
 } catch (_: Exception) { emptyList() }
 
 @Composable
-private fun Header(title: String, sub: String, onBack: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth().background(Teal600).padding(16.dp)) {
-        Row {
-            if (onBack != null) Text("←  ", color = Color.White, fontSize = 20.sp,
-                modifier = Modifier.clickable { onBack() })
+private fun Header(title: String, sub: String, onBack: (() -> Unit)?, center: Boolean = false) {
+    Column(Modifier.fillMaxWidth().background(Teal600).padding(16.dp),
+        horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+        Box(Modifier.fillMaxWidth()) {
+            if (onBack != null) Text("←", color = Color.White, fontSize = 20.sp,
+                modifier = Modifier.align(Alignment.CenterStart).clickable { onBack() })
             Text(title, color = Color.White, fontSize = 20.sp,
-                fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+                fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
+                textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                modifier = if (center) Modifier.fillMaxWidth().padding(horizontal = 32.dp)
+                    else Modifier.padding(start = if (onBack != null) 32.dp else 0.dp))
         }
         if (sub.isNotBlank()) Text(sub, color = Color.White, fontSize = 13.sp,
-            fontFamily = NotoSansBengali)
+            fontFamily = NotoSansBengali,
+            textAlign = if (center) TextAlign.Center else TextAlign.Start,
+            modifier = if (center) Modifier.fillMaxWidth() else Modifier)
     }
 }
 
@@ -140,13 +146,10 @@ private fun McqBlock(
     // Option click করলেই instant correct/wrong: সঠিক সবুজ ✓, ভুল বাছাই লাল ✗,
     // একবার বাছলে আর বদলানো যাবে না। Submit-এর পরেও একই দেখাবে।
     val revealed = selected != null || submitted
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    // প্রশ্ন ও option আগের মতো বামে (left); শুধু উপরের header মাঝখানে।
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text("${index + 1}. ${formatStem(q.question)}", fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold, fontFamily = NotoSansBengali,
-            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth())
         q.options.forEachIndexed { i, opt ->
             val label = listOf("ক", "খ", "গ", "ঘ").getOrElse(i) { "${i + 1}" }
@@ -173,9 +176,9 @@ private fun McqBlock(
                 .border(1.dp, borderColor, RoundedCornerShape(8.dp))
                 .clickable(enabled = !revealed) { onSelect(opt) }
                 .padding(10.dp),
-                horizontalArrangement = Arrangement.Center) {
+                horizontalArrangement = Arrangement.Start) {
                 Text("($label) ${formatStem(opt)}$mark", fontSize = 15.sp,
-                    fontFamily = NotoSansBengali, textAlign = TextAlign.Center,
+                    fontFamily = NotoSansBengali,
                     fontWeight = if (revealed && (isAnswer || isPicked))
                         FontWeight.Bold else FontWeight.Normal)
             }
@@ -183,7 +186,6 @@ private fun McqBlock(
         if (revealed && q.explanation.isNotBlank())
             Text("ব্যাখ্যা: ${q.explanation}", fontSize = 14.sp,
                 color = Color(0xFF334155), fontFamily = NotoSansBengali,
-                textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
@@ -432,7 +434,7 @@ private fun HardPaper(p: C8Paper, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Header("${p.exam} ${p.year}",
             "${p.subject} · ${p.board} · সময় বাকি ${left / 3600}:${(left % 3600) / 60}:${left % 60}",
-            onBack)
+            onBack, center = true)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             item {
                 // Exam name শুধু উপরের header-এ একবার; paper-এর ভিতরে আর নয়।
