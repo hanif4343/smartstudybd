@@ -89,21 +89,20 @@ private fun loadPapers(context: android.content.Context): List<C8Paper> = try {
 
 @Composable
 private fun Header(title: String, sub: String, onBack: (() -> Unit)?, center: Boolean = false) {
-    Column(Modifier.fillMaxWidth().background(Teal600).padding(16.dp),
-        horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
-        Box(Modifier.fillMaxWidth()) {
-            if (onBack != null) Text("←", color = Color.White, fontSize = 20.sp,
-                modifier = Modifier.align(Alignment.CenterStart).clickable { onBack() })
+    Column(Modifier.fillMaxWidth().background(Teal600).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) Text("←  ", color = Color.White, fontSize = 20.sp,
+                modifier = Modifier.clickable { onBack() })
             Text(title, color = Color.White, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali,
                 textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                modifier = if (center) Modifier.fillMaxWidth().padding(horizontal = 32.dp)
-                    else Modifier.padding(start = if (onBack != null) 32.dp else 0.dp))
+                modifier = Modifier.weight(1f))
+            if (center && onBack != null) Spacer(Modifier.width(28.dp))
         }
         if (sub.isNotBlank()) Text(sub, color = Color.White, fontSize = 13.sp,
             fontFamily = NotoSansBengali,
             textAlign = if (center) TextAlign.Center else TextAlign.Start,
-            modifier = if (center) Modifier.fillMaxWidth() else Modifier)
+            modifier = Modifier.fillMaxWidth())
     }
 }
 
