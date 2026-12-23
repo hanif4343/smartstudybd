@@ -21,6 +21,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -57,7 +60,10 @@ private sealed class UpdateState {
 
 // এই process/session-এ Later চাপা build — আবার দেখানো হবে না
 private var laterBuildThisSession = -1
-private var checkedThisSession = false
+// শেষ check-এর সময় — app সামনে এলেই (ON_RESUME) আবার check হবে,
+// তবে ৩০ সেকেন্ডের মধ্যে বারবার নয়। আগে শুধু process-এ একবার check
+// হতো বলে app background-এ থাকা অবস্থায় release এলে page আসত না।
+private var lastCheckAtMs = 0L
 
 private fun currentBuild(ctx: android.content.Context): Int {
     return try {
@@ -116,13 +122,27 @@ fun AppUpdateOverlay() {
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Hidden) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (checkedThisSession) return@LaunchedEffect
-        checkedThisSession = true
-        val info = fetchLatestUpdate(currentBuild(ctx))
-        if (info != null && info.build != laterBuildThisSession) {
-            state = UpdateState.Available(info)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        fun check() {
+            val now = System.currentTimeMillis()
+            if (now - lastCheckAtMs < 30_000) return
+            if (state !is UpdateState.Hidden) return
+            lastCheckAtMs = now
+            scope.launch {
+                val info = fetchLatestUpdate(currentBuild(ctx))
+                if (info != null && info.build != laterBuildThisSession &&
+                    state is UpdateState.Hidden) {
+                    state = UpdateState.Available(info)
+                }
+            }
         }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) check()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        check()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun startDownload(info: UpdateInfo) {
