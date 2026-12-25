@@ -1200,7 +1200,7 @@ fun SubjectListScreen(
             val idx = qbankListState.firstVisibleItemIndex
             val pos = (idx - catPaperStartIndex).coerceIn(0, (catOrderedPapers.size - 1).coerceAtLeast(0))
             catOrderedPapers.getOrNull(pos)?.let { paperYearLabel(it.second) }
-                ?: catPapersByYear.firstOrNull()?.key
+                ?: catPapersByYear.firstOrNull()?.first
         }
     }
     val catSwipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
