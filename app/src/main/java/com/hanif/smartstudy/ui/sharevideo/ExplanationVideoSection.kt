@@ -1,6 +1,8 @@
 package com.hanif.smartstudy.ui.sharevideo
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +36,11 @@ import java.io.File
  * কার্ডে চাপলে existing InAppVideoPlayer ফুলস্ক্রিনে খোলে।
  */
 @Composable
-fun ExplanationVideoSection(questionStem: String, groupHeading: String = "", questionSubject: String = "") {
+fun ExplanationVideoSection(questionStem: String, groupHeading: String = "", questionSubject: String = "", isAdmin: Boolean = false) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+    var editing by remember { mutableStateOf<TeacherVideoStore.Video?>(null) }
+    val scope = rememberCoroutineScope()
     var videos by remember(questionStem, groupHeading) {
         mutableStateOf(TeacherVideoStore.cachedVideosOrNull() ?: emptyList())
     }
@@ -120,21 +124,63 @@ fun ExplanationVideoSection(questionStem: String, groupHeading: String = "", que
                 }
                 // স্পষ্ট "ভিডিও দেখুন" বাটন-সারি — শুধু কার্ডে চাপার উপর নির্ভর নয়
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF4F46E5))
-                        .clickable { playing = v }
-                        .padding(vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "▶ ভিডিও দেখুন", color = Color.White, fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
-                    )
+                    Row(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF4F46E5))
+                            .clickable { playing = v }
+                            .padding(vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "▶ ভিডিও দেখুন", color = Color.White, fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
+                        )
+                    }
+                    // Admin: এই প্রশ্নের নিচ থেকেই ট্যাগ/বিষয়/টপিক edit (2026-12-25)
+                    if (isAdmin) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF059669))
+                                .clickable { editing = v }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "✎ ট্যাগ edit", color = Color.White, fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    editing?.let { v ->
+        VideoTagEditDialog(
+            video = v,
+            questionSubject = questionSubject,
+            onDismiss = { editing = null },
+            onSave = { updated ->
+                editing = null
+                scope.launch {
+                    // updateVideo: ফোনে save + server sync schedule (updatedAt নতুন, serverSynced=false)
+                    TeacherVideoStore.updateVideo(context, updated)
+                    videos = TeacherVideoStore.loadVideos(context)
+                    android.widget.Toast.makeText(
+                        context, "ভিডিওর ট্যাগ/বিষয় save হয়েছে — server-এ sync হবে",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
     }
 
     playing?.let { v ->
@@ -148,4 +194,134 @@ fun ExplanationVideoSection(questionStem: String, groupHeading: String = "", que
             )
         }
     }
+}
+
+/**
+ * Admin ট্যাগ-edit ডায়ালগ (2026-12-25): ভিডিও কোনো প্রশ্নের নিচে এলে সেখান
+ * থেকেই বিষয়/টপিক/ট্যাগ বদলানো যায়। বিষয় বাছলে subjectName-এর সাথে
+ * matchSubject-ও বসে — ভিডিও তখন শুধু ওই বিষয়ের প্রশ্নেই আসবে (একই কথা
+ * অন্য বিষয়ে থাকলেও নয়)। "সব বিষয়" বাছলে matchSubject ফাঁকা থাকে।
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoTagEditDialog(
+    video: TeacherVideoStore.Video,
+    questionSubject: String,
+    onDismiss: () -> Unit,
+    onSave: (TeacherVideoStore.Video) -> Unit
+) {
+    val context = LocalContext.current
+    val fixedSubjects = listOf(
+        "বাংলা সাহিত্য", "বাংলা ব্যাকরণ", "English literature", "English grammar",
+        "পাটিগণিত", "বীজগণিত", "জ্যামিতি", "বাংলাদেশ বিষয়াবলী",
+        "আন্তর্জাতিক বিষয়াবলী", "কম্পিউটার", "সাধারণ জ্ঞান"
+    )
+    var subjects by remember { mutableStateOf(fixedSubjects) }
+    var customTopics by remember { mutableStateOf<List<TeacherVideoStore.CustomTopic>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        subjects = TeacherVideoStore.sortedSubjects(
+            fixedSubjects + TeacherVideoStore.loadSubjects(context) +
+                listOf(video.subjectName, video.matchSubject, questionSubject)
+        )
+        customTopics = TeacherVideoStore.loadCustomTopics(context)
+    }
+    var subject by remember { mutableStateOf(video.matchSubject.ifBlank { video.subjectName }) }
+    var topic by remember { mutableStateOf(video.topicName) }
+    var tagsText by remember { mutableStateOf(video.tags.joinToString(", ")) }
+    var excludeText by remember { mutableStateOf(video.excludeTags.joinToString(", ")) }
+    var matchAll by remember { mutableStateOf(video.matchAllTags) }
+    val topicOptions = remember(subject, customTopics) {
+        (customTopics.filter { it.subjectName == subject }.map { it.topicName } +
+            listOf(video.topicName)).filter { it.isNotBlank() }.distinct()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("✎ ভিডিওর ট্যাগ edit", fontFamily = NotoSansBengali,
+                fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(video.title.ifBlank { video.topicName }, fontSize = 12.sp,
+                    fontFamily = NotoSansBengali, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("বিষয় বাছুন — ভিডিও শুধু এই বিষয়ের প্রশ্নেই আসবে",
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NotoSansBengali)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // সব বিষয় = matchSubject ফাঁকা
+                    FilterChip(
+                        selected = subject.isBlank(),
+                        onClick = { subject = "" },
+                        label = { Text("সব বিষয়", fontFamily = NotoSansBengali, fontSize = 12.sp) }
+                    )
+                    subjects.forEach { s ->
+                        FilterChip(
+                            selected = subject == s,
+                            onClick = { subject = s },
+                            label = { Text(s, fontFamily = NotoSansBengali, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                if (topicOptions.isNotEmpty()) {
+                    Text("টপিক", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansBengali)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        topicOptions.forEach { t ->
+                            FilterChip(
+                                selected = topic == t,
+                                onClick = { topic = t },
+                                label = { Text(t, fontFamily = NotoSansBengali, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = topic, onValueChange = { topic = it },
+                    label = { Text("টপিকের নাম", fontFamily = NotoSansBengali) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = tagsText, onValueChange = { tagsText = it },
+                    label = { Text("ট্যাগ (কমা দিয়ে আলাদা)", fontFamily = NotoSansBengali) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = excludeText, onValueChange = { excludeText = it },
+                    label = { Text("বাদ ট্যাগ — থাকলে আসবে না (কমা দিয়ে)", fontFamily = NotoSansBengali) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = matchAll, onCheckedChange = { matchAll = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("সব ট্যাগ একসাথে মিললেই আসবে", fontSize = 12.sp,
+                        fontFamily = NotoSansBengali)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onSave(
+                    video.copy(
+                        subjectName = subject.ifBlank { video.subjectName },
+                        matchSubject = subject,
+                        topicName = topic.trim(),
+                        tags = tagsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                        excludeTags = excludeText.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                        matchAllTags = matchAll
+                    )
+                )
+            }) { Text("Save", fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("বাতিল", fontFamily = NotoSansBengali)
+            }
+        }
+    )
 }

@@ -852,9 +852,8 @@ fun QuestionListScreen(
                     lastMoveLabel = { lastMoveLabel() },
                     onGoLastTechnique = { goToLastTechnique() },
                     lastTechniqueLabel = { lastTechniqueLabel() },
-                    onPaperTest = if (mode == StudyMode.QBANK && vmState.activeQBankMt == null && showingWritten) {
-                        { viewModel.startPaperTest() }
-                    } else null,
+                    // লিখিত প্রশ্নে Test বাটন নেই — শুধু পড়া (মালিকের নির্দেশ, 2026-12-25)
+                    onPaperTest = null,
                     qbankYear = qbankYear,
                     paperTestLoading = vmState.paperTestLoading,
                     paperTestProgress = vmState.paperTestProgress,
@@ -1186,7 +1185,7 @@ fun QuestionListScreen(
                                     item        = q,
                                     // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই;
                                     // Study (পড়া) মোডে যোগ করা যায় ──
-                                    allowAddContent = (mode == StudyMode.STUDY),
+                                    allowAddContent = (mode == StudyMode.STUDY || mode == StudyMode.QBANK),
                                     kbOption    = if (kbActive && localIdx == kbIdx) kbOption else 0,
                                     openTechniqueSignal = techniqueOpenId == q.id,
                                     onTechniqueSignalConsumed = { techniqueOpenId = null },
@@ -1240,7 +1239,7 @@ fun QuestionListScreen(
                             item        = q,
                             // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই;
                             // Study (পড়া) মোডে যোগ করা যায় ──
-                            allowAddContent = (mode == StudyMode.STUDY),
+                            allowAddContent = (mode == StudyMode.STUDY || mode == StudyMode.QBANK),
                             kbOption    = if (kbActive && localIdx == kbIdx) kbOption else 0,
                             openTechniqueSignal = techniqueOpenId == q.id,
                             onTechniqueSignalConsumed = { techniqueOpenId = null },
@@ -1670,7 +1669,7 @@ fun QuestionListScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ResultStat("মোট প্রশ্ন", "${questions.size} টি", Indigo600)
-                    ResultStat("উত্তর দিয়েছেন", "$answered টি", Color(0xFF10B981))
+                    ResultStat("উত্তর দিয়েছেন", "$answered টি (${if (questions.isNotEmpty()) answered * 100 / questions.size else 0}%)", Color(0xFF10B981))
                     if (unanswered > 0) {
                         ResultStat("উত্তর দেননি", "$unanswered টি", Color(0xFFEF4444))
                     }
@@ -1743,7 +1742,7 @@ fun QuestionListScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SubmitStatChip("মোট", "${results.size}", Indigo600, Modifier.weight(1f))
-                                SubmitStatChip("✅ সঠিক", "$correctCount", Color(0xFF10B981), Modifier.weight(1f))
+                                SubmitStatChip("✅ সঠিক", "$correctCount (${if (results.isNotEmpty()) correctCount * 100 / results.size else 0}%)", Color(0xFF10B981), Modifier.weight(1f))
                                 SubmitStatChip("❌ ভুল", "$wrongCount", Color(0xFFEF4444), Modifier.weight(1f))
                             }
                             if (unknownCount > 0) {

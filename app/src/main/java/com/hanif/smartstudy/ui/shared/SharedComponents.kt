@@ -1302,7 +1302,7 @@ fun QuestionCard(
                 else -> showAnswerBox && displayExplanation.isNotBlank()
             }
             if (showExplanationVideo) {
-                com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection(item.question, item.groupHeading, item.subject)
+                com.hanif.smartstudy.ui.sharevideo.ExplanationVideoSection(item.question, item.groupHeading, item.subject, isAdmin = isAdminUser)
             }
 
             // টেকনিক — কোনো প্রাইভেসি কনসেপ্ট নেই, তাই থাকলেই সবার জন্য

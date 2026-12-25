@@ -1128,6 +1128,7 @@ fun SubjectListScreen(
         com.hanif.smartstudy.util.QBankSortStore.init(sortCtx)
         com.hanif.smartstudy.util.QBankViewStyle.init(sortCtx)
         com.hanif.smartstudy.util.QBankPinStore.init(sortCtx)
+        com.hanif.smartstudy.util.QBankPaperProgressStore.init(sortCtx)
     }
     val qbankPinEnabled = showQBankFilterBar && !(isAdmin && isReorderMode) &&
         (qbankFilterMode == QBankFilterMode.POST || qbankFilterMode == QBankFilterMode.DESIGNATION)
@@ -1164,27 +1165,42 @@ fun SubjectListScreen(
     val catDefaultPart = if (catMcqPapers > 0 || catWrittenPapers == 0) 0 else 1
     val catTabPart = com.hanif.smartstudy.util.QBankTypeScope.part ?: catDefaultPart
     val catVisiblePapers = categoryPapers.filter { it.second.paperType == catTabPart }
-    // ── সাল ধরে ভাগ (নতুন → পুরনো); সালের সাথে সংখ্যা নয় (2026-12-15 ডেমো) ──
-    val catPapersByYear = remember(catVisiblePapers) {
-        catVisiblePapers.groupBy { paperYearLabel(it.second) }.entries
-            .sortedByDescending { e -> e.value.firstOrNull()?.let { paperYearNum(it.second) } ?: 0 }
+    // ── অগ্রগতি-ক্রম (2026-12-25): আংশিক সম্পূর্ণ উপরে, টাচ না করা মাঝে,
+    // submit/৮০% সম্পন্ন একদম নিচে। প্রতিটা দলের ভেতরে আগের ক্রমই
+    // (সাল নতুন → পুরনো)। হিসাব remember-এ ক্যাশে — প্রতি recomposition-এ নয়
+    // (QBank-এ ঢুকে hang-এর অভিযোগের পর এটা জরুরি)। ──
+    val catSubmittedKeys = com.hanif.smartstudy.util.QBankPaperProgressStore.submitted
+    val catOrderedPapers = remember(catVisiblePapers, catSubmittedKeys) {
+        catVisiblePapers.sortedWith(
+            compareBy<Pair<SubjectEntry, SubTopicEntry>> {
+                com.hanif.smartstudy.util.QBankPaperProgressStore.group(
+                    it.first.name, it.second.name, it.second.paperType, it.second.doneQ, it.second.totalQ)
+            }.thenByDescending { paperYearNum(it.second) }
+        )
+    }
+    // সালের chip: ক্রম-সাজানো তালিকায় সালগুলো যে ক্রমে প্রথম আসে
+    val catPapersByYear = remember(catOrderedPapers) {
+        catOrderedPapers.map { paperYearLabel(it.second) }.distinct()
+            .map { y -> y to catOrderedPapers.filter { paperYearLabel(it.second) == y } }
     }
     val qbankScreenHeightDp = LocalConfiguration.current.screenHeightDp
     val qbankListState = rememberLazyListState()
     val qbankScope = rememberCoroutineScope()
     // ক্যাটাগরি-ভেতরে পত্রের তালিকা শুরুর index (sticky header + reorder বার + headerSlot)
     val catPaperStartIndex = 1 + (if (isAdmin && isReorderMode) 1 else 0) + (if (headerSlot != null) 1 else 0)
-    val catYearStartIndices = remember(catPapersByYear, catPaperStartIndex) {
-        var idx = catPaperStartIndex
-        catPapersByYear.map { e -> val start = idx; idx += 1 + e.value.size; start }
+    val catYearStartIndices = remember(catPapersByYear, catOrderedPapers, catPaperStartIndex) {
+        catPapersByYear.map { e ->
+            val pos = catOrderedPapers.indexOfFirst { paperYearLabel(it.second) == e.first }
+            catPaperStartIndex + if (pos < 0) 0 else pos
+        }
     }
     // scroll-এ যে সালের পত্র উপরে, chip-এ সেটাই selected
     val catSelectedYear by remember(catPapersByYear, catYearStartIndices) {
         derivedStateOf {
             val idx = qbankListState.firstVisibleItemIndex
-            var sel = catPapersByYear.firstOrNull()?.key
-            catPapersByYear.forEachIndexed { i, e -> if (idx >= catYearStartIndices[i]) sel = e.key }
-            sel
+            val pos = (idx - catPaperStartIndex).coerceIn(0, (catOrderedPapers.size - 1).coerceAtLeast(0))
+            catOrderedPapers.getOrNull(pos)?.let { paperYearLabel(it.second) }
+                ?: catPapersByYear.firstOrNull()?.key
         }
     }
     val catSwipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
@@ -1437,16 +1453,9 @@ fun SubjectListScreen(
                     }
                 }
             } else {
-                catPapersByYear.forEach { (year, papers) ->
-                    item(key = "year:$year") {
-                        Text(
-                            if (year == "অন্যান্য") year else "$year সাল",
-                            fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
-                            color = QBankMcqColor, fontFamily = NotoSansBengali,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
-                        )
-                    }
-                    itemsIndexed(papers, key = { pi, pair -> "paper:$year:$pi:${pair.first.name}|${pair.second.name}|${pair.second.paperType}" }) { _, (post, paper) ->
+                // অগ্রগতি-ক্রমে একটানা তালিকা (আংশিক → টাচ না করা → সম্পন্ন);
+                // সাল কার্ডের নামেই থাকে, chip চাপলে ওই সালের প্রথম পত্রে যায়
+                itemsIndexed(catOrderedPapers, key = { pi, pair -> "paper:$pi:${pair.first.name}|${pair.second.name}|${pair.second.paperType}" }) { _, (post, paper) ->
                         QBankPaperCard(
                             paper, compact = false, postLabel = post.name,
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -1456,7 +1465,6 @@ fun SubjectListScreen(
                                 if (open != null) open(post.name, paper.name) else onSubject(post.name)
                             }
                         )
-                    }
                 }
             }
         } else if (showQBankFilterBar) {
@@ -3109,6 +3117,10 @@ fun SubTopicListScreen(
     topicsBySubject: Map<String, List<String>> = emptyMap()
 ) {
     val isQBank = mode == StudyMode.QBANK
+    val progressCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.hanif.smartstudy.util.QBankPaperProgressStore.init(progressCtx)
+    }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showMoveDialog   by remember { mutableStateOf(false) }
@@ -3141,6 +3153,11 @@ fun SubTopicListScreen(
     val swipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val visibleSubTopics = if (isAdmin && isReorderMode) com.hanif.smartstudy.util.TopicOrdering.serialOrder(subTopics)
                             else if (papersMode) subTopics.filter { it.paperType == tabPart && it.hasQuestions() }
+                                // অগ্রগতি-ক্রম: আংশিক উপরে, টাচ না করা মাঝে, সম্পন্ন নিচে (ভেতরে আগের ক্রম)
+                                .sortedBy { st ->
+                                    com.hanif.smartstudy.util.QBankPaperProgressStore.group(
+                                        subject, st.name, st.paperType, st.doneQ, st.totalQ)
+                                }
                             else if (typeScope != null) subTopics.filter { !it.isModelTest }.mapNotNull { st ->
                                 val c = qbankTypeCountSt(st, typeScope)
                                 if (c <= 0) null else st.copy(

@@ -320,6 +320,24 @@ fun CoreScreen(
 
         // ── Result Modal ──
         state.showResult && state.result != null -> {
+            // quiz test submit করে final result দেখা = পত্র সম্পন্ন → তালিকার একদম নিচে
+            // (মালিকের নির্দেশ, 2026-12-25)। সব সম্ভাব্য key-রূপেই save, যাতে
+            // পদবী/প্রতিষ্ঠান যেকোনো তালিকা থেকেই মেলে।
+            val resultCtx = androidx.compose.ui.platform.LocalContext.current
+            androidx.compose.runtime.LaunchedEffect(state.result) {
+                if (mode == StudyMode.QBANK) {
+                    val subj = state.navPath.subject ?: ""
+                    val sub = state.navPath.subTopic ?: ""
+                    val post = state.qbankSelectedPost ?: state.qbankDirectPost ?: ""
+                    com.hanif.smartstudy.util.QBankPaperProgressStore.markSubmitted(
+                        resultCtx,
+                        com.hanif.smartstudy.util.QBankPaperProgressStore.key(post, sub, 0),
+                        com.hanif.smartstudy.util.QBankPaperProgressStore.key(subj, sub, 0),
+                        com.hanif.smartstudy.util.QBankPaperProgressStore.key(sub, subj, 0),
+                        com.hanif.smartstudy.util.QBankPaperProgressStore.key(post, subj, 0)
+                    )
+                }
+            }
             // Show question list behind + result on top
             QuestionListScreen(
                 viewModel      = viewModel,
