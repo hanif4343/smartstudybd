@@ -336,7 +336,9 @@ fun QuestionCard(
     allowAddContent: Boolean = true,
     modifier       : Modifier = Modifier
 ) {
-    val isAdminUser = isAdminOverride || currentUser?.isAdmin() == true
+    // মালিকের profile Student হলেও canSwitchClass (নম্বর-hash) দিয়ে চেনা যায় —
+    // Admin power শুধু Admin/মালিকের জন্যই খুলবে, সবার জন্য নয় (2026-12-25)
+    val isAdminUser = isAdminOverride || currentUser?.canSwitchClass() == true
     // ── Study Nav Phase 2: Study মোডে রিডার সেটিংস (ফন্ট/স্পেসিং/থিম/উইডথ) প্রযোজ্য ──
     val readerCtx = androidx.compose.ui.platform.LocalContext.current
     val reader: StudyReaderSettings? = if (mode == StudyMode.STUDY) {
@@ -885,7 +887,9 @@ fun QuestionCard(
             // On Submission মোডে উত্তর এখনো apply হয়নি (answerState Unanswered
             // থাকে) বলে কিছু খুলবে না। ইউজার "ব্যাখ্যা লুকান" চাপলে বন্ধই থাকবে —
             // এই effect-এর key বদলায় না বলে আবার জোর করে খুলবে না। ──
-            if (autoOpenExplanationOnAnswer) {
+            // ব্যাখ্যা default অন — উত্তর দিলেই DB-ব্যাখ্যা খোলা অবস্থায় দেখাবে
+            // (মালিকের নির্দেশ, 2026-12-25); AI তবু manual press ছাড়া নয়
+            if (true) {
                 LaunchedEffect(item.id, item.answerState) {
                     if (item.isMcq() && item.answerState !is AnswerState.Unanswered &&
                         !explanationRequested && dbExplanationVisible) {
@@ -1120,7 +1124,8 @@ fun QuestionCard(
                 // ── Fix 3: একটাই বাটন — "ব্যাখ্যা দেখুন" চাপলে খোলে, আবার চাপলে একই বাটনে
                 // "ব্যাখ্যা লুকান" হয়ে বন্ধ হয়; মাঝখানে দ্বিতীয় কোনো বাটন আসে না ──
                 val explanationOpen = explanationRequested && (dbExplanationVisible || aiExplanation != null || isLoadingAiExplanation)
-                OutlinedButton(
+                // খোলা থাকলে "ব্যাখ্যা লুকান" বাটন নেই — ব্যাখ্যা default অন থাকে
+                if (!explanationOpen) OutlinedButton(
                     onClick  = {
                         if (explanationOpen) explanationRequested = false
                         else {
@@ -1134,7 +1139,7 @@ fun QuestionCard(
                 ) {
                     Icon(Icons.Default.AutoAwesome, null, tint = Indigo600, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (explanationOpen) "ব্যাখ্যা লুকান" else "ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
+                    Text("ব্যাখ্যা দেখুন", fontFamily = NotoSansBengali,
                         fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Indigo600)
                 }
                 when {
@@ -2418,7 +2423,7 @@ fun UserTechniqueSection(
     // মতোই), কিন্তু এর ভেতরের ছবি-আপলোড বাটনটা এখন শুধু Admin দেখবে/ব্যবহার
     // করবে — না হলে যেকোনো ইউজার ইচ্ছামতো GitHub মিডিয়া রিপোতে ছবি জমা করতে
     // পারত (স্টোরেজ/rate-limit/moderation ঝুঁকি) ──
-    val isAdminUser = currentUser.isAdmin()
+    val isAdminUser = currentUser.canSwitchClass()
 
     val context        = LocalContext.current
     val scope          = rememberCoroutineScope()
@@ -2546,13 +2551,19 @@ fun UserTechniqueSection(
             // টেস্ট স্ক্রিনে (allowAdd=false) বাটনটাই আসে না — মালিকের নির্দেশ। ──
             if (allowAdd) Surface(
                 onClick  = { showAddDialog = true },
-                shape    = CircleShape,
+                shape    = RoundedCornerShape(99.dp),
                 color    = Indigo600.copy(alpha = 0.12f),
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Add, contentDescription = "ব্যাখ্যা/টেকনিক যোগ করুন",
-                        tint = Indigo600, modifier = Modifier.size(16.dp))
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "টেকনিক যোগ করুন",
+                        tint = Indigo600, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("টেকনিক যোগ করুন", fontFamily = NotoSansBengali,
+                        fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Indigo600)
                 }
             }
         }

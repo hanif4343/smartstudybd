@@ -865,7 +865,7 @@ fun QuestionListScreen(
                     studyRecallMode = studyRecallMode,
                     onToggleStudyRecallMode = onToggleStudyRecallMode,
                     hasWrittenQuestions = hasWrittenOnPage,
-                    isAdmin = vmState.isAdmin,
+                    isAdmin = vmState.isAdmin || currentUser?.canSwitchClass() == true,
                     isReviewMode = vmState.isReviewMode,
                     onToggleReviewMode = { viewModel.toggleReviewMode() },
                     isSelectMode = isSelectMode,
@@ -895,7 +895,7 @@ fun QuestionListScreen(
                     // ── MCQ Pagination/Scroll বদলানো এই পেজের ☰ মেনুতেই
                     // (মালিকের নির্দেশ 2026-12-17; মূল মেনু নয়)। Written-only
                     // পত্রে আর Study-তে দেখানো হয় না। ──
-                    onAdminEditCurrent = if (vmState.isAdmin && onAdminEdit != null && pagedQuestions.isNotEmpty()) {
+                    onAdminEditCurrent = if ((vmState.isAdmin || currentUser?.canSwitchClass() == true) && onAdminEdit != null && pagedQuestions.isNotEmpty()) {
                         {
                             // স্ক্রিনে সবচেয়ে বেশি দেখা যাওয়া প্রশ্নটাই বর্তমান প্রশ্ন
                             val li = listState.layoutInfo
@@ -1003,7 +1003,14 @@ fun QuestionListScreen(
                 // Back চেপে আবার টপিকে ঢোকা লাগবে না)।
                 // ── সঠিক প্রশ্ন expand বাটন — মূল তালিকায় সঠিক আসবে না,
                 // এখানে চাপলেই তালিকার শেষে ভরা উত্তরসহ খুলবে ──
-                if (correctQuestions.isNotEmpty()) {
+                // সঠিক expand উপরে নয় — সব চেষ্টা শেষে তালিকার একদম
+                // শেষে আসবে (মালিকের নির্দেশ, 2026-12-25)
+                if (correctQuestions.isNotEmpty() && mainQuestions.isEmpty()) {
+                    Text(
+                        "🎉 সব প্রশ্নের সঠিক উত্তর দেওয়া হয়ে গেছে — শেষে Submit করুন।",
+                        fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
                     OutlinedButton(
                         onClick = { correctExpanded = !correctExpanded },
                         shape = RoundedCornerShape(14.dp),
@@ -1015,21 +1022,14 @@ fun QuestionListScreen(
                             fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                     }
-                    if (mainQuestions.isEmpty()) {
-                        Text(
-                            "🎉 সব প্রশ্নের সঠিক উত্তর দেওয়া হয়ে গেছে — শেষে Submit করুন।",
-                            fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                        Button(
-                            onClick = { showSubmitDialog = true },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("✅ সাবমিট", fontFamily = NotoSansBengali,
-                                fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
-                        }
+                    Button(
+                        onClick = { showSubmitDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✅ সাবমিট", fontFamily = NotoSansBengali,
+                            fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
                     }
                 }
                 if (pagedQuestions.isEmpty() && correctQuestions.isEmpty()) {
@@ -1367,6 +1367,20 @@ fun QuestionListScreen(
                         // ── Submit শুধু শেষ প্রশ্নের পরেই — অন্য কোথাও নয়
                         // (মালিকের নির্দেশ, 2026-12-25; ভুলে চাপ এড়াতে।
                         // সঠিক expand করা থাকলে সেগুলো এর নিচে আসবে) ──
+                        if (isPaperOrder && localIdx == mainQuestions.lastIndex && correctQuestions.isNotEmpty()) {
+                            // ভুলের list শেষ — এখনই সঠিক expand আসবে
+                            OutlinedButton(
+                                onClick = { correctExpanded = !correctExpanded },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    "✅ সঠিক উত্তর দেওয়া ${correctQuestions.size}টি প্রশ্ন " +
+                                        if (correctExpanded) "লুকান ▴" else "দেখুন ▾",
+                                    fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                                )
+                            }
+                        }
                         if (isPaperOrder && localIdx == mainQuestions.lastIndex) {
                             Button(
                                 onClick = { showSubmitDialog = true },

@@ -19,6 +19,7 @@ import com.hanif.smartstudy.data.model.AnswerState
 import com.hanif.smartstudy.data.model.QuestionItem
 import com.hanif.smartstudy.data.model.StudyMode
 import com.hanif.smartstudy.data.model.User
+import com.hanif.smartstudy.ui.shared.AdminFullEditDialog
 import com.hanif.smartstudy.ui.shared.QuestionCard
 import com.hanif.smartstudy.ui.theme.Indigo600
 import com.hanif.smartstudy.ui.theme.NotoSansBengali
@@ -146,6 +147,15 @@ fun PaginatedTestScreen(
                     // নির্দেশ 2026-12-17 — মূল মেনু নয়)। Scroll বাছলেই চলমান
                     // টেস্ট স্ক্রল ধরনে ফিরে যায়, উত্তর/টাইমার হারায় না। ──
                     var pageMenuOpen by remember { mutableStateOf(false) }
+                    var adminEditOpen by remember { mutableStateOf(false) }
+                    if (adminEditOpen && q != null) {
+                        AdminFullEditDialog(
+                            item = q,
+                            onDismiss = { adminEditOpen = false },
+                            onAdminEdit = onAdminEdit,
+                            onAdminDelete = onAdminDelete
+                        )
+                    }
                     Box {
                         IconButton(onClick = { pageMenuOpen = true }) {
                             Icon(Icons.Default.Menu, contentDescription = "পেজের মেনু")
@@ -155,6 +165,14 @@ fun PaginatedTestScreen(
                                 text = { Text("✓ 📄 Pagination — একবারে একটা প্রশ্ন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
                                 onClick = { pageMenuOpen = false }
                             )
+                            // Admin power — শুধু Admin/মালিক (profile Student হলেও
+                            // canSwitchClass নম্বর-hash দিয়ে চেনে), সবার জন্য নয়
+                            if (currentUser?.canSwitchClass() == true && onAdminEdit != null && q != null) {
+                                DropdownMenuItem(
+                                    text = { Text("✎ Edit — বর্তমান প্রশ্ন (Admin)", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                    onClick = { pageMenuOpen = false; adminEditOpen = true }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("　📜 Scroll — সব প্রশ্ন স্ক্রলে", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
                                 onClick = { pageMenuOpen = false; viewModel.setQuestionPresentationMode("scroll") }
@@ -260,8 +278,8 @@ fun PaginatedTestScreen(
                 item = q,
                 mode = mode,
                 totalCount = totalAll,
-                // ── মালিকের নির্দেশ 2026-12-12: টেস্টে নতুন কনটেন্ট যোগ দরকার নেই ──
-                allowAddContent = false,
+                // টেকনিক (+) ব্যাখ্যার নিচে থাকবে (মালিকের নির্দেশ, 2026-12-25)
+                allowAddContent = true,
                 onMcqAnswer = { opt ->
                     if (isOnSubmit) viewModel.setPendingMcqAnswer(q.id, opt)
                     else viewModel.answerMcq(realIdx, opt)
@@ -285,8 +303,9 @@ fun PaginatedTestScreen(
                 // On Submission-এ বাছা অপশনটা নীল বর্ডারে দেখানো হয় (উত্তর না খুলে)
                 kbOption = pendingSel
             )
-            // সঠিক প্রশ্নগুলো মূল তালিকায় নয় — expand করলে ভরা উত্তরসহ
-            CorrectExpandSection(
+            // সঠিক expand শুধু সব চেষ্টা শেষে — ভুলের list-এর শেষ প্রশ্নে
+            // পৌঁছলেই আসবে, তার আগে নয় (মালিকের নির্দেশ, 2026-12-25)
+            if (safeIdx >= total - 1) CorrectExpandSection(
                 correctQuestions = correctQuestions,
                 expanded = correctExpanded,
                 onToggle = { correctExpanded = !correctExpanded },
