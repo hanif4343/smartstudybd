@@ -52,10 +52,18 @@ fun PaginatedTestScreen(
     onAdminEdit: ((sheet: String, rowKey: String, fields: Map<String, String>, preview: String) -> Unit)? = null,
     onAdminDelete: ((sheet: String, rowKey: String, preview: String) -> Unit)? = null
 ) {
-    val questions = state.questions
+    // ── QBank পত্রের ক্রম (মালিকের নির্দেশ, 2026-12-25): মূল তালিকায়
+    // দেখিনি → skip → ভুল (শেষে try); সঠিকগুলো মূল তালিকায় আসবে না,
+    // expand বাটনে ভরা উত্তরসহ দেখা যাবে। অন্য টেস্টে আগের মতোই সব প্রশ্ন। ──
+    val allQuestions = state.questions
+    val isPaperOrder = mode == StudyMode.QBANK && allQuestions.any { it.paperGroup >= 0 }
+    val correctQuestions = if (isPaperOrder) allQuestions.filter { it.paperGroup == 3 } else emptyList()
+    val questions = if (isPaperOrder) allQuestions.filter { it.paperGroup != 3 } else allQuestions
+    var correctExpanded by remember(allQuestions.firstOrNull()?.id) { mutableStateOf(false) }
     val total = questions.size
-    // মোট প্রশ্ন (পেজ-করা লিস্টে লোড হওয়ার চেয়ে বেশি হতে পারে)
-    val totalAll = if (state.totalQuestions > total) state.totalQuestions else total
+    // মোট প্রশ্ন (পেজ-করা লিস্টে লোড হওয়ার চেয়ে বেশি হতে পারে; পত্রে সঠিকসহ মোট)
+    val totalAll = if (isPaperOrder) allQuestions.size
+        else if (state.totalQuestions > total) state.totalQuestions else total
     // ── FIX (মালিকের রিপোর্ট 2026-12-12: QBank-এ শেষ প্রশ্নের পর সাবমিট বাটন নেই) ──
     // QBank-এ সব প্রশ্ন একবারেই লোড হয় (goToPage() QBank মোডে no-op) — তাই "পরের
     // পেজ" বলে কিছু নেই। কিন্তু পত্রের টেস্ট totalQuestions = সব প্রশ্নের সংখ্যা
@@ -93,10 +101,20 @@ fun PaginatedTestScreen(
     val isOnSubmit = state.answerFeedback == "on_submit"
     val safeIdx = idx.coerceIn(0, (total - 1).coerceAtLeast(0))
     val q: QuestionItem? = questions.getOrNull(safeIdx)
+    // ViewModel-এর আসল index (সঠিক লুকানো থাকায় মূল তালিকার index মেলে না)
+    val realIdx = if (q == null) safeIdx
+        else state.questions.indexOfFirst { it.sourceKey() == q.sourceKey() }
+            .takeIf { it >= 0 } ?: safeIdx
+    // প্রশ্নটা চোখে দেখা হলো — উত্তর না দিয়ে এগিয়ে গেলে পরের বার "skip" দলে আসবে
+    LaunchedEffect(q?.id) {
+        if (isPaperOrder && q != null && q.paperGroup in 0..2) {
+            viewModel.markPaperSeen(listOf(q.id))
+        }
+    }
     // ── PERF: আগে প্রতি recomposition-এ (১-সেকেন্ডের টাইমার টিকেও) O(n·m)
     // গোনা হতো — এখন প্রশ্ন/pending বদলালেই শুধু একবার গোনা হয়। ──
-    val answeredCount = remember(questions, state.pendingMcqSelections) {
-        val stateById = questions.associate { it.id to it.answerState }
+    val answeredCount = remember(allQuestions, state.pendingMcqSelections) {
+        val stateById = allQuestions.associate { it.id to it.answerState }
         stateById.values.count { it !is AnswerState.Unanswered } +
             state.pendingMcqSelections.keys.count { id -> stateById[id] is AnswerState.Unanswered }
     }
@@ -112,7 +130,11 @@ fun PaginatedTestScreen(
                             fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NotoSansBengali
                         )
                         Text(
-                            "${pgBn(globalIdx + 1)}/${pgBn(totalAll)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}টি",
+                            if (isPaperOrder)
+                                "${pgBn((globalIdx + 1).coerceAtMost(total.coerceAtLeast(1)))}/${pgBn(total)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}/${pgBn(totalAll)}টি" +
+                                    if (correctQuestions.isNotEmpty()) "  •  সঠিক ${pgBn(correctQuestions.size)}টি আলাদা" else ""
+                            else
+                                "${pgBn(globalIdx + 1)}/${pgBn(totalAll)}  •  উত্তর দেওয়া ${pgBn(answeredCount)}টি",
                             fontSize = 11.sp, fontFamily = NotoSansBengali,
                             color = MaterialTheme.colorScheme.onSurface.copy(0.6f)
                         )
@@ -166,9 +188,11 @@ fun PaginatedTestScreen(
                         enabled = safeIdx > 0 || hasPrevPage,
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
                     ) { Text("← আগের", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    // Submit শুধু শেষ প্রশ্নে Next-এর জায়গায় — অন্য কোথাও নয়
+                    // (মালিকের নির্দেশ, 2026-12-25; ভুলে চাপ এড়াতে)
                     Button(
                         onClick = {
-                            if (safeIdx < total - 1) idx = safeIdx + 1
+                            if (total > 0 && safeIdx < total - 1) idx = safeIdx + 1
                             else if (hasNextPage) viewModel.goToPage(state.currentPage + 1)
                             else showSubmitDialog = true
                         },
@@ -177,7 +201,7 @@ fun PaginatedTestScreen(
                         modifier = Modifier.weight(1.4f)
                     ) {
                         Text(
-                            if (safeIdx < total - 1 || hasNextPage) "পরের →" else "✅ সাবমিট",
+                            if (total > 0 && (safeIdx < total - 1 || hasNextPage)) "পরের →" else "✅ সাবমিট",
                             fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp
                         )
                     }
@@ -186,8 +210,30 @@ fun PaginatedTestScreen(
         }
     ) { padding ->
         if (q == null) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("প্রশ্ন পাওয়া যায়নি", fontFamily = NotoSansBengali)
+            Column(
+                Modifier.fillMaxSize().padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    if (correctQuestions.isNotEmpty())
+                        "🎉 সব প্রশ্নের সঠিক উত্তর দেওয়া হয়ে গেছে — নিচে expand করে ভরা উত্তরসহ দেখুন, শেষে Submit করুন।"
+                    else "প্রশ্ন পাওয়া যায়নি",
+                    fontFamily = NotoSansBengali, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                )
+                CorrectExpandSection(
+                    correctQuestions = correctQuestions,
+                    expanded = correctExpanded,
+                    onToggle = { correctExpanded = !correctExpanded },
+                    mode = mode,
+                    totalCount = totalAll,
+                    currentUser = currentUser,
+                    isAdmin = state.isAdmin,
+                    viewModel = viewModel,
+                    onAdminEdit = onAdminEdit,
+                    onAdminDelete = onAdminDelete
+                )
             }
             return@Scaffold
         }
@@ -197,7 +243,7 @@ fun PaginatedTestScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LinearProgressIndicator(
-                progress = { (globalIdx + 1) / totalAll.toFloat() },
+                progress = { (globalIdx + 1) / (if (isPaperOrder) total.coerceAtLeast(1) else totalAll).toFloat() },
                 modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = Indigo600
             )
@@ -218,11 +264,11 @@ fun PaginatedTestScreen(
                 allowAddContent = false,
                 onMcqAnswer = { opt ->
                     if (isOnSubmit) viewModel.setPendingMcqAnswer(q.id, opt)
-                    else viewModel.answerMcq(safeIdx, opt)
+                    else viewModel.answerMcq(realIdx, opt)
                 },
                 onWritten = { _ -> 0 },
                 onBookmark = { viewModel.toggleBookmark(q.id) },
-                onReport = { reportIdx = safeIdx },
+                onReport = { reportIdx = realIdx },
                 currentUser = currentUser,
                 isAdminOverride = state.isAdmin,
                 onAdminEdit = onAdminEdit,
@@ -238,6 +284,19 @@ fun PaginatedTestScreen(
                 autoOpenExplanationOnAnswer = true,
                 // On Submission-এ বাছা অপশনটা নীল বর্ডারে দেখানো হয় (উত্তর না খুলে)
                 kbOption = pendingSel
+            )
+            // সঠিক প্রশ্নগুলো মূল তালিকায় নয় — expand করলে ভরা উত্তরসহ
+            CorrectExpandSection(
+                correctQuestions = correctQuestions,
+                expanded = correctExpanded,
+                onToggle = { correctExpanded = !correctExpanded },
+                mode = mode,
+                totalCount = totalAll,
+                currentUser = currentUser,
+                isAdmin = state.isAdmin,
+                viewModel = viewModel,
+                onAdminEdit = onAdminEdit,
+                onAdminDelete = onAdminDelete
             )
         }
     }
@@ -287,5 +346,58 @@ fun PaginatedTestScreen(
                 TextButton(onClick = { reportIdx = -1 }) { Text("বাতিল", fontFamily = NotoSansBengali) }
             }
         )
+    }
+}
+
+
+/** সঠিক উত্তর দেওয়া প্রশ্ন — মূল তালিকায় আসে না, expand বাটনে ভরা উত্তরসহ
+ *  দেখা যায় (মালিকের নির্দেশ, 2026-12-25)। উত্তর আবার দেওয়া যায় না। */
+@Composable
+private fun CorrectExpandSection(
+    correctQuestions: List<QuestionItem>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    mode: StudyMode,
+    totalCount: Int,
+    currentUser: User?,
+    isAdmin: Boolean,
+    viewModel: QuizViewModel,
+    onAdminEdit: ((sheet: String, rowKey: String, fields: Map<String, String>, preview: String) -> Unit)?,
+    onAdminDelete: ((sheet: String, rowKey: String, preview: String) -> Unit)?
+) {
+    if (correctQuestions.isEmpty()) return
+    OutlinedButton(
+        onClick = onToggle,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            "✅ সঠিক উত্তর দেওয়া ${pgBn(correctQuestions.size)}টি প্রশ্ন " +
+                if (expanded) "লুকান ▴" else "দেখুন ▾",
+            fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp
+        )
+    }
+    if (expanded) {
+        correctQuestions.forEachIndexed { i, cq ->
+            QuestionCard(
+                index = i,
+                item = cq,
+                mode = mode,
+                totalCount = totalCount,
+                allowAddContent = false,
+                onMcqAnswer = { },
+                onWritten = { _ -> 0 },
+                onBookmark = { viewModel.toggleBookmark(cq.id) },
+                onReport = { },
+                currentUser = currentUser,
+                isAdminOverride = isAdmin,
+                onAdminEdit = onAdminEdit,
+                onAdminDelete = onAdminDelete,
+                onRequestAiExplanation = { question, answer, subjectTopic, options ->
+                    viewModel.explainQuestionWithAi(question, answer, subjectTopic, options)
+                },
+                autoOpenExplanationOnAnswer = false
+            )
+        }
     }
 }

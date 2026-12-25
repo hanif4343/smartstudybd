@@ -76,6 +76,7 @@ import com.hanif.smartstudy.util.LastTechniqueTracker
 import com.hanif.smartstudy.util.SessionManager
 import com.hanif.smartstudy.viewmodel.QuizViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -337,7 +338,15 @@ fun QuestionListScreen(
     val safeCurrentPage = currentPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
     val pageOffset = safeCurrentPage * pageSize
     // questions এখন শুধু current page এর data (Room থেকে loaded)
-    val pagedQuestions = questions   // already paged from Room
+    // ── QBank পত্রের ক্রম (মালিকের নির্দেশ, 2026-12-25): মূল তালিকায়
+    // দেখিনি → skip → ভুল (শেষে try); সঠিকগুলো মূল তালিকায় আসবে না,
+    // expand বাটনে ভরা উত্তরসহ দেখা যাবে (তালিকার শেষে খুলবে)।
+    // Scroll ও Pagination দুই মোডেই একই ক্রম। অন্য মোডে আগের মতোই। ──
+    val isPaperOrder = mode == StudyMode.QBANK && questions.any { it.paperGroup >= 0 }
+    val mainQuestions = if (isPaperOrder) questions.filter { it.paperGroup != 3 } else questions
+    val correctQuestions = if (isPaperOrder) questions.filter { it.paperGroup == 3 } else emptyList()
+    var correctExpanded by remember(questions.firstOrNull()?.id, qbankTypeTab) { mutableStateOf(false) }
+    val pagedQuestions = if (correctExpanded) mainQuestions + correctQuestions else mainQuestions
     val isLastPage = safeCurrentPage >= totalPages - 1
     // ── Item 5: সাবমিট না করে স্ক্রিন থেকে সরে গেলে (ট্যাব বদল/নেভিগেশন) পত্রের
     // টেস্টের "এখন পর্যন্ত" ফলাফল হিস্ট্রিতে সেভ হয় (সাবমিট/রেজাল্ট দেখা থাকলে
@@ -635,6 +644,21 @@ fun QuestionListScreen(
         if (isNearListEnd && !isLastPage && !vmState.questionsLoading) {
             viewModel.goToPage(safeCurrentPage + 1)
         }
+    }
+
+    // ── পত্রে যেসব প্রশ্ন চোখে দেখা হলো সেগুলো save — উত্তর না দিয়ে স্ক্রল
+    // করে এগিয়ে গেলে পরের বার খুললে "skip" দলে (দেখিনির পরে, ভুলের আগে) আসবে।
+    // শুধু সত্যিই স্ক্রিনে দেখা আইটেমই ধরা হয় (prefetch-করা নয়)। ──
+    LaunchedEffect(isPaperOrder, mainQuestions.firstOrNull()?.id, qbankTypeTab) {
+        if (!isPaperOrder) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
+            .distinctUntilChanged()
+            .collect { visible ->
+                val ids = visible.mapNotNull { pagedQuestions.getOrNull(it) }
+                    .filter { it.paperGroup in 0..2 && it.answerState is AnswerState.Unanswered }
+                    .map { it.id }
+                if (ids.isNotEmpty()) viewModel.markPaperSeen(ids)
+            }
     }
 
     // ── QBank: 👁️/⌨️ আইকন দুটো টপবারে শুধু তখনই দেখা যাবে যখন এই পাতায় (page)
@@ -977,7 +1001,38 @@ fun QuestionListScreen(
                 // স্পষ্ট মেসেজ + "🔄 আবার চেষ্টা করুন" বাটন সহ দেখানো হয় (সাময়িক
                 // নেটওয়ার্ক/GAS ব্যর্থতার পর সরাসরি এখান থেকেই রিট্রাই করা যায়,
                 // Back চেপে আবার টপিকে ঢোকা লাগবে না)।
-                if (pagedQuestions.isEmpty()) {
+                // ── সঠিক প্রশ্ন expand বাটন — মূল তালিকায় সঠিক আসবে না,
+                // এখানে চাপলেই তালিকার শেষে ভরা উত্তরসহ খুলবে ──
+                if (correctQuestions.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { correctExpanded = !correctExpanded },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            "✅ সঠিক উত্তর দেওয়া ${correctQuestions.size}টি প্রশ্ন " +
+                                if (correctExpanded) "লুকান ▴" else "দেখুন ▾",
+                            fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                        )
+                    }
+                    if (mainQuestions.isEmpty()) {
+                        Text(
+                            "🎉 সব প্রশ্নের সঠিক উত্তর দেওয়া হয়ে গেছে — শেষে Submit করুন।",
+                            fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        Button(
+                            onClick = { showSubmitDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("✅ সাবমিট", fontFamily = NotoSansBengali,
+                                fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
+                        }
+                    }
+                }
+                if (pagedQuestions.isEmpty() && correctQuestions.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (vmState.isLoading) {
@@ -1309,6 +1364,20 @@ fun QuestionListScreen(
                             }
                         )
                         }
+                        // ── Submit শুধু শেষ প্রশ্নের পরেই — অন্য কোথাও নয়
+                        // (মালিকের নির্দেশ, 2026-12-25; ভুলে চাপ এড়াতে।
+                        // সঠিক expand করা থাকলে সেগুলো এর নিচে আসবে) ──
+                        if (isPaperOrder && localIdx == mainQuestions.lastIndex) {
+                            Button(
+                                onClick = { showSubmitDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) {
+                                Text("✅ সাবমিট", fontFamily = NotoSansBengali,
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
+                            }
+                        }
                         }
                     }
                 }
@@ -1397,8 +1466,10 @@ fun QuestionListScreen(
 
                             // ── সবসময়-অ্যাক্টিভ Submit — যেকোনো পেজ থেকেই সাবমিট করা
                             // যায় (একটা টপিকে ২০০+ প্রশ্ন/অনেকগুলো পেজ থাকতে পারে,
-                            // শেষ পেজ পর্যন্ত আটকে থাকতে হবে না) ──
-                            Button(
+                            // শেষ পেজ পর্যন্ত আটকে থাকতে হবে না)।
+                            // ⚠️ QBank পত্রে এখানে Submit নয় (মালিকের নির্দেশ,
+                            // 2026-12-25) — Submit শুধু শেষ প্রশ্নের পরে। ──
+                            if (!isPaperOrder) Button(
                                 onClick = { showSubmitDialog = true },
                                 shape   = RoundedCornerShape(16.dp),
                                 colors  = ButtonDefaults.buttonColors(

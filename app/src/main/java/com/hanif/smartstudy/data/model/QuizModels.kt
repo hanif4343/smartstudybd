@@ -131,7 +131,12 @@ data class QuestionItem(
     // ── Review System (Admin-only) — student-দের কাছে সম্পূর্ণ অদৃশ্য, কোনো UI/behavior
     // প্রভাব নেই। শুধু Admin-এর Review Mode-এ দেখানো/আপডেট করা হয়। ──
     val reviewed     : Boolean    = false,
-    val reviewedAt   : Long       = 0L
+    val reviewedAt   : Long       = 0L,
+    // ── QBank পত্র আবার খুললে প্রশ্নের ক্রম (মালিকের নির্দেশ, 2026-12-25):
+    // -1 = পত্রের ক্রম প্রযোজ্য নয় (Quiz/Study/Model Test — আগের মতোই),
+    // 0 = দেখিনি (unseen), 1 = skip করা (দেখেছে, উত্তর দেয়নি),
+    // 2 = ভুল (শেষে আবার try), 3 = সঠিক (মূল তালিকায় নয়, expand-এ ভরা উত্তরসহ) ──
+    val paperGroup   : Int        = -1
 ) {
     fun isWritten() = questionType.lowercase().trim() == "written"
     fun isStudy()   = questionType.lowercase().trim() == "study"

@@ -412,6 +412,10 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     // answerStore-এ (sourceKey → উত্তর-দেওয়া প্রশ্ন) জমা থাকে, পেজ বদলালে আবার বসানো হয়,
     // আর submitQuiz() পুরো কুইজের (quizAllItems) ওপর হিসাব করে ──
     private val answerStore = LinkedHashMap<String, QuestionItem>()
+    // ── এই সেশনে (এই টেস্টে) উত্তর দেওয়া প্রশ্নের id — পত্র আবার খুললে আগের
+    // সঠিক উত্তর ভরা অবস্থায় থাকে, সেটা দেখে ব্যাক চাপলেই যেন submit না হয়ে
+    // যায় (hasAnyAnswer শুধু এই সেশনের উত্তর গোনে)। নতুন টেস্টে startTimer-এ খালি হয়। ──
+    private val sessionAnsweredIds = mutableSetOf<String>()
     private var quizAllItems: List<QuestionItem> = emptyList()
     private var keepPageProgress = false
 
@@ -432,6 +436,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     /** Item 6 — জমানো অবস্থান ফেরত নাও; key না মিললে 0 (শুরু থেকে)। */
     fun restoreTestPosition(key: String): Int =
         if (key == savedTestPosKey) savedTestPosIdx else 0
+
+    /** পত্রের প্রশ্ন চোখে দেখা হয়েছে বলে save — উত্তর না দিয়ে এগিয়ে গেলে
+     *  পরের বার খুললে সেটা "skip" দলে (দেখিনির পরে, ভুলের আগে) আসবে। */
+    fun markPaperSeen(qIds: List<String>) {
+        if (qIds.isEmpty()) return
+        com.hanif.smartstudy.util.QBankPaperProgressStore.markSeen(
+            getApplication<Application>(), qIds)
+    }
 
     /** Item 5 — পত্রের টেস্টের জন্য হিস্ট্রি টাইটেল (পদ + পত্রের নাম + বছর)।
      *  পত্রের নাম/বছর প্রশ্নের examName/year থেকে (QBank প্রশ্নে থাকে);
@@ -2466,6 +2478,20 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPendingMcqAnswer(questionId: String, option: Int) {
         _state.update { it.copy(pendingMcqSelections = it.pendingMcqSelections + (questionId to option)) }
+        sessionAnsweredIds.add(questionId)
+        if (_state.value.mode == StudyMode.QBANK) {
+            val q = _state.value.questions.firstOrNull { it.id == questionId }
+            if (q != null) {
+                val selectedText = when (option) {
+                    1 -> q.optionA; 2 -> q.optionB; 3 -> q.optionC; 4 -> q.optionD; else -> ""
+                }
+                val correctIdx = q.correctOptionIndex()
+                val isCorrect = if (correctIdx in 1..4) option == correctIdx
+                    else selectedText.trim().equals(resolveCorrectText(q).trim(), ignoreCase = true)
+                com.hanif.smartstudy.util.QBankPaperProgressStore.saveAnswer(
+                    getApplication<Application>(), questionId, option, isCorrect)
+            }
+        }
         // ── Item 7: শেষ প্রশ্নের উত্তর জমা হলেই (সব উত্তর দেওয়া থাকলে) রেজাল্ট ──
         val localIdx = _state.value.questions.indexOfFirst { it.id == questionId }
         if (localIdx >= 0) maybeAutoSubmitOnLastAnswer(localIdx)
@@ -2759,6 +2785,12 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         questions[localIdx] = q.copy(answerState = AnswerState.McqSelected(selectedOption, isCorrect))
         _state.update { it.copy(questions = questions, answeredCount = it.answeredCount + 1) }
         _feedbackEvent.value = isCorrect
+        sessionAnsweredIds.add(q.id)
+        // পত্রের উত্তর সাথে সাথে save — app বন্ধ করলেও থাকে, আবার খুললে ক্রমে বসে
+        if (_state.value.mode == StudyMode.QBANK) {
+            com.hanif.smartstudy.util.QBankPaperProgressStore.saveAnswer(
+                getApplication<Application>(), q.id, selectedOption, isCorrect)
+        }
         recordAnswerProgress(q, isCorrect, _state.value.mode)
         viewModelScope.launch {
             if (isCorrect) {
@@ -2795,6 +2827,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         )
         _state.update { it.copy(questions = questions, answeredCount = it.answeredCount + 1) }
         _feedbackEvent.value = isCorrect
+        sessionAnsweredIds.add(q.id)
+        if (_state.value.mode == StudyMode.QBANK) {
+            com.hanif.smartstudy.util.QBankPaperProgressStore.saveAnswer(
+                getApplication<Application>(), q.id, 0, isCorrect)
+        }
         recordAnswerProgress(q, isCorrect, _state.value.mode)
         viewModelScope.launch {
             if (isCorrect) {
@@ -2817,6 +2854,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         val activeModelTest = _state.value.activeModelTest
         if (activeModelTest != null) {
             questions[localIdx] = q.copy(answerState = AnswerState.WrittenRecorded(userText))
+            sessionAnsweredIds.add(q.id)
             _state.update { it.copy(questions = questions, answeredCount = it.answeredCount + 1) }
             markProgress(q.id, _state.value.mode)
             viewModelScope.launch {
@@ -2836,6 +2874,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         questions[localIdx] = q.copy(answerState = AnswerState.WrittenSubmitted(userText, matchPct, isCorrect))
         _state.update { it.copy(questions = questions, answeredCount = it.answeredCount + 1) }
         _feedbackEvent.value = isCorrect
+        sessionAnsweredIds.add(q.id)
+        if (_state.value.mode == StudyMode.QBANK) {
+            com.hanif.smartstudy.util.QBankPaperProgressStore.saveAnswer(
+                getApplication<Application>(), q.id, 0, isCorrect, userText)
+        }
         recordAnswerProgress(q, isCorrect, _state.value.mode)
         viewModelScope.launch {
             if (isCorrect) {
@@ -3044,7 +3087,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private fun hasAnyAnswer(): Boolean {
         val st = _state.value
         val full = applyPendingInMemory(resolveFullQuestions(), st.pendingMcqSelections)
-        if (full.any { it.answerState !is AnswerState.Unanswered }) return true
+        if (full.any { it.answerState !is AnswerState.Unanswered && it.id in sessionAnsweredIds }) return true
         return st.writtenDrafts.any { it.value.isNotBlank() }
     }
 
@@ -3084,6 +3127,10 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private fun maybeAutoSubmitOnLastAnswer(answeredLocalIdx: Int) {
         val st = _state.value
         if (!st.isQuizActive || st.showResult || submittingQuiz) return
+        // ── QBank পত্রে অটো-সাবমিট নয় (মালিকের নির্দেশ, 2026-12-25): ভুলগুলো
+        // try করার পর শেষ প্রশ্নে Next-এর জায়গায় Submit বাটন আসবে, নিজে চেপে
+        // submit করবে — শেষ উত্তর দিলেই নিজে থেকে রেজাল্টে যাবে না। ──
+        if (st.questions.any { it.paperGroup >= 0 }) return
         if (answeredLocalIdx != st.questions.size - 1) return
         // ── FIX (মালিকের রিপোর্ট 2026-12-12): QBank-এ সব প্রশ্ন একবারেই লোড হয় —
         // "পরের পেজ" নেই, তাই totalQuestions > PAGE_SIZE হলেও অটো-সাবমিট আটকানো
@@ -3337,6 +3384,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     fun startTimer(questionCount: Int) {
         val totalSec = questionCount * 60
         answerStore.clear()   // নতুন কুইজ শুরু — আগের কুইজের জমানো উত্তর বাদ
+        sessionAnsweredIds.clear()
         timerJob?.cancel()
         _timerSecFlow.value = totalSec
         _state.update { it.copy(timerSec = totalSec, totalTimeSec = totalSec, isQuizActive = true, pendingMcqSelections = emptyMap()) }
@@ -3663,7 +3711,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     isQuizActive   = true,
                     showResult     = false,
                     result         = null,
-                    answeredCount  = 0,
+                    answeredCount  = items.count { it.answerState !is AnswerState.Unanswered },
                     timerSec       = 0,
                     isLoading      = false
                 )
@@ -3764,7 +3812,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                     isQuizActive   = true,
                     showResult     = false,
                     result         = null,
-                    answeredCount  = 0,
+                    answeredCount  = items.count { it.answerState !is AnswerState.Unanswered },
                     timerSec       = 0,
                     isLoading      = false,
                     error          = if (items.isEmpty()) "কোনো প্রশ্ন পাওয়া যায়নি" else null
@@ -4167,16 +4215,42 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
             val wrongSet = prefs.getStringSet("wrong_q_ids", emptySet()) ?: emptySet()
             val doneSet = prefs.getStringSet("study_done_ids", emptySet()) ?: emptySet()
             val weakTopics = loadWeakTopics().map { it.subTopic }.toSet()
+            // ── পত্র আবার খুললে প্রশ্নের ক্রম (মালিকের নির্দেশ, 2026-12-25):
+            // দেখিনি (0) → skip করা (1) → ভুল (2, শেষে আবার try) ; সঠিক (3)
+            // মূল তালিকায় নয়, expand বাটনে ভরা উত্তরসহ দেখা যাবে।
+            // উত্তর save থাকে SharedPreferences-এ (QBankPaperProgressStore),
+            // আগের build-এর উত্তর save না থাকলে পুরনো progress/wrong তালিকা
+            // দিয়েই সঠিক/ভুল বোঝা হয় (সঠিকের ভরা অপশন = সঠিক অপশনটাই)। ──
+            val store = com.hanif.smartstudy.util.QBankPaperProgressStore
+            val seenSet = store.seenIds(getApplication<Application>())
+            val saved = store.savedAnswers(getApplication<Application>(), raw.map { it.id })
             raw.map { q ->
+                val ans = saved[q.id]
+                val legacyCorrect = q.id.isNotBlank() &&
+                    progressSet.contains("QBANK:${q.id}") && !wrongSet.contains("qbank:${q.id}")
+                val isCorrect = ans?.isCorrect ?: legacyCorrect
+                val isWrong = if (ans != null) !ans.isCorrect else wrongSet.contains("qbank:${q.id}")
+                val group = when {
+                    isCorrect -> 3
+                    isWrong -> 2
+                    seenSet.contains(q.id) -> 1
+                    else -> 0
+                }
+                val filled: AnswerState = when {
+                    group != 3 -> AnswerState.Unanswered
+                    q.isWritten() -> AnswerState.WrittenSubmitted(
+                        ans?.writtenText?.takeIf { it.isNotBlank() } ?: q.answer, 100, true)
+                    else -> AnswerState.McqSelected(
+                        ans?.option?.takeIf { it in 1..4 } ?: q.correctOptionIndex(), true)
+                }
                 q.copy(
                     isBookmarked = bookmarks.contains(q.id),
                     isWeakTopic = weakTopics.contains(q.subTopic),
-                    isStudyDone = doneSet.contains(q.id)
+                    isStudyDone = doneSet.contains(q.id),
+                    answerState = filled,
+                    paperGroup = group
                 )
-            }.sortedBy {
-                (it.id.isNotBlank() && progressSet.contains("QBANK:${it.id}") &&
-                    !wrongSet.contains("qbank:${it.id}")) || it.isStudyDone
-            }
+            }.sortedWith(compareBy<QuestionItem> { it.paperGroup }.thenBy { it.isStudyDone })
         }
     }
 
@@ -4294,7 +4368,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
                         isQuizActive   = true,
                         showResult     = false,
                         result         = null,
-                        answeredCount  = 0,
+                        answeredCount  = list.count { it.answerState !is AnswerState.Unanswered },
                         timerSec       = 0,
                         isLoading      = false,
                         error          = if (list.isEmpty()) "কোনো প্রশ্ন পাওয়া যায়নি" else null
