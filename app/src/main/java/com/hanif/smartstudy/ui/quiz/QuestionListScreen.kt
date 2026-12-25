@@ -653,6 +653,7 @@ fun QuestionListScreen(
     var kbScrolling by remember { mutableStateOf(false) }
     var kbOption by remember { mutableStateOf(0) }                       // ↑/↓-এ বাছা অপশন (০ = কিছু না)
     var editMenuOpenId by remember { mutableStateOf<String?>(null) }       // Ctrl+E — এই প্রশ্নের এডিট মেনু খোলা
+    var adminFullEditItem by remember { mutableStateOf<QuestionItem?>(null) } // ☰ মেনুর Admin Edit — বর্তমান প্রশ্নের সব ফিল্ড
     var techniqueOpenId by remember { mutableStateOf<String?>(null) }    // Ctrl+T — এই প্রশ্নে টেকনিক-ডায়ালগ খোলা
     LaunchedEffect(kbIdx) { kbOption = 0 }
     LaunchedEffect(listState.firstVisibleItemIndex) {
@@ -805,6 +806,16 @@ fun QuestionListScreen(
         }
     }
 
+    // ── ☰ মেনুর Admin Edit ডায়ালগ (শুধু Admin) ──
+    adminFullEditItem?.let { editItem ->
+        AdminFullEditDialog(
+            item = editItem,
+            onDismiss = { adminFullEditItem = null },
+            onAdminEdit = onAdminEdit,
+            onAdminDelete = onAdminDelete
+        )
+    }
+
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .focusRequester(kbFocus)
@@ -860,6 +871,19 @@ fun QuestionListScreen(
                     // ── MCQ Pagination/Scroll বদলানো এই পেজের ☰ মেনুতেই
                     // (মালিকের নির্দেশ 2026-12-17; মূল মেনু নয়)। Written-only
                     // পত্রে আর Study-তে দেখানো হয় না। ──
+                    onAdminEditCurrent = if (vmState.isAdmin && onAdminEdit != null && pagedQuestions.isNotEmpty()) {
+                        {
+                            // স্ক্রিনে সবচেয়ে বেশি দেখা যাওয়া প্রশ্নটাই বর্তমান প্রশ্ন
+                            val li = listState.layoutInfo
+                            val best = li.visibleItemsInfo.maxByOrNull { it ->
+                                val top = maxOf(it.offset, li.viewportStartOffset)
+                                val bottom = minOf(it.offset + it.size, li.viewportEndOffset)
+                                bottom - top
+                            }
+                            val curIdx = (best?.index ?: kbIdx).coerceIn(0, pagedQuestions.lastIndex)
+                            adminFullEditItem = pagedQuestions.getOrNull(curIdx)
+                        }
+                    } else null,
                     questionPresentationMode = vmState.questionPresentationMode,
                     onSetQuestionPresentationMode = if (mode != StudyMode.STUDY && qbankMcqCount > 0 || mode == StudyMode.QUIZ) {
                         { m -> viewModel.setQuestionPresentationMode(m) }
@@ -2503,6 +2527,7 @@ private fun QuestionTopBar(
     onGoLastTechnique       : (() -> Unit)? = null,
     lastTechniqueLabel      : () -> String = { "" },
     // ── MCQ Pagination/Scroll — এই পেজের ☰ মেনু থেকে বদলানো ──
+    onAdminEditCurrent            : (() -> Unit)? = null,
     questionPresentationMode      : String = "scroll",
     onSetQuestionPresentationMode : ((String) -> Unit)? = null
 ) {
@@ -2594,6 +2619,7 @@ private fun QuestionTopBar(
                 (isAdmin && onToggleReviewMode != null && mode != StudyMode.QBANK) ||
                 (isAdmin && onToggleSelectMode != null) ||
                 (isAdmin && onGoLastMove != null) || onGoLastTechnique != null ||
+                (isAdmin && onAdminEditCurrent != null) ||
                 onSetQuestionPresentationMode != null
             if (hasAdminMenuActions) {
                 var adminMenuOpen by remember { mutableStateOf(false) }
@@ -2620,6 +2646,12 @@ private fun QuestionTopBar(
                             DropdownMenuItem(
                                 text = { Text(if (paperTestLoading) (paperTestProgress ?: "প্রশ্ন তৈরি হচ্ছে...") else "▶ টেস্ট দিন", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
                                 onClick = { adminMenuOpen = false; onPaperTest() }
+                            )
+                        }
+                        if (isAdmin && onAdminEditCurrent != null) {
+                            DropdownMenuItem(
+                                text = { Text("✎ Edit — বর্তমান প্রশ্ন (Admin)", fontFamily = NotoSansBengali, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { adminMenuOpen = false; onAdminEditCurrent() }
                             )
                         }
                         if (isAdmin && onToggleAdminControls != null) {

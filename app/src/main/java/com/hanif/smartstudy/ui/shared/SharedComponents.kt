@@ -4815,3 +4815,191 @@ private fun TechniqueTagBox(
     }
 }
 
+
+// ═══════════════════════════════════════════════════════════════
+//  AdminFullEditDialog — ☰ মেনুর "✎ Edit" থেকে খোলে (শুধু Admin)।
+//  বর্তমান প্রশ্নের প্রশ্ন/অপশন/উত্তর/ব্যাখ্যা/টেকনিক সব একসাথে
+//  edit করে একবারে save — onAdminEdit পথে server-এ যায়।
+// ═══════════════════════════════════════════════════════════════
+@Composable
+fun AdminFullEditDialog(
+    item          : QuestionItem,
+    onDismiss     : () -> Unit,
+    onAdminEdit   : ((sheet: String, rowKey: String, fields: Map<String, String>, preview: String) -> Unit)? = null,
+    onAdminDelete : ((sheet: String, rowKey: String, preview: String) -> Unit)? = null
+) {
+    val sheet = item.sourceSheet.ifBlank {
+        when {
+            item.year.isNotBlank() || item.examName.isNotBlank() -> "QBank"
+            item.isStudy() -> "Study"
+            item.isMcq()   -> "Quiz"
+            else           -> "Study"
+        }
+    }
+    val adminIndigo = Color(0xFF4F46E5)
+    var question    by remember(item.id) { mutableStateOf(item.question) }
+    var optA        by remember(item.id) { mutableStateOf(item.optionA) }
+    var optB        by remember(item.id) { mutableStateOf(item.optionB) }
+    var optC        by remember(item.id) { mutableStateOf(item.optionC) }
+    var optD        by remember(item.id) { mutableStateOf(item.optionD) }
+    var answer      by remember(item.id) { mutableStateOf(item.answer) }
+    var explanation by remember(item.id) { mutableStateOf(item.explanation) }
+    var technique   by remember(item.id) { mutableStateOf(item.technique) }
+    var isSaving    by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val showOptions = item.isMcq() || optA.isNotBlank() || optB.isNotBlank() ||
+        optC.isNotBlank() || optD.isNotBlank()
+
+    val doSave: () -> Unit = {
+        scope.launch {
+            isSaving = true
+            val fields = mutableMapOf<String, String>()
+            fields["question"] = question.trim()
+            if (showOptions) {
+                fields["option1"] = optA.trim()
+                fields["option2"] = optB.trim()
+                fields["option3"] = optC.trim()
+                fields["option4"] = optD.trim()
+            }
+            fields["correct"] = answer.trim()
+            fields["answer"] = answer.trim()
+            fields["explanation"] = explanation.trim()
+            fields["technique"] = technique.trim()
+            try {
+                if (onAdminEdit != null) {
+                    onAdminEdit(sheet, item.id, fields, item.question.take(60))
+                } else {
+                    FirebaseDataService.adminUpdateQuestionField(sheet, item.id, fields)
+                }
+            } catch (_: Exception) { }
+            isSaving = false
+            onDismiss()
+        }
+    }
+
+    @Composable
+    fun editField(label: String, value: String, minHeight: Int, onChange: (String) -> Unit) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+            color = adminIndigo, fontFamily = NotoSansBengali)
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth().heightIn(min = minHeight.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                fontFamily = NotoSansBengali, lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = adminIndigo,
+                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        )
+        Spacer(Modifier.height(12.dp))
+    }
+
+    Dialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).imePadding().heightIn(max = 640.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("✎ প্রশ্ন Edit (Admin)", fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold, color = adminIndigo,
+                        fontFamily = NotoSansBengali)
+                    if (onAdminDelete != null) {
+                        Surface(
+                            onClick = { if (!isSaving) showDeleteConfirm = true },
+                            shape = RoundedCornerShape(20.dp),
+                            color = RedWrong.copy(alpha = 0.12f)
+                        ) {
+                            Icon(Icons.Default.Delete,
+                                contentDescription = "পুরো প্রশ্ন ডিলিট করুন",
+                                tint = RedWrong,
+                                modifier = Modifier.padding(6.dp).size(18.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("ID: ${item.id} · $sheet", fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    fontFamily = NotoSansBengali)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { if (!isSaving) onDismiss() },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Text("Close", fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { if (!isSaving) doSave() },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = adminIndigo)
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(Modifier.size(18.dp), Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text("Save / Update", fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    editField("প্রশ্ন", question, 90) { question = it }
+                    if (showOptions) {
+                        editField("অপশন ক", optA, 48) { optA = it }
+                        editField("অপশন খ", optB, 48) { optB = it }
+                        editField("অপশন গ", optC, 48) { optC = it }
+                        editField("অপশন ঘ", optD, 48) { optD = it }
+                    }
+                    editField("সঠিক উত্তর", answer, 56) { answer = it }
+                    editField("ব্যাখ্যা", explanation, 110) { explanation = it }
+                    editField("টেকনিক", technique, 90) { technique = it }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm && onAdminDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("পুরো প্রশ্ন ডিলিট করবেন?", fontFamily = NotoSansBengali, fontWeight = FontWeight.ExtraBold) },
+            text = { Text("প্রশ্ন, অপশন, উত্তর, ব্যাখ্যা, টেকনিক সব মুছে যাবে।", fontFamily = NotoSansBengali) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onAdminDelete(sheet, item.id, item.question.take(60))
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RedWrong)
+                ) { Text("ডিলিট", fontFamily = NotoSansBengali, fontWeight = FontWeight.Bold, color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("বাতিল", fontFamily = NotoSansBengali)
+                }
+            }
+        )
+    }
+}
